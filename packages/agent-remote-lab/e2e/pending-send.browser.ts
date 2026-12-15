@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { chromium, webkit, expect as browserExpect } from '@playwright/test';
 import { expect, it } from 'vitest';
 
@@ -29,10 +29,9 @@ for (const engine of [chromium, webkit]) for (const width of [402, 1280]) {
       createRoot(document.getElementById('root')).render(<View />);
     `;
     // The page gets the product's styles, including those the components import, from the bundle.
-    const bundled = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-      bundle: true, write: false, outfile: 'fixture.js', loader: { '.woff2': 'dataurl' }, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-    const script = bundled.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-    const css = bundled.outputFiles.find(file => file.path.endsWith('.css'))!.text;
+    const bundled = await bundleFixturePage(source);
+    const script = bundled.script;
+    const css = bundled.css;
     const server = createServer((request, response) => {
       response.setHeader('content-type', request.url === '/fixture.js' ? 'application/javascript' : 'text/html');
       response.end(request.url === '/fixture.js' ? script : `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}\n#root { height: 100dvh; }</style><div id="root"></div><script src="/fixture.js"></script>`);

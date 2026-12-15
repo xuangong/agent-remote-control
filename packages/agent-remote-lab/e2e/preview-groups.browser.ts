@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { chromium, webkit } from '@playwright/test';
 import { expect, it } from 'vitest';
 
@@ -26,8 +26,7 @@ it.each(['chromium', 'webkit'] as const)('keeps Host groups and pinned mapping a
       hosts={[{id:'work',name:'Work Mac',online:true},{id:'home',name:'Home Mac',online:true}]}
       polling onOpen={()=>{}} onOpenSource={(session,item,host)=>document.body.dataset.sourceHost=host}/><button id='release' onClick={()=>{inactive=true;notifyFeedReopened();}}>Release previews</button></>);
   `;
-  const script = (await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-    bundle: true, write: false, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0]!.text;
+  const script = (await bundleFixturePage(source)).script;
   const server = createServer((request, response) => {
     response.setHeader('content-type', request.url === '/app.js' ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     response.end(request.url === '/app.js' ? script : `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}

@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
@@ -34,10 +33,9 @@ beforeAll(async () => {
     createRoot(document.getElementById('root')).render(<><View width={402} /><View width={800} /></>);
   `;
   // The page gets the product's styles, including those the components import, from the bundle.
-  const bundle = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) }, bundle: true, write: false,
-    outfile: 'fixture.js', loader: { '.woff2': 'dataurl' }, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  script = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  css = bundle.outputFiles.find(file => file.path.endsWith('.css'))!.text;
+  const bundle = await bundleFixturePage(source);
+  script = bundle.script;
+  css = bundle.css;
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });

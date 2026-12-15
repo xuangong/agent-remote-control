@@ -1,5 +1,4 @@
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { chromium, expect as browserExpect, type Page } from '@playwright/test';
 import { afterEach, expect, it } from 'vitest';
 
@@ -39,10 +38,9 @@ async function sessionPage(journalServed: boolean) {
     }
     createRoot(document.getElementById('root')).render(<View />);
   `;
-  const bundled = await build({ stdin: { contents: source, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
-    bundle: true, write: false, outfile: 'fixture.js', loader: { '.woff2': 'dataurl' }, format: 'iife', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
-  const script = bundled.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  const css = bundled.outputFiles.find(file => file.path.endsWith('.css'))!.text;
+  const bundled = await bundleFixturePage(source);
+  const script = bundled.script;
+  const css = bundled.css;
   const relay = await startRelayAndController({ journalServed, page: {
     '/fixture.js': { type: 'application/javascript', body: script },
     '/page': { type: 'text/html', body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}\n#root { height: 100dvh; }</style><div id="root"></div><script src="/fixture.js"></script>` },

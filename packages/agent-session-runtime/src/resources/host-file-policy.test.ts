@@ -151,11 +151,16 @@ describe('host file policy', () => {
     ['.netrc', `/srv/project/${dot('netrc')}`], ['.npmrc', `/srv/project/${dot('npmrc')}`], ['.pypirc', `/srv/project/${dot('pypirc')}`],
     ['.pgpass', `/srv/project/${dot('pgpass')}`],
     ['~/.config', `${home}/.config/gh/hosts.yml`], ['~/.local/share/keyrings', `${home}/.local/share/keyrings/login.keyring`],
+    ['Flatpak app data', `${home}/.var/app/com.vivaldi.Vivaldi/config/vivaldi/Default/History`],
     ['macOS Chrome', `${home}/Library/Application Support/Google/Chrome/Default/History`],
     ['macOS Edge', `${home}/Library/Application Support/Microsoft Edge/Default/History`],
     ['macOS Firefox', `${home}/Library/Application Support/Firefox/Profiles/a.default/places.sqlite`],
     ['macOS Chromium', `${home}/Library/Application Support/Chromium/Default/History`],
     ['macOS Brave', `${home}/Library/Application Support/BraveSoftware/Brave-Browser/Default/History`],
+    ['macOS Vivaldi', `${home}/Library/Application Support/Vivaldi/Default/History`],
+    ['macOS Opera', `${home}/Library/Application Support/com.operasoftware.Opera/Default/History`],
+    ['macOS Opera GX', `${home}/Library/Application Support/com.operasoftware.OperaGX/Default/History`],
+    ['macOS Arc', `${home}/Library/Application Support/Arc/User Data/Default/History`],
     ['Safari', `${home}/Library/Safari/History.db`], ['macOS cookies', `${home}/Library/Cookies/Cookies.binarycookies`],
     ['Safari container', `${home}/Library/Containers/com.apple.Safari/Data/x.plist`],
     ['snap Firefox', `${home}/snap/firefox/common/profile/places.sqlite`], ['snap Chromium', `${home}/snap/chromium/common/Default/History`],
@@ -164,6 +169,9 @@ describe('host file policy', () => {
     ['Windows Firefox', `${home}/AppData/Roaming/Mozilla/Firefox/Profiles/a.default/places.sqlite`],
     ['Windows Chromium', `${home}/AppData/Local/Chromium/User Data/Default/History`],
     ['Windows Brave', `${home}/AppData/Local/BraveSoftware/Brave-Browser/User Data/Default/History`],
+    ['Windows Vivaldi', `${home}/AppData/Local/Vivaldi/User Data/Default/History`],
+    ['Windows Opera', `${home}/AppData/Roaming/Opera Software/Opera Stable/Default/History`],
+    ['Windows Arc', `${home}/AppData/Local/Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc/User Data/Default/History`],
     ['.env*', `/srv/project/${name('.', 'env', '.local')}`], ['*.pem', `/srv/project/${name('server', '.pem')}`],
     ['*.key', `/srv/project/${name('tls', '.key')}`], ['*.p12', `/srv/project/${name('cert', '.p12')}`], ['*.pfx', `/srv/project/${name('cert', '.pfx')}`],
     ['id_*', `/srv/project/${name('id', '_', 'ed25519')}`], ['*credentials*', `/srv/project/${name('aws_', 'credent', 'ials', '.txt')}`],
@@ -173,7 +181,8 @@ describe('host file policy', () => {
     expect(neverShared(path, home, ['.newcli', '/opt/cli-home'])).toBe(true);
   });
   test.each(['/srv/project/report.md', `${home}/projects/out/render.png`, `${home}/Library/Application Support/Renders/frame.png`, `${home}/AppData/Local/Renders/frame.png`,
-    `${home}/.newcli-notes/readme.md`, '/srv/project/identity.md', '/srv/project/keys.md'])('shares %s, which no entry names', path => {
+    `${home}/.newcli-notes/readme.md`, '/srv/project/identity.md', '/srv/project/keys.md', `${home}/.var/log/run.txt`,
+    `${home}/AppData/Local/Packages/Renders/frame.png`, '/srv/project/Arc/notes.md'])('shares %s, which no entry names', path => {
     expect(neverShared(path, home, ['.newcli', '/opt/cli-home'])).toBe(false);
   });
 });

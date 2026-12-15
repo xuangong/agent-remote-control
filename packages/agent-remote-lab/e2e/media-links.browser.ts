@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { bundleFixturePage } from './fixture-bundle.js';
 import { expect, it } from 'vitest';
 import { controllerContentSecurityPolicy } from '@orchardworks/agent-relay-core';
 import { onPreviewCleanup, previewFixture } from '@orchardworks/agent-relay-node/testing/preview-tunnel-fixture';
@@ -116,7 +117,7 @@ async function open(engine: typeof webkit, width: number, streaming: boolean) {
   `;
   const bundle = async (options: Parameters<typeof build>[0]) => (await build({ ...options, bundle: true, write: false, format: 'iife', platform: 'browser',
     define: { 'process.env.NODE_ENV': '"production"', ...options.define } })).outputFiles![0]!.text;
-  scripts['/media-test.js'] = await bundle({ stdin: { contents: page, loader: 'tsx', resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) } });
+  scripts['/media-test.js'] = (await bundleFixturePage(page)).script;
   // The app's worker as the build makes it (app-shell-plugin.ts), with a shell of the page alone.
   scripts['/sw.js'] = await bundle({ entryPoints: [fileURLToPath(new URL('../src/app-shell/service-worker.ts', import.meta.url))],
     define: { __APP_SHELL__: JSON.stringify({ version: 'media-links-test', files: [] }) } });

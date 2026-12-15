@@ -12,7 +12,7 @@ import { createWindowView } from '@orchardworks/agent-remote-protocol';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs } from './bot-team.js';
 import { launchBrowser, openPageIn, resetWindows } from './browser.js';
-import { holdsText, showsText } from './page.js';
+import { botRow, holdsText, showsText } from './page.js';
 import { ownBubbles, sendAndTime, settled } from './send-at-release.js';
 
 const STORY = 'Tell the lighthouse story.';
@@ -63,7 +63,8 @@ async function group(context: BrowserContext): Promise<void> {
 
 async function openChat(context: BrowserContext, name: string, greeting: string): Promise<Page> {
   const { page } = await openPageIn(context, stack.origin + '/?mode=bot');
-  await page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
+  // Keeper's row is found by its name: Tracker's row, above it, may quote the story's "The keeper climbed the stairs".
+  await botRow(page, name).click();
   await holdsText(page, greeting);
   return page;
 }

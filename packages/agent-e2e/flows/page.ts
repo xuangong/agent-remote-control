@@ -14,6 +14,12 @@ export const lacksText = (page: Page, text: string, timeout = 25_000) => page.wa
  */
 export const holdsText = (page: Page, text: string, timeout = 25_000) => page.waitForFunction(needle => !!document.body.textContent?.includes(needle), text, { timeout });
 
+/**
+ * The chat list's row of the bot named `name`, by the row's accessible name, which is the bot's name alone. A row's text also holds its
+ * latest reply, so matching text would take another bot's row whose reply mentions the name.
+ */
+export const botRow = (page: Page, name: string) => page.locator('.lab-bot-row:visible').and(page.getByRole('button', { name, exact: true }));
+
 /** The composer holds exactly `text`. */
 export const showsInput = (page: Page, text: string, timeout = 25_000) => page.waitForFunction(expected => document.querySelector('[data-testid="prompt-input"]')?.textContent === expected, text, { timeout });
 

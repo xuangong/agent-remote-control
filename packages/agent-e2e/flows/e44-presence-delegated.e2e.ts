@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 /** How long the sub-session's turn works: long enough to read Chief's presence while it runs. */
 const SLOW_TURN_MS = 30_000;
@@ -46,7 +46,7 @@ async function presence(context: BrowserContext, id: string): Promise<PresenceRe
   return await response.json() as PresenceRecord;
 }
 const stateOf = async (context: BrowserContext, id: string) => (await presence(context, id)).current?.state ?? 'unknown';
-const dot = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first().locator('.orchard-presence-dot');
+const dot = (page: Page, name: string) => botRow(page, name).first().locator('.orchard-presence-dot');
 /** Waits until both the Relay's record and the page's dot show the state, and answers how long that took. */
 async function settlesOn(context: BrowserContext, page: Page, id: string, name: string, state: PresenceState, timeout: number): Promise<number> {
   const started = Date.now();
@@ -61,7 +61,7 @@ it('E44: a bot whose runtime sleeps is online with its sub-session\'s work while
   const chief = await botId(context, 'Chief');
 
   // The page opens Chief, which gets its tools.
-  await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief').first().click();
   await showsText(page, 'Chief is ready.');
   await hasTools(stack, 'chief');
   await settlesOn(context, page, chief, 'Chief', 'online', 20_000);
@@ -78,7 +78,7 @@ it('E44: a bot whose runtime sleeps is online with its sub-session\'s work while
   await expect.poll(() => dot(page, 'Chief').getAttribute('data-halo'), { timeout: PROMPT_MS, interval: 100 }).toBe('');
   const startDelay = Date.now() - turnEnded;
   expect(await dot(page, 'Chief').getAttribute('aria-label')).toContain('1 sub-session working');
-  await page.locator('.lab-bot-row:visible', { hasText: 'Tracker' }).first().click();
+  await botRow(page, 'Tracker').first().click();
 
   // The owner lets Chief sleep while its sub-session works: Chief stays online with that work, on the Relay and on the page, never dormant.
   // Right after a sub-session starts, its acknowledgement may still open Chief once more, and an open already under way when the owner releases Chief

@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
-import { composerOf, goTo, showSidebar, showsText } from './page.js';
+import { botRow, composerOf, goTo, showSidebar, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -18,7 +18,6 @@ afterAll(async () => { await browser?.close(); await stack?.close(); });
 
 /** The name the assistant of a conversation is called by: its tile's in Window mode, which its row in Bot mode shows too. */
 const assistantOf = (page: Page, answer: string) => page.locator('.lab-session-family-pane').filter({ hasText: answer }).locator('.lab-tile-name').first().innerText();
-const botRow = (page: Page, name: string) => page.locator('[data-workbench-mode="bot"]').getByRole('button', { name, exact: true }).first();
 
 /** Alpha open, and Beta added to the same Window from All sessions. */
 async function groupOfTwo(): Promise<{ context: BrowserContext; page: Page; close(): Promise<void> }> {
@@ -43,7 +42,7 @@ it('E6: Bot mode lists the group, opens one bot, and Window mode shows both pane
   const { page, close } = await groupOfTwo();
   const beta = await assistantOf(page, 'beta answer');
   await goTo(page, 'Chats');
-  await botRow(page, beta).click();
+  await botRow(page.locator('[data-workbench-mode="bot"]'), beta).first().click();
   await showsText(page, 'beta answer');
   await goTo(page, 'Windows');
   await showsText(page, 'alpha answer');
@@ -70,7 +69,7 @@ it('E6: a draft stays in the composer when the person changes mode', async () =>
   await composerOf(page).first().fill('A draft that is not sent');
   const alpha = await assistantOf(page, 'alpha answer');
   await goTo(page, 'Chats');
-  await botRow(page, alpha).click();
+  await botRow(page.locator('[data-workbench-mode="bot"]'), alpha).first().click();
   await showsText(page, 'alpha answer');
   await goTo(page, 'Windows');
   await showsText(page, 'alpha answer');
@@ -84,7 +83,7 @@ it('E6: a bot put to sleep gives up its rows in Window mode, and opening it wake
   const beta = await assistantOf(page, 'beta answer');
   await goTo(page, 'Chats');
   // Sleep is in the bot's card menu, in its details beside the conversation (I3c).
-  await botRow(page, beta).click();
+  await botRow(page.locator('[data-workbench-mode="bot"]'), beta).first().click();
   const title = page.locator('[data-workbench-mode="bot"] .lab-assistant-top-bar button.lab-assistant-title');
   if (await title.getAttribute('aria-expanded') !== 'true') await title.click();
   await page.locator('.lab-assistant-details .lab-assistant-card-actions').getByRole('button', { name: /^More actions for / }).click();
@@ -94,7 +93,7 @@ it('E6: a bot put to sleep gives up its rows in Window mode, and opening it wake
   await showsText(page, 'alpha answer');
   await page.waitForFunction(() => !document.body.innerText.includes('beta answer'));
   await goTo(page, 'Chats');
-  await botRow(page, beta).click();
+  await botRow(page.locator('[data-workbench-mode="bot"]'), beta).first().click();
   await showsText(page, 'beta answer');
   await goTo(page, 'Windows');
   await showsText(page, 'alpha answer');

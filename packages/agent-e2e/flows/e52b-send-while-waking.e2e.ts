@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
-import { holdsText } from './page.js';
+import { botRow, holdsText } from './page.js';
 import { SEND_AT_RELEASE_SESSIONS, chiefId, ownBubbles, presenceOf, recordSends, release, replies, sendAndTime, sentAt, settled } from './send-at-release.js';
 
 /** How long after the release each round opens the bot in a new page, and how long the cold resume of that open takes. */
@@ -36,7 +36,7 @@ describe('E52b send while the bot wakes', () => {
     const openChief = async () => {
       await page?.close();
       ({ page } = await openPageIn(context, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } }));
-      await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+      await botRow(page, 'Chief').first().click();
       // The conversation is there: its first rows may be out of view after many rounds.
       await holdsText(page, 'Chief is ready.');
       return page;

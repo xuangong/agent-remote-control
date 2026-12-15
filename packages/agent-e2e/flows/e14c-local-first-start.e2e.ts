@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -45,7 +45,7 @@ async function primedDevice(options: PageOptions) {
   await team(stack, context);
   await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
   await page.locator('.lab-bot-row:visible').first().waitFor();
-  await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief').first().click();
   await showsText(page, 'Chief is ready.');
   // The device writes the conversation and the catalog behind the page's frame; a start waits until they are down.
   await page.evaluate(() => new Promise<void>(done => setTimeout(done, 2500)));
@@ -63,7 +63,7 @@ describe.each(variants)('E14c at %s', (_name, view) => {
     // The stored chats are on screen well before the Relay's 4 s answer.
     expect(Date.now() - started).toBeLessThan(3500);
     expect((await rows(page)).sort()).toEqual(['Chief', 'Tracker']);
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     await showsText(page, 'Chief is ready.', 3500);
     // The Relay answers late and changes nothing that was shown.
     await page.waitForResponse(response => /\/v1\/windows$/.test(new URL(response.url()).pathname));
@@ -85,7 +85,7 @@ describe.each(variants)('E14c at %s', (_name, view) => {
       const { page } = await openPageIn(context, stack.origin + '/?mode=bot', view);
       await page.locator('.lab-bot-row:visible').first().waitFor({ timeout: 10_000 });
       expect((await rows(page)).sort()).toEqual(['Chief', 'Tracker']);
-      await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+      await botRow(page, 'Chief').first().click();
       await showsText(page, 'Chief is ready.', 10_000);
       // The conversation's title is the page's one connection indicator; no other surface says it again.
       await expect.poll(() => page.locator('[data-workbench-mode="bot"] .lab-assistant-sentence .lab-connection-title').textContent(), { timeout: 15_000 }).toBe('Connecting…');

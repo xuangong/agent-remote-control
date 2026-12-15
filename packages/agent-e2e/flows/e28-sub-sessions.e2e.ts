@@ -8,7 +8,7 @@ import { createWindowView } from '@orchardworks/agent-remote-protocol';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools as hasToolsOf, inputs as inputsOf, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -33,7 +33,7 @@ it('E28: a bot\'s sub-session opened by the person nests under the bot as a work
   await hasToolsOf(stack, 'chief'); await hasToolsOf(stack, 'tracker');
   await page.goto(stack.origin + '/?mode=bot');
   await showsText(page, 'Tracker');
-  await page.locator('.lab-bot-row', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief', { hidden: true }).first().click();
   await stack.provider.useTool('chief', 'create_sub_session', { name: 'Logs', prompt: 'Collect the logs.' });
   const worker = () => stack.provider.known().filter(id => id.includes('-new-')).at(-1);
   await expect.poll(worker, { timeout: 20_000 }).toBeDefined();
@@ -43,7 +43,7 @@ it('E28: a bot\'s sub-session opened by the person nests under the bot as a work
   // The person opens it from the bot's details: it nests under Chief as a work session, and the roster still lists two assistants.
   // The page reads the sub-sessions with its roster; a fresh page has the one that was just started.
   await page.goto(stack.origin + '/?mode=bot');
-  await page.locator('.lab-bot-row', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief', { hidden: true }).first().click();
   const row = page.locator('.lab-assistant-tasks .lab-detail-row-main').first();
   await row.waitFor({ timeout: 30_000 });
   await row.click();

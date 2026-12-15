@@ -11,7 +11,7 @@ import { startStack, type ScriptedStep, type Stack } from '@orchardworks/agent-e
 import { startPushService, type PushService } from '@orchardworks/agent-remote-fixtures/push-service';
 import { launchBrowser, openPage } from './browser.js';
 import { modelBrowserPush } from './push-device.js';
-import { goTo, openSettings, send, waitForEntries } from './page.js';
+import { botRow, goTo, openSettings, send, waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser; let push: PushService;
 const PROMPT = 'Deploy the site';
@@ -48,7 +48,7 @@ it('E14b: a need with no page running sends exactly one push, named for the assi
   await expect.poll(() => notify.getAttribute('aria-checked'), { timeout: 10_000 }).toBe('true');
   // The assistant's conversation in Chats, whose row shows what the Relay shares of its state.
   await goTo(page, 'Chats');
-  const row = page.locator('.lab-bot-row').filter({ hasText: name }).first();
+  const row = botRow(page, name, { hidden: true }).first();
   await row.click();
   await waitForEntries(page, 2);
 

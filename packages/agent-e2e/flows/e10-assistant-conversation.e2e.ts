@@ -6,7 +6,7 @@ import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type ScriptedStep, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { assistantDetails, detailsTab, chooseProcessMode, send, showsText, waitForEntries } from './page.js';
+import { botRow, assistantDetails, detailsTab, chooseProcessMode, send, showsText, waitForEntries } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => { browser = await launchBrowser(); });
@@ -122,7 +122,7 @@ describe.each(variants)('E10 at %s', (_name, view) => {
         // On a phone the assistant list is home: the address alone lands there, a conversation opens over it, and Back returns to it.
         await page.goto(new URL('/', page.url()).href);
         await bot.getByRole('navigation', { name: 'Chats' }).waitFor();
-        await bot.locator('.lab-bot-row').filter({ hasText: botName }).first().click();
+        await botRow(bot, botName, { hidden: true }).first().click();
         await bot.locator('.lab-assistant-top-bar').waitFor();
         await page.goBack();
         await bot.getByRole('navigation', { name: 'Chats' }).waitFor();

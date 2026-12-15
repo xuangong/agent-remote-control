@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
-import { send, showsText } from './page.js';
+import { botRow, send, showsText } from './page.js';
 
 const RESUME_MS = 4_000;
 let stack: Stack; let browser: Browser;
@@ -35,7 +35,7 @@ describe('E33 the Host side is kept ready', () => {
     await team(stack, context);
     await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
     for (const name of ['Chief', 'Tracker']) {
-      await page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
+      await botRow(page, name).first().click();
       await showsText(page, `${name} is ready.`);
     }
     // The Relay keeps what the page read, then no page shows either bot.
@@ -56,7 +56,7 @@ describe('E33 the Host side is kept ready', () => {
     // The page opens Chief: history at once, the runtime already there, no second resume.
     const { page: opened } = await openPageIn(context, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
     const began = Date.now();
-    await opened.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(opened, 'Chief').first().click();
     await showsText(opened, 'Chief is ready.');
     const sentence = opened.locator('.lab-bot-conversation .lab-assistant-sentence');
     await expect.poll(async () => (await sentence.textContent()) ?? '').not.toMatch(/Syncing|Preparing/);
@@ -89,7 +89,7 @@ describe('E33 the Host side is kept ready', () => {
     });
     const { page } = await openPageIn(context, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
     const began = Date.now();
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     await showsText(page, 'Chief is ready.');
     timings.coldOpenToHistoryMs = Date.now() - began;
     const sentence = page.locator('.lab-bot-conversation .lab-assistant-sentence');

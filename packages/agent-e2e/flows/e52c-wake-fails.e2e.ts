@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { holdsText, showsText } from './page.js';
+import { botRow, holdsText, showsText } from './page.js';
 import { SEND_AT_RELEASE_SESSIONS, chiefId, ownBubbles, presenceOf, release, replies, sendAndTime, settled } from './send-at-release.js';
 
 /** The resume deadline the scripted adapter declares, and a wake that hangs past it. */
@@ -27,7 +27,7 @@ describe('E52c send into a wake that fails', () => {
     await team(stack, context);
     const chief = await chiefId(stack, context);
     await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     await holdsText(page, 'Chief is ready.');
     const warmup = `Warm up c ${fault}.`;
     expect((await sendAndTime(page, warmup, `Echo: ${warmup}`)).replyMs, 'the warm-up was answered').toBeGreaterThan(0);

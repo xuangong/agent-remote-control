@@ -44,6 +44,9 @@ Evidence goes to `.tmp/audit/`.
 | `notify.mjs` | Chromium desktop, notifications granted, two tabs on chat B: every reminder either tab or the worker shows, and chat A's row, across a reply, a background job and a reply while A is open in tab 1. Uses Chromium's full headless build: the default shell denies notifications. | `node scripts/audit/im/notify.mjs $ADDR_A [locale]` |
 | `empty.mjs` | A chat's row and every text and button its conversation shows at 0.5 s and 3 s; for an empty chat (N16). `LOCALE=zh-CN` reads the Chinese page, where the assistants have Chinese names. | `node scripts/audit/im/empty.mjs <engine> <layout> <chat name>` |
 | `header-open.mjs` | The header's state word every 100 ms for 6 s as a chat opens in a new context; run `sleep.mjs` first for a sleeping assistant (N13). | `node scripts/audit/im/header-open.mjs <engine> <layout> <chat name>` |
+| `viewer-close.mjs` | N18: a link in a bot's chat opens a viewer on screen with its × on top; × closes it, the focus goes back to the link, and Back (phone) or another row (desktop, `OTHER=<name>`) answers. | `node scripts/audit/im/viewer-close.mjs <engine> <layout> "<link text>" <chat name>` |
+| `lazy-surface.mjs` | Item 118: the file viewer's code chunk is refused (service workers blocked); the tap leaves a non-modal card with Retry and Close, the composer still types, and Retry after the network returns opens the viewer. | `node scripts/audit/im/lazy-surface.mjs <engine> <layout> "<link text>" <chat name>` |
+| `files.mjs` | Item 122: files a conversation produced, opened from a bot's chat; the viewer's state every 50 ms until it settles. `WAIT=<ms>` waits after the chat opens before the first tap (N25). | `node scripts/audit/im/files.mjs <engine> <layout> <chat name> <link text>...` |
 
 ## Notes
 

@@ -618,3 +618,77 @@ Measured on 2026-12-15 between 00:27 and 01:45 (UTC+8) at release 0.3.59 (commit
 ### Obvious one-line fixes
 
 None made (the brief says fix nothing). N19's route may be one line (`ownOrigin: true` semantics or a base URL for the last route), but whether other paths depend on it is V1's question.
+
+## Re-measure 2026-12-15b
+
+Measured on 2026-12-16 between 00:46 and 01:33 (UTC+8) at release 0.3.62 (commit `564e1324`). Shipped since the last re-measure: 0.3.60 and 0.3.61 (V1, media in a bot's chat through the service worker; V2, what a restart leaves; E60 and E61), and 0.3.62 (item 122, files a conversation produced open from its chat behind one Host read policy; item 118, lazily loaded surfaces with a non-modal failure card; item 121). This round covers N18–N24, item 122 and item 118; the gaps A–G and N1–N17 were not re-read.
+
+### Setup
+
+- **Stack.** This checkout's `pnpm local up`, journals on. Six assistants from two runs of `create.mjs`: Plum, Taro, Peach and Berry (Claude), Nori and Pudding (Codex). Plum is chat A for the restart on Chromium desktop, Taro on the WebKit phone (Plum was still busy then); Berry and Peach are A and B for `notify.mjs`; Nori holds the media links. Nori and Pudding were released at the end.
+- **Media files** in the instance workspace, made with ffmpeg: `film.mp4` (H.264/AAC, 158 MiB, 2 min, `moov` at the end), `film-fast.mp4` (`+faststart`), `film.webm` (VP8/Opus, 74 MiB), `small.mp4` (6.2 MiB), `small.webm` (5.9 MiB), and a link to a missing `gone.mp4`. Chromium is measured on the WebM files (Playwright's Chromium has no H.264), WebKit on the MP4 files.
+- **Files a sub-session produced.** Plum was asked to hand a job to a sub-session: it made a git repository `atlas`, a worktree beside it `atlas-notes` (`git worktree add ../atlas-notes`) and `atlas-notes/report.md`; Plum then replied with links to that report, to `/etc/hosts` and to a fake `atlas-notes/.env`. Locally every session runs in the instance workspace, so the worktree is still inside the conversation's folder; the case of a worktree outside it is E64's.
+- **Browsers.** Chromium and real Apple WebKit, desktop 1440 × 900 and phone 390 × 844. The Mac was shared: load average 6–10 on 10 cores.
+- **New probes, committed with this section:** `viewer-close.mjs` (N18), `lazy-surface.mjs` (item 118), `files.mjs` (item 122, N25).
+- **Not measured.** A real iPhone; real push delivery; the Chinese header on a new page (N23 was re-read in English only).
+
+### Earlier findings: then and now
+
+| # | 0.3.59 | 0.3.62 | Verdict |
+|---|---|---|---|
+| **N18** viewer in a bot's chat | hidden (0 × 0); on a phone a hidden modal strands the app | `viewer-close.mjs`, Nori, "Small": the viewer is on screen in 62 / 506 / 73 / 388 ms (Chromium desktop, Chromium phone, WebKit desktop, WebKit phone); desktop the right half (720 × 900, not modal), phone the whole screen (390 × 844, modal) ([phone](assets/2026-12-12-im-audit/remeasure5-phone-viewer.png)); its × is the topmost element; × closes it, the focus is back on the link, Back shows the six rows (phones) and another row opens (desktops). | **Closed** (V1) |
+| **N19** Host video once the worker controls the page | "This media cannot be played on this device." for every file | `media.mjs` after a reload (worker in control), 1 s played: **Chromium** desktop film.webm 1,523 ms, small.webm 1,389 ms; phone 1,471 / 1,495 ms. **WebKit** desktop film.mp4 (158 MiB) 1,426 ms, film-fast 1,236 ms, small 1,182 ms; phone 1,305 / 1,218 / 1,205 ms. On a first visit, before the worker, files over 64 MiB are still refused in 130–171 ms with "…too large to play here without streaming. Open the app again to stream it…", and the small files download, then play at 1.7–2.1 s. `gone.mp4`: "Local resource does not exist." with Retry, 137–178 ms. | **Closed** (V1): a large video starts in about 1.5 s; the first-visit refusal and the missing-file wording are polish (W3) |
+| **N20** the streamed reply after a restart | gone; no restart line | `recover.mjs`: the reply that streamed at the kill stays, cut where it stopped, in both runs. "Controller restarted · Today 01:24 · work ended" sits under it ([phone](assets/2026-12-12-im-audit/remeasure5-recover-restart-line.png)), but only from turn 2 on: when the page is live again (`3-back`, 2.3–2.8 s after `up`) the cut reply has no mark under it. | **Closed** for the reply; the late line is part of N26 |
+| **N21** next message twice on the WebKit phone | answered copy plus "Delivery not confirmed" | WebKit phone: one bubble, none unsent; bubble 77 ms, reply 18.2 s. Chromium desktop: one bubble, 114 ms. At reconnect the WebKit phone header still says "Dormant" for 1.5 s (7,321 → 8,840 ms) before "Online"; Chromium desktop goes from "Connecting…" to "Online". | **Closed** (V2); the Dormant flash stays polish (N13) |
+| **N22** Codex "Load earlier activity" | above the first message | `empty.mjs`, Nori (three turns), Chromium desktop and WebKit phone: the conversation starts with the first message, nothing above it. | **Closed** |
+| **N23** "Offline" on a new page's first open | up to 2.3 s | `header-open.mjs`, Berry, a new context each: "Online" from the first sample in all four (571–612 ms), never "Offline". `empty.mjs` (WebKit phone) "Online" at 0.5 s. | **Closed** in English; the Chinese read is not repeated |
+| **N24** reminders around background work and open chats | two "finished" for one job; a second tab reminds of the chat the first shows | `notify.mjs`, Berry and Peach: a reply gives one reminder (10.2 s, "Berry finished" with the reply's start). A background job gives **one**, when the work ends (44.7 s, "The background command finished successfully (exit code 0)."); the row says "Running in the background" from 13.2 s, never done while it runs. Chat A shown in tab 1: tab 2 still reminds "Berry finished", with no body. | **Closed** for background work; the tab case holds (weak in headless) |
+
+### New features
+
+- **Files a conversation produced** (item 122; `files.mjs`, Plum's links, each tapped in a new browser context right after the chat opens):
+
+  | Link | Chromium desktop | Chromium phone | WebKit desktop | WebKit phone |
+  |---|---|---|---|---|
+  | `atlas-notes/report.md` (the sub-session's worktree) | rendered Markdown at 1,196 ms; again 1,155 / 8,696 / 8,029 ms | 7,574 ms; again 8,005 ms | 542 ms | 552 ms |
+  | `/etc/hosts` | 72 ms | 117 ms | 87 ms | 84 ms; once 7,388 ms |
+  | `atlas-notes/.env` | 86 ms | 133 ms | 127 ms | 87 ms |
+
+  The report opens, rendered. `/etc/hosts` says "This file is outside the folders of this conversation on this computer: <workspace>. They are the working directories of its sessions, sub-sessions and subagents, the git worktrees of their repositories and the computer's workspaces. Only the owner of this computer can allow it. Files in this folder then open in this conversation." with "Allow this folder" and no Retry. The `.env` says "This file is in a place this computer never shares: keys, credentials and settings stay on it." with no button. The wording meets the bar; the time does not always (N25).
+- **A lazy surface that fails to load** (item 118; `lazy-surface.mjs`: the file viewer's code chunk refused, service workers blocked, "Small" tapped in Nori's chat):
+
+  | | Chromium desktop | Chromium phone | WebKit desktop | WebKit phone |
+  |---|---|---|---|---|
+  | Card shown | 61 ms | 74 ms | 53 ms | 26 ms |
+  | Viewer after Retry, network back | 67 ms | 74 ms | 59 ms | 59 ms |
+
+  The card says "This part did not load. The rest of the app still works." with Retry and Close; nothing is modal and the composer still types; Retry replaces the card with the viewer. On a desktop it stands near the top of the conversation (480 × 59 px); on a phone at the bottom above the composer (370 × 64 px), where it covers the last lines of the chat, the tapped link among them ([phone](assets/2026-12-12-im-audit/remeasure5-phone-lazy-failure.png)). **Meets the bar**; the phone placement is polish.
+- **After a restart, in the chat** (`recover.mjs` and the conversations read afterwards with `session read`): see N26 and N27.
+
+### New findings
+
+| # | Finding | Evidence | Severity |
+|---|---|---|---|
+| N25 | **A file tapped in the first seconds after a chat opens can wait about 8 s on "Loading file…"**, a refusal too (7.4 s once on the WebKit phone). Tapped 6 s after the chat opens, the same report opens in 269–493 ms. | `files.mjs` traces: "Loading file…" from 28–62 ms to 517 / 1,134 / 7,916 ms (Chromium desktop, three runs); `WAIT=6000`: 493 / 373 / 274 / 269 ms | annoys: a slow path on the first tap |
+| N26 | **A restart's housekeeping reaches the person's chat as contradictions.** After turn 2 the chat shows "Main session busy: 2 min in this turn, 2 min in this step" for the turn the restart ended, then the assistant's answer to that nudge: "Nothing is running here and the main session is free… When you asked for the … lighthouse keeper story …, I replied "No response requested" and never wrote it." while half the story is on screen above ([phone](assets/2026-12-12-im-audit/remeasure5-restart-busy-reply.png)). Plum answered the "[Controller restarted …]" input with a status report in the chat whose row now quotes it ("I checked after the restart and nothing needs to be rerun… Lighthouse keeper story: delivered in full"), though the story was cut. A "Standing instructions updated" line follows the restart line. The restart line itself shows only once the next message is sent (N20). | Taro and Plum, `session read` after `recover.mjs`; the native history records the killed turn as "No response requested." | **blocks**: the assistant contradicts what the person sees |
+| N27 | **After the restart, Taro stays "writing a reply · working" for 6+ minutes with nothing to do.** Its last message was at 01:27; the row says "Working on it", the composer shows Stop and "Working 6m 26s", and the session list says `running` with no update since 17:27:04Z, while its resumed CLI process sits idle. | WebKit phone screenshot at 01:31, `session list` at 01:31 and 01:33 | **blocks**: a false working state that a Stop is the only way out of; seen once |
+| N28 | **The outage notice contradicts itself**: "Dev · … is offline. Messages will be delivered when it is back." and, below it, "Update the Controller on Dev · … to send while it is offline.", on a 0.3.62 Controller. | `recover.mjs` Chromium desktop log, 5.3–6.3 s after the kill | annoys |
+
+**Probe notes, not product gaps.** `viewer.mjs` (0.3.59) taps Back while the phone viewer is open; the viewer now covers the screen as a sheet, so that tap lands on the viewer by design. `viewer-close.mjs` closes it first. Running `create.mjs` twice made six assistants instead of three; the spare ones were used as fresh chats.
+
+**Unchanged and still meeting the bar.** The background state: the row says "Running in the background" while the job runs and never done; one reminder at its end.
+
+### Next round: slices with disjoint files
+
+| Slice | Gaps | Owns | Test layer |
+|---|---|---|---|
+| W1: a restart stays one line | N26, N27, N28, the late restart line, the WebKit phone's 1.5 s "Dormant" | The busy watch, which must skip a turn the restart ended; how a bot answers the restart input without writing into the person's chat; the session's working state after a resumed CLI goes idle; the restart line shown when the Host registers again, not at the next turn; the outbox capability read while the Host is offline | Unit vectors for the busy watch and the resumed state; E54/E61 extended with `recover.mjs`'s reads: no busy marker, no extra assistant message, idle within seconds, the line before turn 2 |
+| W2: the first file read | N25 | What a file read waits for when the chat has just opened (connection, session binding, resource context) | A unit test of the read path with a session that is still binding; E64 taps a link right after the chat opens on the WebKit phone |
+| W3: polish | N19's first-visit wording, "Local resource does not exist." with a Retry that cannot help, the phone failure card over the tapped link, N24's tab case | Media and missing-file words; the overlay card's phone placement; the reminder rule for a chat shown in another tab | Unit; a component fixture for the card |
+
+- W1 comes first: after any Controller update the person reads an assistant contradicting the chat, and a chat can stay "working" with nothing running.
+- A1 still needs the real iPhone table; real push delivery and the iOS badge are still read from code.
+
+### Obvious one-line fixes
+
+None made (the brief says fix nothing).

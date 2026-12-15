@@ -150,7 +150,8 @@
         "E58",
         "E59",
         "E59b",
-        "E64"
+        "E64",
+        "E65"
       ],
       "invariants": [
         "wire-compatibility"
@@ -526,7 +527,8 @@
         "E58",
         "E59",
         "E61",
-        "E64"
+        "E64",
+        "E65"
       ],
       "invariants": [
         "journal-reopen-recovery",
@@ -579,7 +581,8 @@
         "E4",
         "E5",
         "E58",
-        "E61"
+        "E61",
+        "E65"
       ],
       "invariants": [
         "native-owner"
@@ -740,7 +743,8 @@
         "E58",
         "E59",
         "E59b",
-        "E61"
+        "E61",
+        "E65"
       ],
       "invariants": [
         "replica-absorb-by-key",
@@ -783,7 +787,8 @@
         "E61",
         "E62",
         "E63",
-        "E64"
+        "E64",
+        "E65"
       ],
       "invariants": [
         "replica-absorb-by-key"

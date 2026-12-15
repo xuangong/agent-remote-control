@@ -1,6 +1,7 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FILE_FRAME_MESSAGE, FILE_FRAME_PATH, FILE_FRAME_SANDBOX } from '@orchardworks/agent-remote-protocol';
+import { Button } from '../primitives/Button.js';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
 import { loadLocalResource } from './local-resource.js';
@@ -137,7 +138,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       <div className="agent-file-body" data-rendered-markdown={renderedMarkdown || undefined} data-rendered-html={renderedHtml || undefined} aria-busy={loading}>
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
           : error ? <div className="agent-file-message" role="alert"><p>{error}</p>
-            {outside ? <><p>{t('timeline.file.allowFolderHint')}</p><button type="button" onClick={() => { setAllowedAt(attempt + 1); retry(value => value + 1); }}>{t('timeline.file.allowFolder')}</button></>
+            {outside ? <><p>{t('timeline.file.allowFolderHint')}</p><Button onClick={() => { setAllowedAt(attempt + 1); retry(value => value + 1); }}>{t('timeline.file.allowFolder')}</Button></>
               : <button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button>}</div>
           : mediaSource && media ? <MediaPlayer key={attempt} kind={media} source={mediaSource} name={filename}
             label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={reason => setUnplayable({ attempt, ...(reason ? { reason } : {}) })} />

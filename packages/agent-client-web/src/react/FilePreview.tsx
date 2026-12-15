@@ -16,6 +16,7 @@ import { usePreviewVisibility } from './usePreviewVisibility.js';
 import { useTranslate } from './locale.js';
 
 import { lazySurface } from './lazy-surface.js';
+import { giveFocusBack } from './give-focus-back.js';
 
 const ReadOnlyCode = lazySurface(() => import('./ReadOnlyCode.js'), module => module.default, { pending: <OpeningSource /> }).Later;
 
@@ -53,7 +54,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
 
   useEffect(() => {
     const trigger = request.returnFocus;
-    return () => { if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true }); };
+    return () => giveFocusBack(trigger);
   }, []);
 
   useEffect(() => {

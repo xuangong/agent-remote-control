@@ -4,6 +4,7 @@ import type { AgentCommand, ResourceBinding } from '@orchardworks/agent-remote-p
 import { MarkdownContent } from './MarkdownContent.js';
 import { useTranslate } from './locale.js';
 import { errorWords, type AgentReplicaState } from '@orchardworks/agent-client';
+import { giveFocusBack } from './give-focus-back.js';
 
 export interface AgentCommandDetailsProps {
   command: AgentCommand;
@@ -20,7 +21,7 @@ export function AgentCommandDetails({ command, resources, onRequestResource, onR
   useEffect(() => {
     const previous = document.activeElement;
     closeRef.current?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
+    return () => giveFocusBack(previous);
   }, []);
   const requestRef = useRef(onRequestResource);
   requestRef.current = onRequestResource;

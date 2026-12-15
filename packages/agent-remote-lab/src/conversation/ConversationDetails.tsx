@@ -27,7 +27,8 @@ import { useWatchTeamRoster } from '../kernel/useTeamRoster.js';
 import type { LabWorkbenchActions, SessionWorkbenchProps } from './session-workbench-props.js';
 
 /** The details' code stays out of the App chunk; a conversation that can show them loads it once it is on screen, before a click. */
-const assistantDetails = lazySurface(() => import('./assistant/AssistantDetails.js'), module => module.AssistantDetails);
+const assistantDetails = lazySurface(() => import('./assistant/AssistantDetails.js'), module => module.AssistantDetails,
+  { frame: props => props.surface === 'sheet' ? 'overlay' : 'inline' });
 const AssistantDetails = assistantDetails.Later;
 
 export function ConversationDetails({ host, visible, state, details, assistant, displayScope, process, mission, personality, memory, botId, session, sessionStatus, readOnly, mutationBlocked, draftOnly, actions,

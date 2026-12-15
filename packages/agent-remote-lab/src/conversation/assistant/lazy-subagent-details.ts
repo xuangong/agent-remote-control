@@ -2,7 +2,8 @@
 // the Workbench's idle preload loads it after the first rows.
 import { lazySurface } from '@orchardworks/agent-client-web/react';
 
-const subagentDetails = lazySurface(() => import('./SubagentDetails.js'), module => module.SubagentDetails);
+const subagentDetails = lazySurface(() => import('./SubagentDetails.js'), module => module.SubagentDetails,
+  { frame: props => props.surface === 'sheet' ? 'overlay' : 'inline' });
 
 export const LazySubagentDetails = subagentDetails.Later;
 export const preloadSubagentDetails = subagentDetails.preload;

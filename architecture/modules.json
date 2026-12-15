@@ -778,7 +778,8 @@
         "E55",
         "E58",
         "E61",
-        "E62"
+        "E62",
+        "E63"
       ],
       "invariants": [
         "replica-absorb-by-key"
@@ -990,7 +991,8 @@
         "E59",
         "E59b",
         "E60",
-        "E62"
+        "E62",
+        "E63"
       ],
       "invariants": [
         "draft-ownership",

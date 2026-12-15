@@ -4,7 +4,7 @@ import { lazySurface } from './lazy-surface.js';
 
 const filePreview = lazySurface(() => import('./FilePreview.js'), module => module.FilePreview, { frame: 'overlay' });
 const imageViewport = lazySurface(() => import('./ImageViewport.js'), module => module.ImageViewport, { frame: 'overlay' });
-const previewBrowser = lazySurface(() => import('./PreviewBrowser.js'), module => module.PreviewBrowser);
+const previewBrowser = lazySurface(() => import('./PreviewBrowser.js'), module => module.PreviewBrowser, { frame: 'overlay' });
 
 export const LazyFilePreview = filePreview.Later;
 export const LazyImageViewport = imageViewport.Later;

@@ -5,17 +5,22 @@
 import { createElement, useEffect, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Button } from '../primitives/Button.js';
 import { Notice } from '../primitives/Notice.js';
+import { useModalDialog } from '../primitives/modal.js';
 import { useSurfaceWords } from './surface-words.js';
 
 /** How long a surface waits for its code before it says it is loading: below it, a load from the cache or a fast network shows nothing. */
 export const SURFACE_PENDING_DELAY_MS = 300;
 
-export interface SurfaceOptions {
+/** Where a surface's waiting and failure states sit (`SurfaceOptions.frame`). */
+export type SurfaceFrame = 'inline' | 'overlay';
+
+export interface SurfaceOptions<Props = any> {
   /**
    * Where the surface's waiting and failure states sit: `inline` in its own place on the page (a panel, a section, a row), `overlay`
-   * over the page where a dialog or sheet would open, without covering the rest of it.
+   * for a dialog, a sheet or a viewer, in a dialog of the kit where the surface would have opened (`SurfaceDialog`). A surface that
+   * opens as a panel on a wide screen and as a sheet on a phone names its frame from its props.
    */
-  readonly frame?: 'inline' | 'overlay';
+  readonly frame?: SurfaceFrame | ((props: Props) => SurfaceFrame);
   /** The surface's own waiting state, shown at once in place of the shared one (a settings section's placeholder rows). */
   readonly pending?: ReactNode;
 }
@@ -26,7 +31,7 @@ export interface SurfaceOptions {
  * focus of what opens it, the key that opens it) and when the page is idle, so it usually opens at once. A failed load is forgotten, so a
  * Retry or a later intent loads it again.
  */
-export function lazySurface<Module, Component extends ComponentType<any>>(load: () => Promise<Module>, pick: (module: Module) => Component, options: SurfaceOptions = {}) {
+export function lazySurface<Module, Component extends ComponentType<any>>(load: () => Promise<Module>, pick: (module: Module) => Component, options: SurfaceOptions<ComponentProps<Component>> = {}) {
   let loaded: Module | undefined;
   let loading: Promise<Module> | undefined;
   const preload = (): Promise<Module> => {
@@ -47,7 +52,7 @@ export function lazySurface<Module, Component extends ComponentType<any>>(load: 
       return () => { live = false; };
     }, [attempt]);
     if (module) return createElement(pick(module), props);
-    return createElement(SurfaceWaiting, { frame: options.frame ?? 'inline', failed, pending: options.pending, onRetry: () => setAttempt(count => count + 1),
+    return createElement(SurfaceWaiting, { frame: typeof options.frame === 'function' ? options.frame(props) : options.frame ?? 'inline', failed, retrying: attempt > 0, pending: options.pending, onRetry: () => setAttempt(count => count + 1),
       onClose: closeOf(props) });
   }
   return { Later, preload };
@@ -60,23 +65,44 @@ function closeOf(props: unknown): (() => void) | undefined {
   return close ? () => (close as () => void)() : undefined;
 }
 
-function SurfaceWaiting({ frame, failed, pending, onRetry, onClose }: {
-  frame: 'inline' | 'overlay'; failed: boolean; pending?: ReactNode; onRetry(): void; onClose?: () => void;
+function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: {
+  frame: 'inline' | 'overlay'; failed: boolean; retrying: boolean; pending?: ReactNode; onRetry(): void; onClose?: () => void;
 }) {
   const words = useSurfaceWords();
-  const [late, setLate] = useState(false);
+  // After a Retry the frame says it is loading at once, so a failure's dialog stays where it is until the answer.
+  const [late, setLate] = useState(retrying);
+  // A dialog's error the person closed, for a surface that has no close of its own.
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => { if (retrying && !failed) setLate(true); }, [retrying, failed]);
   useEffect(() => {
     if (failed || pending !== undefined) return undefined;
     const timer = setTimeout(() => setLate(true), SURFACE_PENDING_DELAY_MS);
     return () => clearTimeout(timer);
   }, [failed, pending]);
+  useEffect(() => { if (failed) setDismissed(false); }, [failed]);
+  const close = () => { if (onClose) onClose(); else setDismissed(true); };
   const body = failed
     ? <Notice tone="danger" action={<>
         <Button size="small" onClick={onRetry}>{words.retry}</Button>
-        {frame === 'overlay' && onClose ? <Button size="small" variant="plain" onClick={onClose}>{words.close}</Button> : null}
+        {frame === 'overlay' ? <Button size="small" variant="plain" onClick={close}>{words.close}</Button> : null}
       </>}>{words.unavailable}</Notice>
     : pending !== undefined ? pending
     : late ? <p className="agent-surface-pending" role="status">{words.loading}</p> : null;
-  if (body === null) return null;
+  if (body === null || dismissed) return null;
+  if (frame === 'overlay') return <SurfaceDialog failed={failed} label={failed ? words.unavailable : words.loading} onClose={close}>{body}</SurfaceDialog>;
   return <div className="agent-surface-waiting" data-frame={frame} data-failed={failed ? '' : undefined}>{body}</div>;
+}
+
+/**
+ * A dialog's or a sheet's waiting and failure states open where it would have: a modal dialog of the kit, in the browser's top layer, a
+ * centred card on a wide screen and a bottom sheet on a phone. Nothing on the page can cover its controls, and closing it leaves the page as
+ * it was, as closing the surface would.
+ */
+function SurfaceDialog({ failed, label, onClose, children }: { failed: boolean; label: string; onClose(): void; children: ReactNode }) {
+  const modal = useModalDialog(true, onClose);
+  return <dialog {...modal.props} ref={modal.ref} className="orchard-dialog agent-surface-waiting" data-size="small" data-frame="overlay" data-failed={failed ? '' : undefined}
+    aria-label={label}>
+    <div className="orchard-dialog-grabber" aria-hidden="true" />
+    <div className="orchard-dialog-body">{children}</div>
+  </dialog>;
 }

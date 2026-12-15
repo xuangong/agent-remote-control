@@ -84,7 +84,13 @@ for (const layout of ['desktop', 'phone'] as const) {
       await failure(page).waitFor({ timeout: 15_000 });
       expect(await failure(page).getAttribute('data-frame')).toBe('overlay');
       expect(await failure(page).getByRole('alert').textContent()).toContain('did not load');
+      // The failure is a dialog where the palette opens; closing it leaves the page as closing the palette does.
+      await failure(page).getByRole('button', { name: 'Close', exact: true }).click();
       await expectUsable(page, layout);
+      // The phone opened the chat to show it works; its Search is on the chat list.
+      if (layout === 'phone') await page.goBack();
+      await openPalette(page);
+      await failure(page).waitFor({ timeout: 15_000 });
       await unblock();
       await retry(page).click();
       await paletteBox(page).waitFor({ timeout: 10_000 });

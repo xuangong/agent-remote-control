@@ -77,6 +77,8 @@ import { type SessionCallerCatalog } from './session-callers.js';
 import { type SessionRefContext } from './session-refs.js';
 import { type SessionCaller, type SessionCallResult } from './session-routes.js';
 import { CliError } from './command-output.js';
+import { createHostConversationFolders } from './host-conversation-folders.js';
+import { hostPrivateFolders } from './provider-private-folders.js';
 import { runHostRequest } from './host-command.js';
 import { InputImageStore, InputResourceStore, createAgentRemoteRelay, createRemoteHostUplinkClient, type AgentRemoteHttpResult, type RemoteHostUplinkClientOptions, RemoteHostCatalog, type RemoteHostControlRequest, type RemoteHostUplinkClient, type RemoteHostUplinkDiagnostic, type SessionWireAgent, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -143,6 +145,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     ...(options.transcriptWatcherDirectory || !stateDirectory ? {} : { transcriptWatcherDirectory: join(stateDirectory, 'transcript-watcher') }),
     ...(options.resourceIdKeyFile || !stateDirectory ? {} : { resourceIdKeyFile: join(stateDirectory, 'resource-id.key') }),
     ...(options.resourceIdIndexFile || !stateDirectory ? {} : { resourceIdIndexFile: join(stateDirectory, 'resource-id-index.json') }),
+    ...(options.allowedFoldersFile || !stateDirectory ? {} : { allowedFoldersFile: join(stateDirectory, 'allowed-folders.json') }),
     ...(stateDirectory ? { outbox: { file: join(stateDirectory, 'outbox-receipts.json'), request: (call: OutboxHostCall) => connection.client.outboxRequest(call) } } : {}) });
   options.providerDiscovery?.onRegistration(runtime.addRegistration);
   runtime.setRelayConnected(false);
@@ -381,6 +384,11 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     }, operationCache, assertHandoffState, target => succession.coordinator.assertReservation(target), target => !!originalCreation(target), async operationId => { await successionService?.reconcileFirstInput(operationId); }) : undefined;
   succession?.coordinator.setAdmission(successionBoundary!);
   const resourceIdKey = options.resourceIdKeyFile ? loadResourceIdKey(options.resourceIdKeyFile) : undefined;
+  const privateFolders = hostPrivateFolders();
+  const conversationFolders = createHostConversationFolders({ privateFolders, byAgent: id => sessions.byAgent(id), byNative: (provider, id) => sessions.byNative(provider, id),
+    family: (provider, id) => sessions.family(provider, id), liveWorkingDirectory: id => liveAgent(id)?.snapshot().payload.runtimeInfo.cwd,
+    startedBy: session => team?.startedBy(session) ?? [], directory: id => providers.get(id)?.directory, directories: () => providers.all().map(({ directory }) => directory),
+    ...(options.executionPolicy ? { allowedWorkspaceRoots: options.executionPolicy.allowedWorkspaceRoots } : {}), ...(options.allowedFoldersFile ? { allowedFoldersFile: options.allowedFoldersFile } : {}) });
   const resourceIdIndex = resourceIdKey !== undefined && options.resourceIdIndexFile ? new FileResourceIdIndex(options.resourceIdIndexFile) : undefined;
   const relay = createAgentRemoteRelay({ providers: relayAdapters, ...(resourceIdKey === undefined ? {} : { resourceIdKey }), ...(resourceIdIndex ? { resourceIdIndex } : {}), operationCache, operationLifecycle: {
     settingIntent: (agent, accept) => successionBoundary ? successionBoundary.settingIntent(nativeRef(sessions.bindingOf(agent)), accept) : accept(),
@@ -402,7 +410,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     },
     retain: agent => idle.retain(sessions.bindingOf(agent).agentId),
     uncertain: agent => { ledger.markUncertain(sessions.bindingOf(agent).agentId); },
-  }, ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
+  }, conversationRoots: conversationFolders.roots, allowFolder: conversationFolders.allow, privateFolders, ...(options.inputImages ? { inputImageStore: new InputImageStore(options.inputImages) } : {}),
     ...(options.inputResources ? { inputResourceStore: new InputResourceStore(options.inputResources) } : {}) });
   const sessions = createBoundSessions(liveAgent);
   const liveSessionStates = () => sessions.live().flatMap(({ binding, agent }) => {

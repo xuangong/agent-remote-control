@@ -180,7 +180,7 @@ export function useSendingAndSuccession(scope: Pick<AppInputs & ConversationConn
     setPlanning: async (active) => { await runMutation(() => commandClient().setPlanning(active)); },
     respondToInteraction: async (requestId, response) => { await runMutation(() => commandClient().respondToInteraction(requestId, response)); },
     requestResource: async (binding) => (await commandClient().requestResource(binding.resourceId)).payload.state,
-    resolveResource: (locator, sourceLocator) => commandClient().resolveResource(locator, sourceLocator),
+    resolveResource: (locator, sourceLocator, options) => commandClient().resolveResource(locator, sourceLocator, options),
     readResourceRange: (locator, sourceLocator, offset, length) => commandClient().readResourceRange(locator, sourceLocator, offset, length),
     readDetail: itemKeys => commandClient().readDetail(itemKeys),
     ...(fixtureAction && activeAgentId && state?.agent?.providerId === 'recorded' && !activeRemoteSession ? {

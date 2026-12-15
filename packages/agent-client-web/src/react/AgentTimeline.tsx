@@ -94,7 +94,7 @@ export interface AgentTimelineProps {
   readonly interactionsSyncing?: boolean;
   readonly interactionsReadOnly?: boolean;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
-  readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
+  readonly onResourceResolve?: (locator: string, sourceLocator?: string, options?: { readonly allowFolder?: true }) => Promise<ResourceBinding>;
   /** Reads part of an audio or video file on the Host, so the media viewer streams it. */
   readonly onResourceRangeRead?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;
   /** Reads the detail of a step whose detail stays on the computer, when the person opens it. */

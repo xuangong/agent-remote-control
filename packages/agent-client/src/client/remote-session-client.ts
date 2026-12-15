@@ -628,13 +628,15 @@ export class RemoteSessionClient {
     return response.payload.state;
   }
 
-  async resolveResource(locator: string, sourceLocator?: string): Promise<ResourceBinding> {
+  /** `allowFolder`: the Host owner allows the folder that holds the file on that Host, and the file is read again. */
+  async resolveResource(locator: string, sourceLocator?: string, options: { readonly allowFolder?: true } = {}): Promise<ResourceBinding> {
     const message = {
       protocolVersion: PROTOCOL_VERSION,
       type: 'resource_resolve_request',
       payload: {
         requestId: this.createRequestId(), agentId: this.agentId, locator,
         ...(sourceLocator === undefined ? {} : { sourceLocator }),
+        ...(options.allowFolder ? { allowFolder: true as const } : {}),
       },
     } as const;
     const response = await this.sendOperation(

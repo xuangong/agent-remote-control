@@ -1,6 +1,7 @@
 import { errorWords } from '@orchardworks/agent-client';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FILE_FRAME_MESSAGE, FILE_FRAME_PATH, FILE_FRAME_SANDBOX } from '@orchardworks/agent-remote-protocol';
+import { Button } from '../primitives/Button.js';
 import { FilePreviewContext, type FilePreviewRequest } from './FilePreviewContext.js';
 import { createFilePreviewResourceContext } from './file-preview-resources.js';
 import { loadLocalResource } from './local-resource.js';
@@ -38,6 +39,10 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const [failure, setFailure] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [unplayable, setUnplayable] = useState<{ attempt: number; reason?: string }>();
+  /** The attempt on which the owner allowed the file's folder: that read first allows it on the Host. */
+  const [allowedAt, setAllowedAt] = useState<number>();
+  /** Why the Host refused to allow the folder: final, since asking again changes nothing. */
+  const [allowRefused, setAllowRefused] = useState<{ attempt: number; reason: string }>();
   /** An audio or video file read in parts, which the viewer streams. */
   const [streamed, setStreamed] = useState<{ request: FilePreviewRequest; source: MediaFileSource }>();
   const target = fileTarget(request.locator);
@@ -61,7 +66,15 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
     // A file named as audio or video is read in parts, whatever its size, when it is media by its bytes; any other file, or a
     // Host that reads no parts, is read whole. The name only chooses which read goes first.
     const readRange = request.context.readRange;
-    const probe = readRange && MEDIA_NAME.test(target.locator) ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : Promise.resolve(undefined);
+    // Allowing the folder is a read of its own that the Host refuses with a reason (a folder too broad), which the viewer shows.
+    const allowing = allowedAt === attempt && request.context.resolveResource
+      ? request.context.resolveResource(target.locator, request.sourceLocator, { allowFolder: true }).catch(error => {
+        const reason = errorWords(error, t, 'timeline.file.loadFailed');
+        if (current) setAllowRefused({ attempt, reason });
+        throw error;
+      }) : Promise.resolve(undefined);
+    const probe = allowing.then(() => readRange && MEDIA_NAME.test(target.locator)
+      ? readRange(target.locator, request.sourceLocator, 0, MEDIA_PROBE_BYTES).catch(() => undefined) : undefined);
     void probe.then(first => {
       if (!current) return;
       if (first?.status === 'available' && readRange) {
@@ -81,7 +94,7 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       if (current) { setFailure(errorWords(error, t, 'timeline.file.loadFailed')); setLoading(false); window.clearTimeout(deadline); }
     });
     return () => { current = false; window.clearTimeout(deadline); };
-  }, [request, target.locator, attempt, t]);
+  }, [request, target.locator, attempt, allowedAt, t]);
 
   const detail = result?.request === request ? result.value.detail : undefined;
   const available = detail?.status === 'available' && 'contentBase64' in detail && typeof detail.contentBase64 === 'string'
@@ -101,7 +114,11 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
   const renderedHtml = isHtml && !source;
   usePreviewVisibility(dialog, !isImage, `file:${request.context.scopeKey}:${request.locator}`);
   let text: string | undefined;
-  let error = failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
+  // A file outside every folder of the conversation stays refused however often it is read: the owner may allow its folder instead.
+  const outside = !failure && detail?.status === 'unavailable' && detail.code === 'outside_conversation';
+  // A place the computer never shares, or a folder it refused to allow, stays refused: no Retry and nothing to allow.
+  const final = allowRefused?.attempt === attempt || !failure && detail?.status === 'unavailable' && detail.code === 'never_shared';
+  let error = (allowRefused?.attempt === attempt ? allowRefused.reason : undefined) ?? failure ?? (detail?.status === 'unavailable' ? detail.reason : detail?.status === 'failed' ? detail.message
     : !loading && !available && !streamedSource ? t('timeline.file.unavailable') : unplayable?.attempt === attempt ? unplayable.reason ?? t('timeline.file.mediaUnplayable') : undefined);
   if (available && !isImage && !media) {
     try {
@@ -128,7 +145,9 @@ export function FilePreview({ request, onClose }: { readonly request: FilePrevie
       </header>
       <div className="agent-file-body" data-rendered-markdown={renderedMarkdown || undefined} data-rendered-html={renderedHtml || undefined} aria-busy={loading}>
         {loading ? <p className="agent-file-message" role="status">{t('timeline.file.loading')}</p>
-          : error ? <div className="agent-file-message" role="alert"><p>{error}</p><button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button></div>
+          : error ? <div className="agent-file-message" role="alert"><p>{error}</p>
+            {final ? null : outside ? <><p>{t('timeline.file.allowFolderHint')}</p><Button onClick={() => { setAllowedAt(attempt + 1); retry(value => value + 1); }}>{t('timeline.file.allowFolder')}</Button></>
+              : <button type="button" onClick={() => retry(value => value + 1)}>{t('common.retry')}</button>}</div>
           : mediaSource && media ? <MediaPlayer key={attempt} kind={media} source={mediaSource} name={filename}
             label={t(media === 'video' ? 'timeline.file.video' : 'timeline.file.audio', { filename })} onUnplayable={reason => setUnplayable({ attempt, ...(reason ? { reason } : {}) })} />
           : text !== undefined ? renderedMarkdown

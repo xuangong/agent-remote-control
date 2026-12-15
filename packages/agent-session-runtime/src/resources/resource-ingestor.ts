@@ -140,7 +140,7 @@ export class ResourceIngestor {
   private async readRemembered(agentId: string, resourceId: string, readLocator: string, sha256: string, reader: ResourceReader): Promise<StoredResourceState> {
     try {
       const result = await reader(readLocator);
-      if (result.status === 'unavailable') return { status: 'unavailable', reason: result.reason };
+      if (result.status === 'unavailable') return { status: 'unavailable', reason: result.reason, ...(result.code ? { code: result.code } : {}) };
       if (result.bytes.byteLength === 0 || result.bytes.byteLength > this.maxBytes) {
         return { status: 'failed', message: 'Resource cannot be restored.', retryable: false };
       }
@@ -218,7 +218,7 @@ export class ResourceIngestor {
       try {
         const result = await reader(readLocator);
         if (result.status === 'unavailable') {
-          return this.finish(agentId, resourceId, { status: 'unavailable', reason: result.reason });
+          return this.finish(agentId, resourceId, { status: 'unavailable', reason: result.reason, ...(result.code ? { code: result.code } : {}) });
         }
         if (result.bytes.byteLength === 0) {
           return this.finish(agentId, resourceId, {

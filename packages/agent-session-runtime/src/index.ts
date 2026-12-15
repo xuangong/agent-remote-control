@@ -6,6 +6,7 @@ export * from './resources/markdown-locators.js';
 export * from './resources/resource-ingestor.js';
 export * from './resources/resource-store.js';
 export * from './resources/resource-id-index.js';
+export { canonicalHome, NEVER_SHARED_REASON, neverShared, tooBroad } from './resources/host-file-policy.js';
 export * from './session-wire.js';
 export type { TimelinePageRequest } from '@orchardworks/agent-timeline';
 export * from './transport/http-server.js';

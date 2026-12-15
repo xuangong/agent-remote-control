@@ -28,6 +28,44 @@ const capabilities: AgentCapabilities = {
 };
 
 describe('AgentManager Timeline and Snapshot', () => {
+  it('opens files in the conversation\'s folders, says when one is outside them, and allows the folder of a refused file on the owner\'s word', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'agent-manager-conversation-'));
+    const worktree = await mkdtemp(join(tmpdir(), 'agent-manager-sub-worktree-'));
+    const outside = await mkdtemp(join(tmpdir(), 'agent-manager-outside-'));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOioAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(worktree, 'reference.png'), png);
+    await writeFile(join(outside, 'notes.png'), png);
+    const stream = new ManualProviderStream();
+    stream.push({ type: 'history_boundary' });
+    const allowed: string[] = [];
+    const manager = await AgentManager.attach({
+      agentId: 'bot-chat', provider: { providerId: 'codex', displayName: 'Codex' }, epoch: 'e',
+      session: sessionFor(stream, { runtimeInfo: async () => ({ providerId: 'codex', sessionId: 'bot', status: 'idle', cwd: workspace }) }),
+      conversationRoots: async () => [worktree, ...allowed],
+      allowFolder: async folder => { allowed.push(folder); },
+    });
+    try {
+      await manager.ready;
+      expect((await manager.resolveResource('sub', join(worktree, 'reference.png'))).payload.state).toMatchObject({ status: 'available' });
+      expect((await manager.resolveResource('outside', join(outside, 'notes.png'))).payload.state).toMatchObject({ status: 'unavailable', code: 'outside_conversation' });
+      expect(allowed).toEqual([]);
+      const opened = await manager.resolveResource('allow', join(outside, 'notes.png'), undefined, undefined, true);
+      expect(allowed).toHaveLength(1);
+      expect(opened.payload.state).toMatchObject({ status: 'available' });
+      // A never-shared place is refused through the same policy, and nothing is allowed.
+      const secret = join(outside, ['.', 'env'].join(''));
+      await writeFile(secret, 'placeholder');
+      await expect(manager.resolveResource('secret', secret, undefined, undefined, true)).rejects.toMatchObject({ code: 'folder_not_allowed' });
+      expect(allowed).toHaveLength(1);
+      // An image attachment names no folder of the Host.
+      await manager.resolveResource('image', 'input-image:00000000-0000-4000-8000-000000000000', undefined, undefined, true);
+      expect(allowed).toHaveLength(1);
+    } finally {
+      await manager.close();
+      await Promise.all([workspace, worktree, outside].map(path => rm(path, { recursive: true, force: true })));
+    }
+  });
+
   it('resolves Markdown images only inside the session workspace and retains document context', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'agent-manager-local-resource-'));
     const outside = await mkdtemp(join(tmpdir(), 'agent-manager-outside-resource-'));

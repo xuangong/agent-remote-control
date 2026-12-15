@@ -548,6 +548,23 @@ describe('resource and session messages', () => {
     expect(decodeClientMessage(JSON.stringify({
       ...request, payload: { ...request.payload, authorizedRoot: '/' },
     })).status).toBe('rejected');
+    // The owner allows the file's folder; the flag names no folder of its own, so the Host decides which one.
+    const allow = { ...request, payload: { ...request.payload, allowFolder: true } };
+    expect(decodeClientMessage(JSON.stringify(allow))).toEqual({ status: 'ok', value: allow });
+    for (const allowFolder of [false, '/', 1]) expect(decodeClientMessage(JSON.stringify({ ...request, payload: { ...request.payload, allowFolder } })).status).toBe('rejected');
+    // A refusal outside the conversation's folders says so; an unknown reason code reads as `other`.
+    const outside = { status: 'unavailable', reason: 'This file is outside the folders of this conversation on this computer: /work.', code: 'outside_conversation' };
+    const refused = { ...response, payload: { ...response.payload, state: outside } };
+    expect(decodeServerMessage(JSON.stringify(refused))).toEqual({ status: 'ok', value: refused });
+    const later = decodeServerMessage(JSON.stringify({ ...refused, payload: { ...refused.payload, state: { ...outside, code: 'quota' } } }));
+    expect(later).toMatchObject({ status: 'ok', value: { payload: { state: { code: 'other' } } } });
+    const range = { protocolVersion: version, type: 'resource_range_response', payload: { requestId: 'range', agentId: 'agent-7', state: outside } };
+    expect(decodeServerMessage(JSON.stringify(range))).toEqual({ status: 'ok', value: range });
+    // A place the Host never shares says so, on both reads.
+    const never = { status: 'unavailable', reason: 'This file is in a place this computer never shares.', code: 'never_shared' };
+    for (const message of [{ ...response, payload: { ...response.payload, state: never } }, { ...range, payload: { ...range.payload, state: never } }]) {
+      expect(decodeServerMessage(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
+    }
   });
 
   it('round trips strict resource updates without a request identity', () => {

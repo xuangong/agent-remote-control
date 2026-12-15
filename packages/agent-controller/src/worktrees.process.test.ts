@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { collectPatch, createBundle, fetchBundle, prepareWorktree, removeWorktree, worktreePath } from './worktrees.js';
+import { collectPatch, createBundle, fetchBundle, prepareWorktree, removeWorktree, repositoryCheckouts, worktreePath } from './worktrees.js';
 
 const cleanup: string[] = [];
 afterEach(async () => { for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true }); });
@@ -27,6 +27,17 @@ it('creates a detached worktree at the commit inside the repository and excludes
   expect((await readFile(join(repo.root, '.git', 'info', 'exclude'), 'utf8')).split('\n').filter(line => line === '.agent-remote/')).toHaveLength(1);
   expect(await prepareWorktree(repo.root, 'team-1', 'member-1', repo.first.slice(0, 12))).toMatchObject({ worktree: prepared.worktree });
   await expect(prepareWorktree(repo.root, 'team-1', 'member-1', repo.second)).rejects.toThrow('another commit');
+});
+
+it('lists every checkout of the repository a folder is in, a worktree added beside it included, and fails outside a repository', async () => {
+  const repo = await repository();
+  const sibling = join(dirname(repo.root), `${repo.root.split('/').pop()}-sibling`); cleanup.push(sibling);
+  repo.git('worktree', 'add', '-q', '--detach', sibling);
+  const prepared = await prepareWorktree(repo.root, 'team-1', 'member-1', repo.first);
+  expect((await repositoryCheckouts(join(repo.root, 'src'))).sort()).toEqual([repo.root, sibling, prepared.worktree].sort());
+  expect((await repositoryCheckouts(sibling)).sort()).toEqual([repo.root, sibling, prepared.worktree].sort());
+  const plain = await realpath(await mkdtemp(join(tmpdir(), 'cfs-plain-'))); cleanup.push(plain);
+  await expect(repositoryCheckouts(plain)).rejects.toThrow('git worktree failed');
 });
 
 it('refuses a directory at a worktree path that is not its own worktree, and never stages the worker\'s changes from it', async () => {

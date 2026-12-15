@@ -44,6 +44,12 @@ export interface AgentRemoteRelayOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`; the Controller keeps one with its state so images stay readable across a restart. */
   resourceIdIndex?: ResourceIdIndex;
+  /** The other folders of an agent's conversation on this Host, where the files its messages name may be opened (`local-file-reader.ts`). */
+  conversationRoots?: (agentId: string) => Promise<readonly string[]>;
+  /** Remembers a folder the Host owner allowed for an agent's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
+  allowFolder?: (agentId: string, folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export class AgentAlreadyExistsError extends AgentOperationRejectedError {
@@ -89,6 +95,9 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
     private readonly inputResourceStore?: InputResourceStore,
     private readonly resourceIdKey?: string,
     private readonly resourceIdIndex?: ResourceIdIndex,
+    private readonly conversationRoots?: (agentId: string) => Promise<readonly string[]>,
+    private readonly allowFolder?: (agentId: string, folder: string) => Promise<void>,
+    private readonly privateFolders?: readonly string[],
   ) {
     this.providers = new ProviderRegistry(providers);
   }
@@ -144,6 +153,9 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
         settingIntent: this.operationLifecycle?.settingIntent,
         ...(this.inputResourceStore ? { inputResourceStore: this.inputResourceStore } : {}),
         ...(this.inputImageStore ? { inputImageStore: this.inputImageStore } : {}),
+        ...(this.conversationRoots ? { conversationRoots: this.agentConversationRoots(request.payload.agentId) } : {}),
+        ...(this.allowFolder ? { allowFolder: (folder: string) => this.allowFolder!(request.payload.agentId, folder) } : {}),
+        ...(this.privateFolders ? { privateFolders: this.privateFolders } : {}),
       });
       await manager.ready;
       this.ensureOpen();
@@ -209,6 +221,10 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
     };
   }
 
+  private agentConversationRoots(agentId: string): () => Promise<readonly string[]> {
+    return () => this.conversationRoots!(agentId);
+  }
+
   private findOwnedSession(handle: AgentPersistenceHandle): AgentManager | undefined {
     for (const manager of this.agents.values()) {
       const persistence = manager.snapshot().payload.persistence;
@@ -234,6 +250,9 @@ class AgentRemoteRelayImplementation implements AgentRemoteRelay {
         settingIntent: this.operationLifecycle?.settingIntent,
         ...(this.inputResourceStore ? { inputResourceStore: this.inputResourceStore } : {}),
         ...(this.inputImageStore ? { inputImageStore: this.inputImageStore } : {}),
+        ...(this.conversationRoots ? { conversationRoots: this.agentConversationRoots(request.payload.agentId) } : {}),
+        ...(this.allowFolder ? { allowFolder: (folder: string) => this.allowFolder!(request.payload.agentId, folder) } : {}),
+        ...(this.privateFolders ? { privateFolders: this.privateFolders } : {}),
       });
       await manager.ready;
       this.ensureOpen();
@@ -298,6 +317,9 @@ export function createAgentRemoteRelay(options: AgentRemoteRelayOptions): AgentR
     options.inputResourceStore,
     options.resourceIdKey,
     options.resourceIdIndex,
+    options.conversationRoots,
+    options.allowFolder,
+    options.privateFolders,
   );
 }
 

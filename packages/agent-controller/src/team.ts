@@ -209,6 +209,13 @@ export class TeamRuntime implements SessionRole {
     const record = this.records.find(item => item.seat.task && item.seat.member.role === 'leader' && item.creation === 'ready' && item.seat.member.providerId === ref.providerId && item.seat.member.nativeSessionId === ref.nativeSessionId);
     return record?.worktree && !record.worktree.removed ? record.worktree.path : undefined;
   }
+  /** The sessions this Host runs that a session started (its sub-sessions, routine runs and answer sessions), with where each works. */
+  startedBy(source: { providerId: string; nativeSessionId: string }): Array<{ providerId: string; nativeSessionId: string; directories: string[] }> {
+    return this.records.filter(item => item.seat.member.role !== 'requester' && item.seat.member.nativeSessionId
+      && item.seat.source.providerId === source.providerId && item.seat.source.nativeSessionId === source.nativeSessionId)
+      .map(item => ({ providerId: item.seat.member.providerId, nativeSessionId: item.seat.member.nativeSessionId!,
+        directories: [item.seat.member.cwd, item.worktree && !item.worktree.removed ? item.worktree.path : undefined].filter((path): path is string => !!path) }));
+  }
   async extensions(holder: NativeSessionRef, actual: () => NativeSessionRef | undefined = () => holder): Promise<AgentSessionExtensions | undefined> {
     await this.ready;
     // Before a successor's commit its source holds the seat; afterwards, or on restoration, the successor already does.

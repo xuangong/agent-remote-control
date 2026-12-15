@@ -63,6 +63,15 @@ export interface AgentManagerAttachOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
+  allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export interface AgentManagerCreateOptions {
@@ -79,6 +88,15 @@ export interface AgentManagerCreateOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
+  allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export interface AgentManagerResumeOptions {
@@ -95,6 +113,15 @@ export interface AgentManagerResumeOptions {
   resourceIdKey?: string;
   /** See `ResourceIngestorOptions.resourceIdIndex`. */
   resourceIdIndex?: ResourceIdIndex;
+  /**
+   * The conversation's other folders on this Host, where a file a message names may also be opened (`local-file-reader.ts`):
+   * the Host reads them again for every request.
+   */
+  conversationRoots?: () => Promise<readonly string[]>;
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
+  allowFolder?: (folder: string) => Promise<void>;
+  /** The private folders of the Host's agent CLIs, which no read serves (`host-file-policy.ts`). */
+  privateFolders?: readonly string[];
 }
 
 export type AgentManagerListener = (event: AgentManagerEvent) => void;
@@ -192,11 +219,14 @@ export class AgentManager {
     private readonly settingIntent?: OperationLifecycle['settingIntent'],
     private readonly inputResourceStore?: InputResourceStore,
     private readonly journalContract = false,
+    conversationRoots?: () => Promise<readonly string[]>,
+    private readonly allowFolder?: (folder: string) => Promise<void>,
+    privateFolders?: readonly string[],
   ) {
     this.timeline = new TimelineStore(epoch);
     this.attentionCursor = { epoch, seq: 0 };
     this.localResourceReader = runtimeInfo.cwd
-      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd] }).catch(() => undefined)
+      ? createLocalFileResourceReader({ roots: [runtimeInfo.cwd], ...(conversationRoots ? { conversationRoots } : {}), ...(privateFolders ? { privateFolders } : {}) }).catch(() => undefined)
       : Promise.resolve(undefined);
     this.state = {
       protocolVersion: PROTOCOL_VERSION,
@@ -260,6 +290,9 @@ export class AgentManager {
       options.settingIntent,
       options.inputResourceStore,
       options.journalContract === true,
+      options.conversationRoots,
+      options.allowFolder,
+      options.privateFolders,
     );
   }
 
@@ -297,6 +330,9 @@ export class AgentManager {
         ...(options.settingIntent === undefined ? {} : { settingIntent: options.settingIntent }),
         ...(options.resourceIdKey === undefined ? {} : { resourceIdKey: options.resourceIdKey }),
         ...(options.resourceIdIndex === undefined ? {} : { resourceIdIndex: options.resourceIdIndex }),
+        ...(options.conversationRoots === undefined ? {} : { conversationRoots: options.conversationRoots }),
+        ...(options.allowFolder === undefined ? {} : { allowFolder: options.allowFolder }),
+        ...(options.privateFolders === undefined ? {} : { privateFolders: options.privateFolders }),
       });
       await manager.ready;
       return manager;
@@ -747,8 +783,16 @@ export class AgentManager {
     locator: string,
     sourceLocator?: string,
     scope?: string,
+    allowFolder?: boolean,
   ): Promise<ResourceResolveResponse> {
     const reader = await this.localResourceReader;
+    if (allowFolder && !locator.startsWith('input-image:')) {
+      if (!reader || !this.allowFolder) throw new AgentOperationRejectedError('folder_not_allowed', 'This computer cannot allow folders for this conversation.');
+      // The same policy that guards every read decides what may be allowed: never a folder too broad or a place never shared.
+      const allowable = await reader.allowableFolder(locator, sourceLocator);
+      if ('refusal' in allowable) throw new AgentOperationRejectedError('folder_not_allowed', allowable.refusal);
+      await this.allowFolder(allowable.folder);
+    }
     const identity = `${locator.startsWith('input-image:') ? this.imageScope(scope) : 'local'}:${sourceLocator?.length ?? 0}:${sourceLocator ?? ''}:${locator.length}:${locator}`;
     const acquisition = this.resourceIngestor.acquire({
       agentId: this.agentId,

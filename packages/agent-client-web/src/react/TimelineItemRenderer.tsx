@@ -22,7 +22,7 @@ export interface TimelineItemRendererProps {
   readonly resources?: AgentReplicaState['resources'];
   readonly resourceBindings?: readonly ResourceBinding[];
   readonly resourceScopeKey?: string;
-  readonly onResourceResolve?: (locator: string, sourceLocator?: string) => Promise<ResourceBinding>;
+  readonly onResourceResolve?: (locator: string, sourceLocator?: string, options?: { readonly allowFolder?: true }) => Promise<ResourceBinding>;
   readonly onResourceRequest?: (binding: ResourceBinding) => Promise<void | ResourceResponseState>;
   readonly onResourceRangeRead?: (locator: string, sourceLocator: string | undefined, offset: number, length: number) => Promise<ResourceRangeState>;
   /** The foot of an answer bubble: the assistant's avatar on the last one (still in earlier turns), its room on the others. */

@@ -25,7 +25,7 @@ export interface SessionViewActions {
   cancel?(): Promise<void>;
   respondToInteraction?(requestId: string, response: AgentInteractionResponse): Promise<void>;
   requestResource?(binding: ResourceBinding): Promise<void | ResourceResponseState>;
-  resolveResource?(locator: string, sourceLocator?: string): Promise<ResourceBinding>;
+  resolveResource?(locator: string, sourceLocator?: string, options?: { readonly allowFolder?: true }): Promise<ResourceBinding>;
   /** Reads part of an audio or video file on the Host, for a player that streams it. */
   readResourceRange?(locator: string, sourceLocator: string | undefined, offset: number, length: number): Promise<ResourceRangeState>;
   /** Reads the detail of steps whose detail stays on the computer (`client.readDetail`). */

@@ -40,6 +40,40 @@ test('packs the public Controller name with the unchanged command and npm regist
   assert.equal(JSON.parse(skillPlugin.stdout).name, 'agent-remote');
 });
 
+test('carries every dependency in the package, so an update installs it offline with an empty cache and no registry', { timeout: 120000 }, async () => {
+  const { stdout } = await exec('tar', ['-xOf', artifact, 'package/package.json'], { timeout: 10000 });
+  const manifest = JSON.parse(stdout);
+  assert.deepEqual([...manifest.bundleDependencies].sort(), Object.keys(manifest.dependencies).sort());
+  // The Copilot CLI's native runtime stays a per-platform optional dependency; nothing else needs a registry.
+  assert.ok(Object.keys(manifest.optionalDependencies ?? {}).every(name => name.startsWith('@github/copilot-')));
+  const listing = (await exec('tar', ['-tzf', artifact], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 })).stdout.split('\n');
+  for (const name of Object.keys(manifest.dependencies)) assert.ok(listing.includes(`package/node_modules/${name}/package.json`), name);
+  assert.deepEqual(listing.filter(path => /\.node$|\/binding\.gyp$/.test(path)), []);
+  // A bundled package never receives its optional platform packages, so one with an install script would build from source.
+  const directory = await mkdtemp(join(tmpdir(), 'agent host offline '));
+  try {
+    await mkdir(join(directory, 'unpacked'));
+    await exec('tar', ['-xzf', artifact, '-C', join(directory, 'unpacked')], { timeout: 60000 });
+    const scripted = [];
+    for (const path of listing.filter(path => /^package\/node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(path))) {
+      const bundled = JSON.parse(await readFile(join(directory, 'unpacked', path), 'utf8'));
+      if (['preinstall', 'install', 'postinstall'].some(name => bundled.scripts?.[name]) || bundled.gypfile) scripted.push(bundled.name);
+    }
+    assert.deepEqual(scripted, []);
+    const requests = [];
+    const registry = createServer((request, response) => { requests.push(request.url); response.writeHead(503).end(); });
+    registry.listen(0, '127.0.0.1'); await once(registry, 'listening');
+    try {
+      await exec(...packageManager('npm', ['install', '--prefix', directory, '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', artifact]),
+        { cwd: directory, timeout: 90000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, npm_config_registry: `http://127.0.0.1:${registry.address().port}/`,
+          npm_config_cache: join(directory, 'empty cache'), npm_config_fetch_retries: '0' } });
+    } finally { registry.close(); }
+    assert.deepEqual(requests, []);
+    const help = await exec(process.execPath, [join(directory, 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js'), '--help'], { cwd: directory, timeout: 30000 });
+    assert.match(help.stdout, /Usage: agent-remote-controller/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('installs the tarball independently and manages a paired daemon from a path containing spaces', { timeout: 180000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'agent host installed '));
   const prefix = join(directory, 'prefix with spaces');

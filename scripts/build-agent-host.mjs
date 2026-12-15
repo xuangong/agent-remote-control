@@ -56,11 +56,19 @@ try {
   console.log('Installing the bundled dependencies...');
   await exec(...packageManager('npm', ['install', '--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock']),
     { cwd: stage, timeout: 600000, maxBuffer: 8 * 1024 * 1024 });
+  // Koffi is the Copilot SDK's foreign-function binding for running the CLI inside this process; the provider runs the CLI over stdio
+  // and never loads it. Its prebuilt binaries are platform packages, so a bundled copy would try to compile itself at install.
+  await rm(join(stage, 'node_modules/koffi'), { recursive: true, force: true });
   // The Copilot CLI's native runtime is a platform package of several hundred megabytes. A first install fetches the one for its
   // platform as an optional dependency; an update installs offline and copies the running installation's runtime.
-  const copilot = await readJson(join(stage, 'node_modules/@github/copilot/package.json'));
+  // The bundled loader no longer declares them itself: npm counts a package that a bundled one depends on as part of the bundle,
+  // and in a global install, where it lands inside this package, it would leave that package's directory empty.
+  const copilotManifest = join(stage, 'node_modules/@github/copilot/package.json');
+  const copilot = await readJson(copilotManifest);
   const packageJson = await readJson(join(stage, 'package.json'));
   packageJson.optionalDependencies = copilot.optionalDependencies;
+  delete copilot.optionalDependencies;
+  await writeFile(copilotManifest, JSON.stringify(copilot, null, 2) + '\n');
   await writeFile(join(stage, 'package.json'), JSON.stringify(packageJson, null, 2) + '\n');
   const provenance = await controllerBuildProvenance(root);
   await writeFile(join(stage, 'build-info.json'), JSON.stringify({ version: manifest.version, ...provenance,

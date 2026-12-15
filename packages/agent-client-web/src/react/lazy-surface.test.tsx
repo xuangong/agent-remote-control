@@ -55,6 +55,35 @@ it('fails a dialog in a card of its own that leaves the page working, with Retry
   expect(container.querySelector('.agent-surface-waiting')).toBeNull();
 });
 
+it('keeps a failure in place while it retries, until the chunk fails again or the surface replaces it in one step', async () => {
+  const chunk = controlledLoad();
+  const { Later } = lazySurface(chunk.load, module => module.Panel, { frame: 'overlay' });
+  const container = await render(<main><Later label="Palette" onClose={() => {}} /></main>);
+  await act(async () => chunk.fail());
+  const card = container.querySelector('.agent-surface-waiting[data-failed]')!;
+  const retry = () => [...card.querySelectorAll('button')].find(button => button.getAttribute('aria-busy') === 'true' || button.textContent === SURFACE_WORDS.en.retry)!;
+  await act(async () => retry().click());
+  // Trying again: the same card, still failed, says so on its disabled button.
+  expect(container.querySelector('.agent-surface-waiting')).toBe(card);
+  expect(card.hasAttribute('data-failed') && card.hasAttribute('data-retrying')).toBe(true);
+  expect(retry().disabled).toBe(true);
+  expect(retry().textContent).toBe(SURFACE_WORDS.en.loading);
+  await act(async () => chunk.fail());
+  expect(container.querySelector('.agent-surface-waiting')).toBe(card);
+  expect(card.hasAttribute('data-retrying')).toBe(false);
+  expect(retry().disabled).toBe(false);
+  // A Retry that loads: no commit has neither the card nor the surface.
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => seen.push(`${!!container.querySelector('.agent-surface-waiting')}/${!!container.querySelector('[data-panel]')}`));
+  observer.observe(container, { childList: true, subtree: true, attributes: true });
+  await act(async () => retry().click());
+  await act(async () => chunk.succeed());
+  observer.disconnect();
+  expect(seen).not.toContain('false/false');
+  expect(container.querySelector('[data-panel]')?.firstChild?.textContent).toBe('Palette');
+  expect(container.querySelector('.agent-surface-waiting')).toBeNull();
+});
+
 it('closes a failed dialog through its own onClose, from Close or Escape', async () => {
   const chunk = controlledLoad();
   const { Later } = lazySurface(chunk.load, module => module.Panel, { frame: 'overlay' });

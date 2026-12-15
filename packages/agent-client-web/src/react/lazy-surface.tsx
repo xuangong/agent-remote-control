@@ -48,16 +48,21 @@ export function lazySurface<Module, Component extends ComponentType<any>>(load: 
     // The waiting form is not the surface, so switching to the loaded one mounts the surface once.
     const [module, setModule] = useState<Module | undefined>(() => loaded);
     const [failed, setFailed] = useState(false);
-    const [attempt, setAttempt] = useState(0);
+    // A Retry keeps the failure where it is, saying it is trying again, until the chunk loads (the surface replaces it in the same commit)
+    // or fails again: the frame never goes empty in between.
+    const [retrying, setRetrying] = useState(false);
+    const live = useRef(true);
     useEffect(() => {
-      if (module) return undefined;
-      let live = true;
-      setFailed(false);
-      preload().then(next => { if (live) setModule(() => next); }, () => { if (live) setFailed(true); });
-      return () => { live = false; };
-    }, [attempt]);
+      live.current = true;
+      if (!module) preload().then(next => { if (live.current) setModule(() => next); }, () => { if (live.current) setFailed(true); });
+      return () => { live.current = false; };
+    }, []);
+    const retry = () => {
+      setRetrying(true);
+      preload().then(next => { if (live.current) { setModule(() => next); setRetrying(false); } }, () => { if (live.current) setRetrying(false); });
+    };
     if (module) return createElement(pick(module), props);
-    return createElement(SurfaceWaiting, { frame: typeof options.frame === 'function' ? options.frame(props) : options.frame ?? 'inline', failed, retrying: attempt > 0, pending: options.pending, onRetry: () => setAttempt(count => count + 1),
+    return createElement(SurfaceWaiting, { frame: typeof options.frame === 'function' ? options.frame(props) : options.frame ?? 'inline', failed, retrying, pending: options.pending, onRetry: retry,
       onClose: closeOf(props) });
   }
   return { Later, preload };
@@ -74,28 +79,25 @@ function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: 
   frame: 'inline' | 'overlay'; failed: boolean; retrying: boolean; pending?: ReactNode; onRetry(): void; onClose?: () => void;
 }) {
   const words = useSurfaceWords();
-  // After a Retry the frame says it is loading at once, so a failure's card stays where it is until the answer.
-  const [late, setLate] = useState(retrying);
+  const [late, setLate] = useState(false);
   // A card the person closed, for a surface that has no close of its own.
   const [dismissed, setDismissed] = useState(false);
-  useEffect(() => { if (retrying && !failed) setLate(true); }, [retrying, failed]);
   useEffect(() => {
     if (failed || pending !== undefined) return undefined;
     const timer = setTimeout(() => setLate(true), SURFACE_PENDING_DELAY_MS);
     return () => clearTimeout(timer);
   }, [failed, pending]);
-  useEffect(() => { if (failed) setDismissed(false); }, [failed]);
   const close = () => { if (onClose) onClose(); else setDismissed(true); };
   const body = failed
     ? <Notice tone="danger" action={<>
-        <Button size="small" onClick={onRetry}>{words.retry}</Button>
+        <Button size="small" onClick={onRetry} disabled={retrying} aria-busy={retrying || undefined}>{retrying ? words.loading : words.retry}</Button>
         {frame === 'overlay' ? <Button size="small" variant="plain" onClick={close}>{words.close}</Button> : null}
       </>}>{words.unavailable}</Notice>
     : pending !== undefined ? pending
     : late ? <p className="agent-surface-pending" role="status">{words.loading}</p> : null;
   if (body === null || dismissed) return null;
-  if (frame === 'overlay') return <SurfaceCard failed={failed} label={failed ? words.unavailable : words.loading} onClose={close}>{body}</SurfaceCard>;
-  return <div className="agent-surface-waiting" data-frame={frame} data-failed={failed ? '' : undefined}>{body}</div>;
+  if (frame === 'overlay') return <SurfaceCard failed={failed} retrying={retrying} label={failed ? words.unavailable : words.loading} onClose={close}>{body}</SurfaceCard>;
+  return <div className="agent-surface-waiting" data-frame={frame} data-failed={failed ? '' : undefined} data-retrying={retrying ? '' : undefined}>{body}</div>;
 }
 
 /**
@@ -105,11 +107,11 @@ function SurfaceWaiting({ frame, failed, retrying, pending, onRetry, onClose }: 
  * sets to its bar's height) and never over it. Escape and its Close close it; so does a change of place (`SurfacePlaceContext`), as
  * switching chats closes the surface.
  */
-function SurfaceCard({ failed, label, onClose, children }: { failed: boolean; label: string; onClose(): void; children: ReactNode }) {
+function SurfaceCard({ failed, retrying, label, onClose, children }: { failed: boolean; retrying: boolean; label: string; onClose(): void; children: ReactNode }) {
   const place = useContext(SurfacePlaceContext);
   const opened = useRef(place);
   const latestClose = useRef(onClose); latestClose.current = onClose;
   useEffect(() => { if (place !== opened.current) latestClose.current(); }, [place]);
-  return <section role="dialog" aria-modal="false" aria-label={label} className="agent-surface-waiting agent-surface-card" data-frame="overlay" data-failed={failed ? '' : undefined}
+  return <section role="dialog" aria-modal="false" aria-label={label} className="agent-surface-waiting agent-surface-card" data-frame="overlay" data-failed={failed ? '' : undefined} data-retrying={retrying ? '' : undefined}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>{children}</section>;
 }

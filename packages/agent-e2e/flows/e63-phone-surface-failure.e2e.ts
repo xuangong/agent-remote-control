@@ -100,9 +100,20 @@ for (const surface of SURFACES) {
       await failure(page).waitFor({ timeout: 15_000 });
       expect(await failure(page).getAttribute('data-frame')).toBe(surface.frame);
       await expectBelongsToSurface(page);
-      // Retry is tapped (a tap needs the control on top where it is), fails again while the chunk stays blocked, and says so again.
+      // Retry is tapped (a tap needs the control on top where it is) and fails again while the chunk stays blocked. The failure stays where
+      // it is throughout, the same element, saying it is trying again: the page records any change that leaves the screen without it.
+      const before = await failure(page).elementHandle();
+      await page.evaluate(() => {
+        const gaps: string[] = [];
+        const observer = new MutationObserver(() => { if (!document.querySelector('.agent-surface-waiting[data-failed]')) gaps.push('no failure on screen'); });
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        Object.assign(window, { surfaceGaps: { gaps, stop: () => observer.disconnect() } });
+      });
       await failure(page).getByRole('button', { name: 'Retry', exact: true }).tap();
-      await failure(page).getByRole('alert').waitFor();
+      await page.locator('.agent-surface-waiting[data-failed]:not([data-retrying])').waitFor();
+      expect(await page.evaluate(() => { const watch = (window as unknown as { surfaceGaps: { gaps: string[]; stop(): void } }).surfaceGaps; watch.stop(); return watch.gaps; })).toEqual([]);
+      expect(await before!.evaluate(node => node.isConnected && node.hasAttribute('data-failed'))).toBe(true);
+      await expectBelongsToSurface(page);
       if (surface.frame === 'overlay') {
         // Close closes it, as it would the surface; it opens again on the next attempt.
         await failure(page).getByRole('button', { name: 'Close', exact: true }).tap();

@@ -59,7 +59,8 @@ import { createAdmission } from './session-core/admission.js';
 import { createSessionCatalog, catalogSessionStates } from './session-core/catalog.js';
 import { handoffRefusal } from './session-core/family.js';
 import * as lineage from './session-core/lineage.js';
-import { bounded, json, parseBody, positiveTimeout } from './session-core/requests.js';
+import { bounded, json, positiveTimeout } from './session-core/requests.js';
+import { createHostFileRead } from './host-file-read.js';
 import type { DirectoryMutationEvidence } from './directory-mutation.js';
 import type { AgentHostDirectory, AgentHostProviderRegistration, AgentHostRuntime, AgentHostRuntimeOptions, SessionBinding as Binding } from './session-core/types.js';
 import { createUplinkFence } from './session-core/uplink-fence.js';
@@ -823,16 +824,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     directory: options.transcriptWatcherDirectory, ...(options.transcriptWatcherLimits ? { limits: options.transcriptWatcherLimits } : {}), journals,
     registrations: () => providers.all().filter(({ directory }) => options.providerEnabled?.(directory.providerId) !== false),
   }) : undefined;
-  // A file read needs no runtime: it is answered from the conversation's folders while the session's runtime comes back (message-links L16).
-  const fileRead = async (request: RemoteHostControlRequest): Promise<AgentRemoteHttpResult> => {
-    if (request.method !== 'POST' || !request.sessionId) return json(400, { error: 'A session is required.', code: 'invalid_request' });
-    let body: Record<string, unknown>;
-    try { body = parseBody(request.body); } catch { return json(400, { error: 'Remote Host body is invalid.', code: 'invalid_request' }); }
-    const { providerId, nativeSessionId, message } = body;
-    if (typeof providerId !== 'string' || typeof nativeSessionId !== 'string' || typeof message !== 'string') return json(400, { error: 'A native session and a message are required.', code: 'invalid_request' });
-    const answer = await relay.earlyFileRead!(request.sessionId, message, () => conversationFolders.rootsOf({ providerId, nativeSessionId })).catch(() => undefined);
-    return answer === undefined ? { status: 204, body: '' } : { status: 200, body: answer };
-  };
+  const fileRead = createHostFileRead(relay, conversationFolders.rootsOf);
   return { ...(observability ? { observability } : {}), relay, fileRead, sessionStates, journals, ...(transcriptWatcher ? { transcriptWatcher } : {}), sessionCatalog, callSession, callRole, ...(sessionRefs ? { sessionRefs } : {}), ...(outbox ? { outbox } : {}), executionRouting: successionService?.executionRouting, roleRouting: successionService?.roleRouting, addRegistration, control: request => control(request), enrollFromRelay, executeOperation, acquireSession, setRelayConnected: (connected: boolean) => { idle.setConnected(connected); relayConnected = connected; if (connected) warmKeeper.tick(); },
     sessionsShown: (sessionKeys, warm) => { shown.update(sessionKeys); if (warm) {
       configuredResidentCap = warm.residentCap;

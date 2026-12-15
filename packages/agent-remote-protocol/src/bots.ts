@@ -78,10 +78,14 @@ export type BotRecord = Static<typeof BotRecord>;
 export const isBotRecord = (value: unknown): value is BotRecord => Value.Check(BotRecord, value);
 
 const reportText = Type.String({ minLength: 1, maxLength: 300 });
-/** What a board holds (bots design 6.1): at most this many open items; finished ones are kept for a week, and at most this many items in all. */
+/**
+ * What a board holds (bots design 6.1): at most this many open items; finished ones stay on it for a week, and at most this many items in all.
+ * A finished item that leaves the board goes to its archive, which keeps the newest `BOARD_ARCHIVE_LIMIT` of them by key.
+ */
 export const BOARD_OPEN_LIMIT = 50;
 export const BOARD_ITEM_LIMIT = 100;
 export const BOARD_KEEP_MS = 7 * 24 * 60 * 60_000;
+export const BOARD_ARCHIVE_LIMIT = 500;
 export const BOARD_BRIEF_LIMIT = 1000;
 export const BOARD_LINK_LIMIT = 10;
 export const BOARD_PLAN_LIMIT = 1000;
@@ -152,8 +156,13 @@ export const BoardWriteResult = Type.Object({
   plan: Type.Optional(Type.Object({ version: BoardPlan.properties.version, overwrote: Type.Optional(Type.Array(BoardOverwrite)) }, strict)) }, strict);
 export type BoardWriteResult = Static<typeof BoardWriteResult>;
 export const isBoardWriteResult = (value: unknown): value is BoardWriteResult => Value.Check(BoardWriteResult, value);
-/** A standing bot's board, kept on its inbox. `next` is the key its next item takes. */
-export const Board = Type.Object({ next: Type.Integer({ minimum: 1 }), items: Type.Array(BoardItem, { maxItems: BOARD_ITEM_LIMIT }), plan: Type.Optional(BoardPlan) }, strict);
+/** A finished item that left the board: its key, title, how it finished, its result and parent, and when it finished. */
+export const BoardArchivedItem = Type.Object({ key: BoardItem.properties.key, title: BoardItem.properties.title, status: Type.Union([Type.Literal('done'), Type.Literal('cancelled')]),
+  parent: BoardItem.properties.parent, result: BoardItem.properties.result, closedAt: time }, strict);
+export type BoardArchivedItem = Static<typeof BoardArchivedItem>;
+/** A standing bot's board, kept on its inbox. `next` is the key its next item takes; `archive` holds the finished items that left it, oldest first. */
+export const Board = Type.Object({ next: Type.Integer({ minimum: 1 }), items: Type.Array(BoardItem, { maxItems: BOARD_ITEM_LIMIT }), plan: Type.Optional(BoardPlan),
+  archive: Type.Optional(Type.Array(BoardArchivedItem, { maxItems: BOARD_ARCHIVE_LIMIT })) }, strict);
 export type Board = Static<typeof Board>;
 /** What a bot's pages hold: a page is a markdown document a bot keeps, read by everyone of the account and written by its bot alone. */
 export const PAGE_CONTENTS_LIMIT = 8000;

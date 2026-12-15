@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_KEEP_MS, BOARD_OPEN_LIMIT, isTeam, parseTaskInputs, type Board, type BoardItem, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { BOARD_ARCHIVE_LIMIT, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_OPEN_LIMIT, isTeam, parseTaskInputs, type Board, type BoardItem, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
-import type { SavedTeam } from './team-delivery.js';
+import { invalidTeamError, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { subSessionId } from './chain-scope.js';
 import { committed, detached } from './drafts.js';
 
@@ -17,7 +17,10 @@ function fixture() {
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
-    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
+    // As the Relay's change does, every Team a change touches is validated before it is kept.
+    change: async update => { let result: unknown; const next = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
+      const invalid = next.find(team => !state.includes(team) && !validSavedTeam(team)); if (invalid) throw invalidTeamError(invalid);
+      state = next; return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, assertHost: () => {} },
     assistants: { groups: () => groups, capable: () => true },
@@ -89,7 +92,55 @@ describe('a bot\'s board', () => {
     f.advance(2);
     await write(f, [{ key: 3, version: 1, status: 'working' }]);
     expect(f.item(1)).toBeUndefined();
+    expect(f.board().archive).toEqual([{ key: 1, title: 'Item 0', status: 'done', result: 'Shipped.', closedAt: 1_000_000 }]);
     expect(f.item(2)).toBeDefined();
+  });
+
+  /** Fills the board with finished items, ten to a write, each closed a minute after the one before. */
+  const fill = async (f: ReturnType<typeof fixture>, count: number) => {
+    for (let at = 0; at < count; at += 10) {
+      await write(f, Array.from({ length: Math.min(10, count - at) }, (_, index) => ({ title: `Done ${at + index + 1}`, status: 'done', result: `Result ${at + index + 1}.` })));
+      f.advance(60_000);
+    }
+  };
+
+  it('takes a new item on a full board: the finished item closed longest ago moves to the archive with its key (2026-12-16: a board of 100 refused every new item with "A Team record is invalid.")', async () => {
+    const f = fixture();
+    await fill(f, BOARD_ITEM_LIMIT);
+    expect(f.board().items).toHaveLength(BOARD_ITEM_LIMIT);
+    expect((await write(f, [{ title: 'One more' }])).items).toEqual([{ key: 101, version: 1 }]);
+    expect(f.board().items).toHaveLength(BOARD_ITEM_LIMIT);
+    expect(f.board().archive).toEqual([{ key: 1, title: 'Done 1', status: 'done', result: 'Result 1.', closedAt: 1_000_000 }]);
+    expect(isTeam(f.inbox(ids.chief))).toBe(true);
+    // A board of fifty open and fifty finished items takes up to ten new ones in one write.
+    await write(f, Array.from({ length: 10 }, (_, index) => ({ title: `Open ${index}` })));
+    expect(f.board().items).toHaveLength(BOARD_ITEM_LIMIT);
+    expect(f.board().archive!.map(entry => entry.key)).toEqual(Array.from({ length: 11 }, (_, index) => index + 1));
+  });
+
+  it('reads an archived item by its key, finds archived items by the words of their title or result, and says an archived item is not written', async () => {
+    const f = fixture();
+    await fill(f, BOARD_ITEM_LIMIT);
+    await write(f, [{ title: 'Next', parent: 1 }, { title: 'After' }]);
+    expect(await f.call('chief', { action: 'board', item: 1 })).toEqual({ bot: 'Chief', item: { key: 1, title: 'Done 1', status: 'done', result: 'Result 1.', closedAt: 1_000_000 }, archived: true });
+    expect(await f.call('chief', { action: 'board', archived: 'result 2.' })).toEqual({ bot: 'Chief', archived: [expect.objectContaining({ key: 2 })] });
+    expect((await f.call('chief', { action: 'board', archived: '' })).archived.map((entry: { key: number }) => entry.key)).toEqual([2, 1]);
+    expect(await f.call('chief', { action: 'board' })).toMatchObject({ archived: 2 });
+    expect(f.item(101).parent).toBe(1);
+    await expect(write(f, [{ key: 1, version: 1, status: 'open' }])).rejects.toThrow('Item 1 is done and in the board\'s archive');
+    await expect(f.call('chief', { action: 'board', item: 999 })).rejects.toThrow('No item 999 on that board, nor in its archive.');
+  });
+
+  it('keeps the newest finished items in the archive, at most its bound, and lists a week-old item there before the next write moves it', async () => {
+    const f = fixture();
+    await fill(f, BOARD_ARCHIVE_LIMIT + BOARD_ITEM_LIMIT + 10);
+    const archive = f.board().archive!;
+    expect(archive).toHaveLength(BOARD_ARCHIVE_LIMIT);
+    expect(archive[0]!.key).toBe(11);
+    expect(archive.at(-1)!.key).toBe(BOARD_ARCHIVE_LIMIT + 10);
+    f.advance(BOARD_KEEP_MS);
+    const read = await f.call('chief', { action: 'board', item: BOARD_ARCHIVE_LIMIT + BOARD_ITEM_LIMIT + 10 });
+    expect(read).toMatchObject({ archived: true, item: { title: `Done ${BOARD_ARCHIVE_LIMIT + BOARD_ITEM_LIMIT + 10}` } });
   });
 });
 

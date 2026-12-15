@@ -122,11 +122,15 @@ it('old desktop A notification still opens concrete A history after B and C conf
   const f = await failureFixture(false, 'B', false, '', { chain: [], userScoped: true, timeline: [entry], seed(_scope, original) { source = original; } });
   await settleAppEagerly(() => { expect(primary.state?.agent?.id).toBe('agent-A'); expect(primary.state?.timeline.initialized).toBe(true); expect(attention.enabled).toBe(true); });
   const locator = structuredClone(source), cursor = { epoch: 'epoch-agent-A', seq: 1 };
+  // The person is away from the page, which shows A: a chat on screen in a visible page is reminded of by no page (push-notifications N11).
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
   await act(async () => {
     await attention.notifier.observe(source, { connection: 'ready', activity: 'running', cursor: { ...cursor, seq: 0 } });
     await attention.notifier.observe(source, { connection: 'ready', activity: 'idle', cursor });
   });
   expect(notices).toHaveLength(1);
+  visibility.mockRestore(); document.dispatchEvent(new Event('visibilitychange'));
   const original = notices[0]!, receipt = createHash('sha256').update(JSON.stringify([f.scope, sessionKey(locator), 'idle', cursor])).digest('hex');
   // Tagged by its session, as its pushes are; the receipt names the transition.
   expect(original.options.tag).toBe(pushTag({ hostId: locator.hostId ?? 'local', providerId: locator.providerId, nativeSessionId: locator.nativeSessionId }));

@@ -52,6 +52,11 @@ describe('AgentManager Timeline and Snapshot', () => {
       const opened = await manager.resolveResource('allow', join(outside, 'notes.png'), undefined, undefined, true);
       expect(allowed).toHaveLength(1);
       expect(opened.payload.state).toMatchObject({ status: 'available' });
+      // A never-shared place is refused through the same policy, and nothing is allowed.
+      const secret = join(outside, ['.', 'env'].join(''));
+      await writeFile(secret, 'placeholder');
+      await expect(manager.resolveResource('secret', secret, undefined, undefined, true)).rejects.toMatchObject({ code: 'folder_not_allowed' });
+      expect(allowed).toHaveLength(1);
       // An image attachment names no folder of the Host.
       await manager.resolveResource('image', 'input-image:00000000-0000-4000-8000-000000000000', undefined, undefined, true);
       expect(allowed).toHaveLength(1);

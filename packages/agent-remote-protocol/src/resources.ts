@@ -55,8 +55,8 @@ export const ResourceResolveRequest = Strict({
     locator: NonEmptyString,
     sourceLocator: Type.Optional(NonEmptyString),
     /**
-     * The Host owner allows the folder that holds the file on this Host from now on, for every conversation there, and the file is
-     * read again: what the viewer's "Allow this folder" sends after an `outside_conversation` refusal.
+     * The Host owner allows the folder that holds the file for this conversation on this Host from now on, and the file is read again:
+     * what the viewer's "Allow this folder" sends after an `outside_conversation` refusal. A folder too broad or never shared is refused.
      */
     allowFolder: Type.Optional(Type.Literal(true)),
   }),
@@ -65,9 +65,10 @@ export type ResourceResolveRequest = Static<typeof ResourceResolveRequest>;
 
 /**
  * Why a resource is unavailable, where the reader acts on it: `outside_conversation`, a file on the Host outside every folder of the
- * conversation, which reading again does not change and the owner may allow (`ResourceResolveRequest.allowFolder`).
+ * conversation, which reading again does not change and the owner may allow (`ResourceResolveRequest.allowFolder`); `never_shared`, a
+ * place the Host never serves (keys, credentials, settings), which nothing allows.
  */
-export const ResourceUnavailableCode = withFallback(Type.Union([Type.Literal('outside_conversation'), Type.Literal('other')]), 'other');
+export const ResourceUnavailableCode = withFallback(Type.Union([Type.Literal('outside_conversation'), Type.Literal('never_shared'), Type.Literal('other')]), 'other');
 
 export const ResourceState = Type.Union([
   Strict({ status: Type.Literal('pending'), retryAfterMs: Type.Integer({ minimum: 1 }) }),
@@ -161,7 +162,7 @@ export const ResourceRangeState = Type.Union([
     status: Type.Literal('unavailable'),
     reason: NonEmptyString,
     /** Why, where a reader acts on it: a file over the size limit, one that is not audio or video, or one outside the conversation's folders. */
-    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media'), Type.Literal('outside_conversation')]), 'not_media')),
+    code: Type.Optional(withFallback(Type.Union([Type.Literal('too_large'), Type.Literal('not_media'), Type.Literal('outside_conversation'), Type.Literal('never_shared')]), 'not_media')),
   }),
 ]);
 export type ResourceRangeState = Static<typeof ResourceRangeState>;

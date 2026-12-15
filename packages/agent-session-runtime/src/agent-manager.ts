@@ -68,7 +68,7 @@ export interface AgentManagerAttachOptions {
    * the Host reads them again for every request.
    */
   conversationRoots?: () => Promise<readonly string[]>;
-  /** Remembers a folder the Host owner allowed, on this Host, for every conversation (`ResourceResolveRequest.allowFolder`). */
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
 }
 
@@ -91,7 +91,7 @@ export interface AgentManagerCreateOptions {
    * the Host reads them again for every request.
    */
   conversationRoots?: () => Promise<readonly string[]>;
-  /** Remembers a folder the Host owner allowed, on this Host, for every conversation (`ResourceResolveRequest.allowFolder`). */
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
 }
 
@@ -114,7 +114,7 @@ export interface AgentManagerResumeOptions {
    * the Host reads them again for every request.
    */
   conversationRoots?: () => Promise<readonly string[]>;
-  /** Remembers a folder the Host owner allowed, on this Host, for every conversation (`ResourceResolveRequest.allowFolder`). */
+  /** Remembers a folder the Host owner allowed for this session's conversation on this Host (`ResourceResolveRequest.allowFolder`). */
   allowFolder?: (folder: string) => Promise<void>;
 }
 
@@ -777,9 +777,12 @@ export class AgentManager {
     allowFolder?: boolean,
   ): Promise<ResourceResolveResponse> {
     const reader = await this.localResourceReader;
-    if (allowFolder && reader && this.allowFolder && !locator.startsWith('input-image:')) {
-      const folder = await reader.folderOf(locator, sourceLocator);
-      if (folder) await this.allowFolder(folder);
+    if (allowFolder && !locator.startsWith('input-image:')) {
+      if (!reader || !this.allowFolder) throw new AgentOperationRejectedError('folder_not_allowed', 'This computer cannot allow folders for this conversation.');
+      // The same policy that guards every read decides what may be allowed: never a folder too broad or a place never shared.
+      const allowable = await reader.allowableFolder(locator, sourceLocator);
+      if ('refusal' in allowable) throw new AgentOperationRejectedError('folder_not_allowed', allowable.refusal);
+      await this.allowFolder(allowable.folder);
     }
     const identity = `${locator.startsWith('input-image:') ? this.imageScope(scope) : 'local'}:${sourceLocator?.length ?? 0}:${sourceLocator ?? ''}:${locator.length}:${locator}`;
     const acquisition = this.resourceIngestor.acquire({

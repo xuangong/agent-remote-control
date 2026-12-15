@@ -560,6 +560,11 @@ describe('resource and session messages', () => {
     expect(later).toMatchObject({ status: 'ok', value: { payload: { state: { code: 'other' } } } });
     const range = { protocolVersion: version, type: 'resource_range_response', payload: { requestId: 'range', agentId: 'agent-7', state: outside } };
     expect(decodeServerMessage(JSON.stringify(range))).toEqual({ status: 'ok', value: range });
+    // A place the Host never shares says so, on both reads.
+    const never = { status: 'unavailable', reason: 'This file is in a place this computer never shares.', code: 'never_shared' };
+    for (const message of [{ ...response, payload: { ...response.payload, state: never } }, { ...range, payload: { ...range.payload, state: never } }]) {
+      expect(decodeServerMessage(JSON.stringify(message))).toEqual({ status: 'ok', value: message });
+    }
   });
 
   it('round trips strict resource updates without a request identity', () => {

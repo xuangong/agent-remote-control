@@ -1,5 +1,5 @@
 import type { AgentHostDirectory, SessionBinding } from './session-core/types.js';
-import { AllowedFolders } from './allowed-folders.js';
+import { AllowedFolderError, AllowedFolders } from './allowed-folders.js';
 import { conversationFileRoots, type ConversationSession } from './conversation-file-roots.js';
 import { repositoryCheckouts } from './worktrees.js';
 
@@ -20,13 +20,18 @@ export interface HostConversationFolderAccess {
 
 /**
  * The Host's side of message-links L12 and L13: the folders of the conversation an agent's session belongs to, and the folders the
- * owner allowed, remembered for every conversation.
+ * owner allowed for that conversation.
  */
 export function createHostConversationFolders(access: HostConversationFolderAccess) {
   const allowedFolders = new AllowedFolders(access.allowedFoldersFile);
   const key = (session: ConversationSession) => `${session.providerId}\0${session.nativeSessionId}`;
   return {
-    allow: (folder: string) => allowedFolders.allow(folder),
+    /** Allows a folder for the conversation of an agent's session; the reader checked the folder by the Host's policy before. */
+    async allow(agentId: string, folder: string): Promise<void> {
+      const binding = access.byAgent(agentId);
+      if (!binding) throw new AllowedFolderError('This conversation is not open on this computer.');
+      await allowedFolders.allow(binding, folder);
+    },
     async roots(agentId: string): Promise<readonly string[]> {
       const binding = access.byAgent(agentId);
       if (!binding) return [];
@@ -47,7 +52,7 @@ export function createHostConversationFolders(access: HostConversationFolderAcce
         checkouts: directory => repositoryCheckouts(directory),
         workspaces: async () => [...(access.allowedWorkspaceRoots ?? []),
           ...(await Promise.all(access.directories().map(async directory => (await directory.workspaces()).map(workspace => workspace.path)))).flat()],
-        allowed: () => allowedFolders.list(),
+        allowed: () => allowedFolders.list(binding),
       });
     },
   };

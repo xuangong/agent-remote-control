@@ -117,9 +117,9 @@ describe('local file resource reader', () => {
     expect(refused).toMatchObject({ status: 'unavailable', code: 'outside_conversation' });
     await expect(reader.readRange(join(worktree, 'outputs', 'clip.mp4'), undefined, 0, 16)).resolves.toMatchObject({ status: 'unavailable', code: 'outside_conversation' });
     // The folder the owner may allow is the one that holds the file, with symlinks resolved; a missing file or a folder has none.
-    await expect(reader.folderOf(`file://${image}`, undefined)).resolves.toBe(await realpath(join(worktree, 'outputs')));
-    await expect(reader.folderOf(join(worktree, 'missing.jpg'), undefined)).resolves.toBeUndefined();
-    await expect(reader.folderOf(worktree, undefined)).resolves.toBeUndefined();
+    await expect(reader.allowableFolder(`file://${image}`, undefined)).resolves.toEqual({ folder: await realpath(join(worktree, 'outputs')) });
+    await expect(reader.allowableFolder(join(worktree, 'missing.jpg'), undefined)).resolves.toHaveProperty('refusal');
+    await expect(reader.allowableFolder(worktree, undefined)).resolves.toHaveProperty('refusal');
     expect((refused as { reason: string }).reason).toContain(own);
     expect((refused as { reason: string }).reason).not.toContain(worktree);
 

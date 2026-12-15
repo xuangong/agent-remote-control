@@ -24,7 +24,6 @@ function ports(overrides: Partial<ConversationFileRootsPorts> = {}): Conversatio
     directories: async session => folders[session.nativeSessionId] ?? [],
     checkouts: async directory => repositories[directory] ?? [],
     workspaces: async () => ['/srv/workspace'],
-    home: '/Users/owner',
     ...overrides,
   };
 }
@@ -55,10 +54,10 @@ describe('conversation file roots', () => {
     expect(roots).not.toContain('/work/unrelated');
   });
 
-  test('a workspace that is the filesystem root, the home directory or an ancestor of it is too broad to count', async () => {
-    const roots = await conversationFileRoots(bot, ports({ workspaces: async () => ['/', '/Users', '/Users/owner', '/Users/owner/projects', 'relative/path'] }));
-    expect(roots).toContain('/Users/owner/projects');
-    for (const broad of ['/', '/Users', '/Users/owner', 'relative/path']) expect(roots).not.toContain(broad);
+  test('lists the Host\'s workspaces and the folders allowed for the conversation as candidates; the reader\'s policy judges breadth', async () => {
+    const roots = await conversationFileRoots(bot, ports({ workspaces: async () => ['/srv/workspace', 'relative/path'], allowed: async () => ['/data/renders'] }));
+    expect(roots).toEqual(expect.arrayContaining(['/srv/workspace', '/data/renders']));
+    expect(roots).not.toContain('relative/path');
   });
 
   test('a folder that cannot be read leaves the others, and a cycle or a very large tree ends', async () => {

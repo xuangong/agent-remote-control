@@ -254,3 +254,26 @@ describe('through the service worker registration', () => {
     notifier.dispose();
   });
 });
+
+describe('a chat on screen (push-notifications N11)', () => {
+  const hide = (hidden: boolean) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  afterEach(() => { delete (document as { visibilityState?: unknown }).visibilityState; });
+
+  it('reminds of no chat this visible page shows, and of it again once the page is hidden or shows another', async () => {
+    const { notifier, instances } = setup();
+    notifier.setOnScreen([session]);
+    await notifier.remind(session, 'idle', 'reply-1');
+    expect(instances).toHaveLength(0);
+    hide(true);
+    await notifier.remind(session, 'idle', 'reply-2');
+    expect(instances.map(item => item.title)).toEqual(['Research finished']);
+    hide(false);
+    notifier.setOnScreen([{ ...session, nativeSessionId: 'other' }]);
+    await notifier.remind(session, 'idle', 'reply-3');
+    expect(instances).toHaveLength(2);
+    notifier.dispose();
+  });
+});

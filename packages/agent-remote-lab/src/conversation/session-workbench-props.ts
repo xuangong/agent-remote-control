@@ -40,6 +40,8 @@ export interface SessionWorkbenchProps {
   host?: SessionFacts['host'];
   /** The computer the session is on, for reports about it. */
   hostId?: string;
+  /** Said in place of the offline Host notice when a message sent now waits for the Host on the Relay. */
+  offlineNotice?: string;
   /** Said in place of Opening session while the conversation cannot load yet, for example because its Host is offline. */
   loadingNotice?: { title: string; detail: string };
   /** This is a stand-in for a session whose Window is still loading: plain messages typed into it wait for the pane that replaces it. */

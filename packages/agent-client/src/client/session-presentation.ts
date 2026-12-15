@@ -117,7 +117,7 @@ export function sessionNotice(facts: SessionFacts): SessionNotice | undefined {
 const onHost = (words: string, hostName: string | undefined, t: Translate) => hostName ? `${/[.!?。！？]$/.test(words) ? words : `${words}.`} ${t('client.notice.onHost', { host: hostName })}` : words;
 
 /**
- * Plain words for a notice, for example "Mac mini is offline. Messages will be delivered when it is back." A usage limit's reset is said
+ * Plain words for a notice, for example "Mac mini is offline. You can send messages once it is back." A usage limit's reset is said
  * in `locale`, as today, tomorrow or a date with the time.
  */
 export function sessionNoticeWords(notice: SessionNotice, t: Translate = translator('en'), locale: Locale = 'en', timeZone?: string): string {

@@ -17,7 +17,7 @@ export const client: AreaMessages<typeof english> = {
   'client.lease.writerElsewhere': '另一个进程正在写这段会话（它的 CLI 一次只让一个进程写）。这里仍可阅读，那个进程结束后再重试。',
   'client.lease.turnRunning': 'CLI 正在运行这段会话的一轮，期间不接受其他客户端。这一轮结束后再重试。',
 
-  'client.notice.hostOffline': '{host} 离线了，回来后消息会送达～',
+  'client.notice.hostOffline': '{host} 离线了，等它回来才能发消息。',
   'client.notice.hostReconnecting': '{host} 正在重新连接，连上后消息会立即送达～',
   'client.notice.theHost': '这台 Host',
   'client.notice.hostUninstalled': '{host} 上的 Controller 已于 {date} 卸载，它的会话无法运行。请在那台电脑上重新安装 Controller，或移除这台电脑。',

@@ -628,7 +628,7 @@ export const sessions: AreaMessages<typeof english> = {
   'sessions.presentation.hostOffline': '{host} 离线了',
   'sessions.presentation.backLater': '它回来后，对话会出现在这里。现在发的消息会等着它。',
   'sessions.presentation.back2': '它回来后，对话会出现在这里。',
-  'sessions.presentation.updateController': '更新 {host} 上的 Controller，它离线时才能发送。',
+  'sessions.presentation.hostOfflineQueued': '{host} 离线了。现在发的消息会先存着，它回来就送出。',
   'sessions.presentation.closeGroup': '关闭主分组：{title}',
   'sessions.letter.timedOut': '打开这封信超时了，Host 连上之后再试。',
   'sessions.letter.workspaceChanged': '工作区变了，请重新打开这封信。',

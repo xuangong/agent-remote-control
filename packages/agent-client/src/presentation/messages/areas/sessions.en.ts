@@ -628,7 +628,7 @@ export const sessions = {
   'sessions.presentation.hostOffline': '{host} is offline',
   'sessions.presentation.backLater': 'The conversation appears here when it is back. Messages you send now wait for it.',
   'sessions.presentation.back2': 'The conversation appears here when it is back.',
-  'sessions.presentation.updateController': 'Update the Controller on {host} to send while it is offline.',
+  'sessions.presentation.hostOfflineQueued': '{host} is offline. Messages you send now wait and go out when it is back.',
   'sessions.presentation.closeGroup': 'Close primary group: {title}',
   'sessions.letter.timedOut': 'Opening the letter timed out. Retry when the Host is connected.',
   'sessions.letter.workspaceChanged': 'The workspace changed. Open the letter again.',

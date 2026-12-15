@@ -14,16 +14,16 @@ export const outboxContribution = ({ transport, t }: OutboxContributionInputs) =
   const outboxTarget = { hostId: source.hostId, providerId: source.providerId, nativeSessionId: source.nativeSessionId };
   const writable = !!context.offline && !!host && host.access !== 'shared' && !source.parentNativeSessionId && !context.operationBinding.historical;
   const laterHost = writable && host!.outbox === 1 && transport.queueMessage ? host : undefined;
-  const outdatedOffline = writable && host!.outbox !== 1 && !!transport.queueMessage;
   return {
     props: {
       // Messages waiting for an offline Host follow the conversation; the timeline's own live line says when the assistant works.
       timelineEnd: transport.cancelQueuedMessage ? <SessionOutboxMessages session={outboxTarget} hostName={host?.name ?? source.hostId} hostOnline={host?.online === true}
         onCancel={async id => { await transport.cancelQueuedMessage!(id); }} onRetry={async id => { await transport.retryQueuedMessage!(id); }} /> : undefined,
-      ...(laterHost ? { sendLater: { label: t('sessions.presentation.sendWhenBack', { host: laterHost.name }), send: async (text: string) => { await transport.queueMessage!(outboxTarget, text); } } } : {}),
+      // The offline notice says what a message sent now does: it waits on the Relay only where the Host delivers from the outbox.
+      ...(laterHost ? { sendLater: { label: t('sessions.presentation.sendWhenBack', { host: laterHost.name }), send: async (text: string) => { await transport.queueMessage!(outboxTarget, text); } },
+        offlineNotice: t('sessions.presentation.hostOfflineQueued', { host: laterHost.name }) } : {}),
       ...(context.offline && host ? { loadingNotice: { title: t('sessions.presentation.hostOffline', { host: host.name }),
         detail: laterHost ? t('sessions.presentation.backLater') : t('sessions.presentation.back2') } } : {}),
     },
-    composerNotice: outdatedOffline ? <p className="agent-composer-note lab-outbox-hint" role="status">{t('sessions.presentation.updateController', { host: host!.name })}</p> : undefined,
   };
 };

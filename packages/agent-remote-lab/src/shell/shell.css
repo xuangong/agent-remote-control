@@ -12,10 +12,6 @@
   min-height: 100dvh; padding-top: var(--lab-title-bar-height); background: var(--orchard-ground); }
 .lab-frame[data-rail] { --lab-rail-width: calc(var(--lab-panel-rail, 60px) + var(--orchard-space-l)); }
 .lab-frame[data-tab-bar] { --lab-tab-bar-height: calc(56px + var(--orchard-safe-area-bottom)); }
-/* A dialog's waiting or failure card (lazy-surface.tsx) opens above the tab bar, never over it. The card may render outside the frame, so
-   the page's root carries the inset: the bar's height while the frame shows the bar, as the two rules above decide. */
-:root:has(.lab-frame[data-tab-bar]) { --orchard-overlay-bottom-inset: calc(56px + var(--orchard-safe-area-bottom)); }
-:root:has(.lab-frame[data-tab-bar]:is(:has([data-viewport-occluded="true"]), :has(> .lab-bot-workspace[data-chat]:not([hidden])), :has(> .lab-shell.lab-supporting-open:not([hidden])))) { --orchard-overlay-bottom-inset: 0px; }
 .lab-frame[data-tab-bar]:is(:has([data-viewport-occluded="true"]), :has(> .lab-bot-workspace[data-chat]:not([hidden])), :has(> .lab-shell.lab-supporting-open:not([hidden]))) { --lab-tab-bar-height: 0px; }
 .lab-frame[data-tab-bar]:is(:has([data-viewport-occluded="true"]), :has(> .lab-bot-workspace[data-chat]:not([hidden])), :has(> .lab-shell.lab-supporting-open:not([hidden]))) > .lab-tab-bar { display: none; }
 .lab-frame > :is(main, .lab-page) { flex: 1 1 0; width: auto; min-width: 0; height: calc(var(--lab-viewport-height, 100dvh) - var(--lab-tab-bar-height) - var(--lab-title-bar-height)); }

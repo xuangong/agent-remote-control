@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SESSION_CONNECTION_PATTERN, SESSION_CONNECTION_WORDS, sessionConnectionWordsIn } from './connection-words.mjs';
 
-const BUSINESS_LABELS = ['Ready', 'Working', 'Waiting for response', 'Starting', 'Closed', 'Agent failed', 'Host offline', 'Mac mini is offline. Messages will be delivered when it is back.', 'Sending', 'Native CLI has control', 'Taking control…'];
+const BUSINESS_LABELS = ['Ready', 'Working', 'Waiting for response', 'Starting', 'Closed', 'Agent failed', 'Host offline', 'Mac mini is offline. You can send messages once it is back.', 'Sending', 'Native CLI has control', 'Taking control…'];
 
 describe('the T5 connection words', () => {
   it('lists the nine per-session connection words once each', () => {

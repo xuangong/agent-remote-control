@@ -204,8 +204,6 @@ export function renderThemeCss(): string {
     ...Object.entries(orchardMotion.easings).map(([name, value]) => `--orchard-ease-${name}: ${value};`),
     // The device's safe areas, as variables so a test can emulate a notch and a home indicator.
     ...(['top', 'right', 'bottom', 'left'] as const).map(side => `--orchard-safe-area-${side}: env(safe-area-inset-${side}, 0px);`),
-    // The room a host's own bar takes at the bottom of the screen (a phone's tab bar), which a card that opens there stands above; the host sets it.
-    '--orchard-overlay-bottom-inset: 0px;',
   ];
   const reduced = Object.keys(orchardMotion.durations).map(name => `--orchard-duration-${name}: 0ms;`);
   return [

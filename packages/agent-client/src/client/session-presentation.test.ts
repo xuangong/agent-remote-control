@@ -16,8 +16,8 @@ describe('the presentation of a session, row by row', () => {
   });
 
   it('words a notice in business terms', () => {
-    expect(sessionNoticeWords({ kind: 'host_offline', hostName: 'Mac mini' })).toBe('Mac mini is offline. Messages will be delivered when it is back.');
-    expect(sessionNoticeWords({ kind: 'host_offline' })).toBe('The Host is offline. Messages will be delivered when it is back.');
+    expect(sessionNoticeWords({ kind: 'host_offline', hostName: 'Mac mini' })).toBe('Mac mini is offline. You can send messages once it is back.');
+    expect(sessionNoticeWords({ kind: 'host_offline' })).toBe('The Host is offline. You can send messages once it is back.');
     expect(sessionNoticeWords({ kind: 'ended' })).toBe('This session has ended.');
     expect(sessionNoticeWords({ kind: 'terminal_in_control' })).toBe('Native CLI has control');
   });
@@ -53,8 +53,8 @@ describe('the presentation of a session, row by row', () => {
 describe('the words of a session in Chinese', () => {
   const zh = translator('zh');
   const notices: ReadonlyArray<readonly [SessionNotice, string]> = [
-    [{ kind: 'host_offline', hostName: 'Mac mini' }, 'Mac mini 离线了，回来后消息会送达～'],
-    [{ kind: 'host_offline' }, '这台 Host 离线了，回来后消息会送达～'],
+    [{ kind: 'host_offline', hostName: 'Mac mini' }, 'Mac mini 离线了，等它回来才能发消息。'],
+    [{ kind: 'host_offline' }, '这台 Host 离线了，等它回来才能发消息。'],
     [{ kind: 'ended' }, '这段会话已结束。'],
     [{ kind: 'failed', message: 'The agent failed without error details.' }, 'Agent 出错了，没有更多信息。'],
     [{ kind: 'failed', message: 'Model quota exhausted.' }, 'Model quota exhausted.'],

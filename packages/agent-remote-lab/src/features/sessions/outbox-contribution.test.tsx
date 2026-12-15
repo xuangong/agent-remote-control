@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Translate } from '@orchardworks/agent-client';
-import { buildHost, buildSessionViewContext, elementsOf, firstElement } from '../../test/session-view-context.js';
+import { buildHost, buildSessionViewContext, firstElement } from '../../test/session-view-context.js';
 import { outboxContribution } from './outbox-contribution.js';
 import { SessionOutboxMessages } from './OutboxMessages.js';
 
@@ -22,17 +22,19 @@ describe('the outbox in a session view', () => {
   it('offers to send later and explains the wait when the Host is offline and delivers from its outbox', async () => {
     const transport = queuing();
     const { props, composerNotice } = outboxContribution({ transport: transport as never, t })(offline());
-    expect(props).toMatchObject({ loadingNotice: { title: 'sessions.presentation.hostOffline:Mac', detail: 'sessions.presentation.backLater' }, sendLater: { label: 'sessions.presentation.sendWhenBack:Mac' } });
+    expect(props).toMatchObject({ loadingNotice: { title: 'sessions.presentation.hostOffline:Mac', detail: 'sessions.presentation.backLater' }, sendLater: { label: 'sessions.presentation.sendWhenBack:Mac' },
+      offlineNotice: 'sessions.presentation.hostOfflineQueued:Mac' });
     await props!.sendLater!.send('hello');
     expect(transport.queueMessage).toHaveBeenCalledWith({ hostId: 'local', providerId: 'codex', nativeSessionId: 's1' }, 'hello');
     expect(composerNotice).toBeUndefined();
   });
 
-  it('asks for a Controller update when the Host cannot deliver from its outbox', () => {
+  it('neither offers to send later nor promises delivery when the Host cannot deliver from its outbox', () => {
     const { props, composerNotice } = outboxContribution({ transport: queuing() as never, t })(offline(buildHost({ online: false })));
     expect(props?.sendLater).toBeUndefined();
+    expect(props?.offlineNotice).toBeUndefined();
     expect(props?.loadingNotice?.detail).toBe('sessions.presentation.back2');
-    expect(firstElement(composerNotice).props).toMatchObject({ className: 'agent-composer-note lab-outbox-hint', children: 'sessions.presentation.updateController:Mac' });
+    expect(composerNotice).toBeUndefined();
   });
 
   it('keeps the wait for a shared Host, a Side and a historical session', () => {
@@ -40,6 +42,7 @@ describe('the outbox in a session view', () => {
       offline(undefined, { context: { offline: true, operationBinding: { historical: true } } })]) {
       const result = outboxContribution({ transport: queuing() as never, t })(view);
       expect(result.props?.sendLater).toBeUndefined();
+      expect(result.props?.offlineNotice).toBeUndefined();
       expect(result.composerNotice).toBeUndefined();
     }
   });

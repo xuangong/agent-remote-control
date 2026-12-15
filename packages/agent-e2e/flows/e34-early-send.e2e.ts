@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -22,14 +22,14 @@ describe.each([['warm', 0], ['cold', 2_000]] as const)('E34 early send, %s runti
     const { context, page: first } = await openPage(browser, stack.sessionUrl('chief'), { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
     await team(stack, context);
     await first.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await first.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(first, 'Chief').first().click();
     await showsText(first, 'Chief is ready.');
     await first.evaluate(() => new Promise<void>(done => setTimeout(done, 2500)));
     await first.close();
     stack.provider.slowResume(resumeMs);
     const { page } = await openPageIn(context, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 } });
     const text = `Early ${_name} message`;
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
     // As early as the composer exists: no wait for a settled page, no wait for an enabled button.
     await input.waitFor({ state: 'attached' });

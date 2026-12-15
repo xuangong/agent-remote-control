@@ -8,7 +8,7 @@ import { createWindowView } from '@orchardworks/agent-remote-protocol';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools as hasToolsOf, team as teamOf } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -33,7 +33,7 @@ it('E28: a subagent opened from its bot nests under it, takes messages, and is n
   await hasToolsOf(stack, 'chief'); await hasToolsOf(stack, 'tracker');
   await page.goto(stack.origin + '/?mode=bot');
   await showsText(page, 'Tracker');
-  await page.locator('.lab-bot-row', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief', { hidden: true }).first().click();
   const child = page.locator('.lab-bot-conversation [data-child-session-id="reviewer"]');
   await child.waitFor({ state: 'attached' });
   if (!await child.isVisible()) await page.locator('.lab-bot-conversation details.agent-child-sessions > summary').first().click();

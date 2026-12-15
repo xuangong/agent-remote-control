@@ -73,7 +73,8 @@ export const manySessions: Scenario = {
           } else if (step.action === 'open' || step.action === 'wake') {
             if (state.get(step.session) === 'asleep') { await group.edit({ type: 'bot.update', viewId: group.viewOf(step.session), details: {} }); }
             if (state.get(step.session) === 'folded') await group.edit({ type: 'view.collapse', viewId: group.viewOf(step.session), collapsed: false });
-            await probe.page.locator('.lab-bot-row', { hasText: titleOf(step.session) }).first().click({ timeout: 10_000 }).catch(() => {});
+            // The row by its exact name: "Bot s1" is also the start of "Bot s10".
+            await probe.page.locator('.lab-bot-row').and(probe.page.getByRole('button', { name: titleOf(step.session), exact: true, includeHidden: true })).first().click({ timeout: 10_000 }).catch(() => {});
             state.set(step.session, 'open'); applied[step.action]! += 1;
           } else if (step.action === 'fold') {
             await group.edit({ type: 'view.collapse', viewId: group.viewOf(step.session), collapsed: true }); state.set(step.session, 'folded'); applied.fold! += 1;

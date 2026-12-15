@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -53,7 +53,7 @@ it('E42: the Relay serves the thread of two bots with its receipts, and the bot\
 
   // Chief's conversation: the exchange is marker lines, the frame is not on screen.
   await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-  await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+  await botRow(page, 'Chief').first().click();
   await showsText(page, 'Chief is ready.');
   const markers = page.locator('.lab-bot-conversation .agent-exchange-markers .orchard-marker-line');
   await expect.poll(async () => (await markers.allTextContents()).map(text => text.replace(/\s+/g, ' ').trim()), { timeout: 20_000 })

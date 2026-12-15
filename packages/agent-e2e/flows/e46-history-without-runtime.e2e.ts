@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { numberedHistory, showsText } from './page.js';
+import { botRow, numberedHistory, showsText } from './page.js';
 
 const RESUME_MS = 4_000;
 const FIRST_PAINT_BUDGET_MS = 1_000;
@@ -51,7 +51,7 @@ describe.each(variants)('E46 at %s', (name, view) => {
     const { context: other, page: reader } = await openPage(browser, stack.origin + '/?mode=bot', { ...view, serviceWorkers: 'block' });
     await team(stack, other);
     await reader.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await reader.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(reader, 'Chief').first().click();
     await showsText(reader, 'Chief is ready.');
     await sleep(2_500);
     await letRuntimesGo(other);
@@ -81,7 +81,7 @@ describe.each(variants)('E46 at %s', (name, view) => {
       const sent = new Map<unknown, number>();
       page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/attach')) sent.set(request, Date.now()); });
       page.on('requestfinished', request => { const at = sent.get(request); if (at !== undefined) attaches.push(Date.now() - at); });
-      const row = page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first();
+      const row = botRow(page, 'Chief').first();
       await row.waitFor();
       const clicked = await page.evaluate(() => (window as unknown as { __e46: { now(): number } }).__e46.now());
       await row.click();
@@ -113,7 +113,7 @@ describe.each(variants)('E46 at %s', (name, view) => {
     const context = await browser.newContext({ viewport: view.viewport!, ...(view.mobile ? { isMobile: true, hasTouch: true } : {}), serviceWorkers: 'block' });
     try {
       const { page } = await openPageIn(context, stack.origin + '/?mode=bot', view);
-      await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+      await botRow(page, 'Chief').first().click();
       await showsText(page, 'Chief is ready.', 1_000);
       // The terminal's ownership reaches the page through its stream, not through the attach.
       await showsText(page, 'Read only');

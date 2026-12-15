@@ -17,7 +17,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn } from './browser.js';
-import { holdsText, showsText } from './page.js';
+import { botRow, holdsText, showsText } from './page.js';
 
 async function send(page: Page, text: string): Promise<void> {
   await page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first().click();
@@ -45,7 +45,7 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); await stack?.close(); });
 
 const CHIEF = () => `${stack.hostId}/${stack.provider.providerId}/chief`;
-const row = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first();
+const row = (page: Page, name: string) => botRow(page, name).first();
 const unread = async (page: Page, name: string) => await row(page, name).getAttribute('data-unread') === 'true';
 
 it('E47: your own message from another device never marks a chat unread; the reply does, and the chat opens at a "New messages" divider', async () => {

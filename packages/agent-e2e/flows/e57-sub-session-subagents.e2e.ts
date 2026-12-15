@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage, type PageOptions } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 let browser: Browser;
 beforeAll(async () => { browser = await launchBrowser(); });
@@ -49,7 +49,7 @@ describe.each(variants)('E57 at %s', (_name, view) => {
 
       // The person opens Chief, then the sub-session from Chief's delegated work.
       await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-      await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+      await botRow(page, 'Chief').first().click();
       await showsText(page, 'Chief is ready.');
       await openDelegated(page, '[data-sub-session-id]');
       await showsText(page, 'Probing the flaky test.');

@@ -10,7 +10,7 @@ import { startStack, type ScriptedStep, type Stack } from '@orchardworks/agent-e
 import { startPushService, type PushService } from '@orchardworks/agent-remote-fixtures/push-service';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { goTo, openSettings, showsText } from './page.js';
+import { botRow, goTo, openSettings, showsText } from './page.js';
 import { modelBrowserPush } from './push-device.js';
 
 let browser: Browser;
@@ -30,11 +30,11 @@ const turns = (text: string): ScriptedStep[] | undefined => text.includes(PROBE)
 
 /** The background-work line of the conversation on screen (V22). */
 const line = (page: Page) => page.locator('.lab-bot-conversation:visible .agent-background-line');
-const botRow = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first();
+const chatRow = (page: Page, name: string) => botRow(page, name).first();
 /** Back to the list on a phone, where no chat is shown; the desktop list is always beside the chat. */
 async function showList(page: Page, phone: boolean): Promise<void> {
   if (phone) await goTo(page, 'Chats');
-  await botRow(page, 'Chief').waitFor({ timeout: 20_000 });
+  await chatRow(page, 'Chief').waitFor({ timeout: 20_000 });
 }
 
 describe.each(variants)('E59 at %s', (_name, view) => {
@@ -70,7 +70,7 @@ describe.each(variants)('E59 at %s', (_name, view) => {
       await goTo(page, 'Chats');
 
       // Tracker is asked to watch the deploy, and the app is closed while its turn runs: no page shows it when the turn ends.
-      await botRow(page, 'Tracker').click();
+      await chatRow(page, 'Tracker').click();
       await showsText(page, 'Tracker is ready.');
       await page.locator('.lab-bot-conversation:visible [data-testid="prompt-input"]').click();
       await page.keyboard.type(WATCH);
@@ -86,7 +86,7 @@ describe.each(variants)('E59 at %s', (_name, view) => {
       // A new context of its own, keeping the account's group (`openPage` would reset its Windows).
       context = await browser.newContext({ viewport: view.viewport!, ...(phone ? { isMobile: true, hasTouch: true } : {}) });
       ({ page } = await openPageIn(context, stack.origin + '/?mode=bot', view));
-      await botRow(page, 'Chief').click();
+      await chatRow(page, 'Chief').click();
       await showsText(page, 'Chief is ready.');
 
       // Chief starts a sub-session whose turn ends with its probe running; the person opens it from Chief's delegated work, so it nests under Chief.
@@ -96,7 +96,7 @@ describe.each(variants)('E59 at %s', (_name, view) => {
       await expect.poll(() => inputs(stack, 'chief').length, { timeout: 30_000 }).toBeGreaterThan(0);
       // The page reads the sub-sessions with its roster: a fresh load has the one just started.
       await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-      await botRow(page, 'Chief').click();
+      await chatRow(page, 'Chief').click();
       const delegated = page.locator('.lab-bot-conversation:visible [data-sub-session-id]').first();
       await delegated.waitFor({ state: 'attached', timeout: 20_000 });
       if (!await delegated.isVisible()) await page.locator('.lab-bot-conversation:visible details.agent-child-sessions > summary').first().click();
@@ -111,7 +111,7 @@ describe.each(variants)('E59 at %s', (_name, view) => {
       expect(await work.getAttribute('data-state')).toBe('background');
 
       // Tracker's row says its watch still runs, and still no push has gone out.
-      const tracker = botRow(page, 'Tracker');
+      const tracker = chatRow(page, 'Tracker');
       await expect.poll(() => tracker.getAttribute('data-state'), { timeout: 30_000 }).toBe('background');
       expect(await tracker.locator('.lab-bot-sentence').textContent()).toBe('Running in the background');
       expect(push.received()).toEqual([]);

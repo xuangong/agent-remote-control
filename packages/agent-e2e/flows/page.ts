@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { actAsLocalUser, type ScriptedRow, type Stack } from '@orchardworks/agent-e2e/stack';
 import { SESSION_CONNECTION_PATTERN, sessionConnectionWordsIn } from '@orchardworks/agent-e2e/faults/connection-words.mjs';
 
@@ -13,6 +13,16 @@ export const lacksText = (page: Page, text: string, timeout = 25_000) => page.wa
  * its words are in the timeline but not in the page's rendered text.
  */
 export const holdsText = (page: Page, text: string, timeout = 25_000) => page.waitForFunction(needle => !!document.body.textContent?.includes(needle), text, { timeout });
+
+/**
+ * The chat list's row of the bot named `name` within `scope`, by the row's accessible name, which is the bot's name alone. A row's text
+ * also holds its latest reply, so matching text would take another bot's row whose reply mentions the name. Rows on screen only, unless
+ * `hidden` also takes the rows of a list that is not shown.
+ */
+export function botRow(scope: Page | Locator, name: string, { hidden = false }: { hidden?: boolean } = {}): Locator {
+  const row = scope.locator('.lab-bot-row').and(scope.getByRole('button', { name, exact: true, includeHidden: true }));
+  return hidden ? row : row.filter({ visible: true });
+}
 
 /** The composer holds exactly `text`. */
 export const showsInput = (page: Page, text: string, timeout = 25_000) => page.waitForFunction(expected => document.querySelector('[data-testid="prompt-input"]')?.textContent === expected, text, { timeout });

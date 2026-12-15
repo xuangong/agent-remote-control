@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage, openPageIn, type PageOptions } from './browser.js';
-import { send, showsText } from './page.js';
+import { botRow, send, showsText } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -31,7 +31,7 @@ describe.each(variants)('E29 at %s', (_name, view) => {
     const { context, page: first } = await openPage(browser, stack.sessionUrl('chief'), { ...view, serviceWorkers: 'block' });
     await team(stack, context);
     await first.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await first.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(first, 'Chief').first().click();
     await showsText(first, 'Chief is ready.');
     await first.evaluate(() => new Promise<void>(done => setTimeout(done, 2500)));
     await first.close();

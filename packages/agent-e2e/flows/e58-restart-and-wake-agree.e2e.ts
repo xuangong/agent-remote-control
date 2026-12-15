@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPageIn } from './browser.js';
-import { holdsText, showsText } from './page.js';
+import { botRow, holdsText, showsText } from './page.js';
 import { botIdOf, presenceOf, release, sendAndTime } from './send-at-release.js';
 
 /** The bot's own turn after the restart runs this long, as Claude Code's look at what the restart ended does (9–10 s in the audit). */
@@ -70,7 +70,7 @@ const disagreements = (log: readonly Sample[], from: number) => log.filter(sampl
 
 async function openChat(context: BrowserContext, name: string, greeting: string): Promise<Page> {
   const { page } = await openPageIn(context, stack.origin + '/?mode=bot');
-  await page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
+  await botRow(page, name).first().click();
   await holdsText(page, greeting);
   return page;
 }

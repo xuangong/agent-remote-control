@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 /** The reconnect grace of a Host that went away (`RECONNECT_GRACE_MS`) plus the presence service's periodic pass (`PRESENCE_TICK_MS`). */
 const GRACE_AND_TICK_MS = 30_000 + 10_000;
@@ -49,7 +49,7 @@ async function act(context: BrowserContext, botId: string, action: 'prepare' | '
 const nowOf = async (context: BrowserContext, botId: string) => { const current = (await presence(context, botId)).current; return current ? `${current.state}${current.reason ? `/${current.reason}` : ''}` : 'unknown'; };
 const becomes = (context: BrowserContext, botId: string, value: string, timeout = 20_000) => expect.poll(() => nowOf(context, botId), { timeout }).toBe(value);
 /** The dot the page's roster shows on the bot's avatar. */
-const dotOf = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first().locator('.orchard-presence-dot').getAttribute('data-presence');
+const dotOf = (page: Page, name: string) => botRow(page, name).first().locator('.orchard-presence-dot').getAttribute('data-presence');
 const shows = (page: Page, name: string, state: PresenceState, timeout = 20_000) => expect.poll(() => dotOf(page, name), { timeout }).toBe(state);
 /** The bot's transitions oldest first, as `from>to[/reason]`. */
 const steps = (record: PresenceRecord) => [...record.history].reverse().map(step => `${step.from ?? ''}>${step.to}${step.reason ? `/${step.reason}` : ''}`);
@@ -89,7 +89,7 @@ describe('E35 bot presence', () => {
     expect((await presence(context, tracker)).actions).toEqual(['release']);
 
     // The page opens Chief: it is resident after the open.
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     await showsText(page, 'Chief is ready.');
     await becomes(context, chief, 'online');
     await shows(page, 'Chief', 'online');

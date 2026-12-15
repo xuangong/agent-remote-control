@@ -10,7 +10,7 @@ import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { startPushService, type PushService } from '@orchardworks/agent-remote-fixtures/push-service';
 import { hasTools, inputs, team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { auditChains, chooseSetting, goTo } from './page.js';
+import { botRow, auditChains, chooseSetting, goTo } from './page.js';
 import { modelBrowserPush } from './push-device.js';
 
 const SESSIONS = {
@@ -86,7 +86,7 @@ it('E15b: a page left open on Settings learns that a chain passed a threshold, m
     await page.locator('.lab-settings-count').waitFor({ timeout: 45_000 });
     expect(await page.locator('.lab-settings-count').textContent()).toBe('1');
     await goTo(page, 'Chats');
-    const chief = (marked: boolean) => page.locator(marked ? '.lab-bot-row[data-needs-you]' : '.lab-bot-row').filter({ hasText: 'Chief' });
+    const chief = (marked: boolean) => marked ? botRow(page, 'Chief', { hidden: true }).and(page.locator('[data-needs-you]')) : botRow(page, 'Chief', { hidden: true });
     await chief(true).first().waitFor({ timeout: 20_000 });
 
     // The audit shows the chain, which is seeing it: the count and the mark are gone afterwards.

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPageIn, resetWindows } from './browser.js';
+import { botRow } from './page.js';
 
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
@@ -39,7 +40,7 @@ async function device(phone: boolean): Promise<{ context: BrowserContext; page: 
 }
 const badge = (page: Page) => page.evaluate(() => (window as unknown as { badges: number[] }).badges.at(-1) ?? 0);
 const count = async (page: Page) => Number(/^\((\d+)\) /.exec(await page.title())?.[1] ?? 0);
-const row = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first();
+const row = (page: Page, name: string) => botRow(page, name).first();
 const unread = async (page: Page) => (await page.locator('.lab-bot-row[data-unread="true"]:visible').allInnerTexts()).map(text => text.split('\n')[0]!.trim()).sort();
 /** What each device shows: the unread rows, the title's count and the badge. */
 const shows = (page: Page) => Promise.all([unread(page), count(page), badge(page)]);

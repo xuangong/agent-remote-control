@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 
 /** How long the page may take to have its sockets back once the Relay listens again. */
 const RECONNECT_MS = 3_000;
@@ -51,7 +51,7 @@ async function send(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
   await page.locator('.lab-bot-conversation [data-testid="prompt-submit"]').first().click();
 }
-const openBot = (page: Page, name: string) => page.locator('.lab-bot-row:visible', { hasText: name }).first().click();
+const openBot = (page: Page, name: string) => botRow(page, name).first().click();
 
 it('E45: a turn running through a Relay reset reaches the page, which keeps its rows and shows no connection word', async () => {
   const { context, page, sockets, words } = await openPage(browser, stack.origin + '/?mode=bot', { viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });

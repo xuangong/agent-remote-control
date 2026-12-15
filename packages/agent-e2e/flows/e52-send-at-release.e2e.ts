@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { team } from './bot-team.js';
 import { launchBrowser, openPage } from './browser.js';
-import { showsText } from './page.js';
+import { botRow, showsText } from './page.js';
 import { SEND_AT_RELEASE_SESSIONS, chiefId, presenceOf, release, sendAndTime } from './send-at-release.js';
 
 /** How long after the release each round sends, one round each. */
@@ -29,7 +29,7 @@ describe('E52 send at the release moment', () => {
     await team(stack, context);
     const chief = await chiefId(stack, context);
     await page.goto(stack.origin + '/?mode=bot', { waitUntil: 'domcontentloaded' });
-    await page.locator('.lab-bot-row:visible', { hasText: 'Chief' }).first().click();
+    await botRow(page, 'Chief').first().click();
     await showsText(page, 'Chief is ready.');
 
     const rounds: Array<{ round: number; delayMs: number; reopened: boolean; bubbleMs: number; replyMs: number; refusals: string[]; held: boolean }> = [];

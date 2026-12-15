@@ -44,6 +44,7 @@ new file and a row here.
 | Sub-session results that always arrive | [sub-session-results.md](components/sub-session-results.md) |
 | Bot tools: reading another session, content only | [bot-tools-reading.md](components/bot-tools-reading.md) |
 | Stop everything a bot runs | [bot-stop.md](components/bot-stop.md) |
+| A bot's board: its bounds and its archive | [bot-board.md](components/bot-board.md) |
 | Live missions: a chief sets its staff bot's mission and guidance | [bot-mission.md](components/bot-mission.md) |
 | Event routines: sources, signatures and quiet runs | [routine-events.md](components/routine-events.md) |
 | First-paint guard: M1's median, the release comparison, the bundle's headroom, work after paint | [first-paint-guard.md](components/first-paint-guard.md) |

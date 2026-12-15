@@ -21,6 +21,7 @@ import { validControllerPath } from '@orchardworks/agent-remote-protocol/model';
 import type { HostedGrant } from './auth.js';
 import { hostedAuthStateConfig, hostedAuthNamespace, validAllowedEmail, type HostedAuthOptions } from './hosted-auth.js';
 import type { RemoteHostBrokerState } from './broker.js';
+import { joinBoardArchives, splitBoardArchives, type StoredBoardArchives } from './board-archive-storage.js';
 import { validChains } from './broker-state.js';
 import { isAccountLibrary, isChainThresholds, isUnattendedState } from '@orchardworks/agent-remote-protocol';
 import type { HostPreviewState } from './host-previews.js';
@@ -90,8 +91,13 @@ export interface RelayStateCommitStats {
 }
 export interface RelayStateStore {
   initial?: unknown;
+  /**
+   * Present when the store keeps the bots' board archives apart from the state (bot-board.md K6): `initial` is what it read of them.
+   * Its commits then get the state without the archives, and the archives as their second argument.
+   */
+  boardArchives?: { initial?: unknown };
   /** Resolve only after the entire snapshot is durably and atomically committed. The state is frozen; never change it. */
-  commit(state: HostedRelayState): Promise<void | RelayStateCommitStats>;
+  commit(state: HostedRelayState, boardArchives?: StoredBoardArchives): Promise<void | RelayStateCommitStats>;
   close?(): void | Promise<void>;
 }
 /** One commit of the Relay state. Durations are wall-clock milliseconds; a runtime may only advance its clock at I/O. */
@@ -362,7 +368,8 @@ export function stageRelayState(draft: HostedRelayState, minimumVersion: HostedR
 }
 export function createRelayState(auth: HostedAuthOptions, storage: RelayStateStore | undefined, failed: () => void, published: () => void, successionEncodingCosts?: SuccessionEncodingCosts,
   observe?: (metrics: RelayStateCommitMetrics) => void) {
-  const initial = storage?.initial === undefined ? emptyRelayState(auth) : validateRelayState(storage.initial, auth);
+  const stored = storage?.initial === undefined || !storage.boardArchives ? storage?.initial : joinBoardArchives(storage.initial, storage.boardArchives.initial);
+  const initial = stored === undefined ? emptyRelayState(auth) : validateRelayState(stored, auth);
   // Authority leases must be confirmed again after every runtime restart.
   initial.sessions = initial.sessions.map(value => ({ ...value, grant: { ...value.grant, expiresAt: 0 } }));
   let current: HostedRelayState = freeze(initial, true);
@@ -393,7 +400,10 @@ export function createRelayState(auth: HostedAuthOptions, storage: RelayStateSto
         if (successionEncodingCosts) assertSuccessionCapacity(next, successionEncodingCosts);
         const measured = performance.now();
         let stats: void | RelayStateCommitStats;
-        try { stats = await storage?.commit(next); }
+        try {
+          if (storage?.boardArchives) { const parts = splitBoardArchives(next); stats = await storage.commit(parts.state, parts.archives); }
+          else stats = await storage?.commit(next);
+        }
         catch (error) { unavailable = true; failed(); throw error; }
         const stored = performance.now();
         current = next; published();

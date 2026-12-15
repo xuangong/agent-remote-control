@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -119,24 +119,35 @@ export function teamNeedsCompaction(team: SavedTeam, now: number): boolean {
     || receipts.length > receiptCount || frozenBytes(receipts) > receiptBytes;
 }
 
-export function validSavedTeam(value: unknown): value is SavedTeam {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+/** Why a value is not a saved Team, naming the field or the rule it breaks; undefined for a valid one. */
+export function savedTeamProblem(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'it is not an object';
   const team = value as SavedTeam, visible = stripPrivateTeamEvidence(team);
-  if (team.unresolvedReceipts !== undefined || !isTeam(visible) || !visible.members.every(member => member.creation !== 'ready' || !!member.nativeSessionId)) return false;
-  if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return false;
+  if (team.unresolvedReceipts !== undefined) return '/unresolvedReceipts: a saved Team keeps its receipts as deliveryReceipts';
+  // The explanation is read only for a Team that fails the check, so a valid one is checked once.
+  if (!isTeam(visible)) return teamProblem(visible) ?? 'it is not a Team';
+  const unnamed = visible.members.findIndex(member => member.creation === 'ready' && !member.nativeSessionId);
+  if (unnamed >= 0) return `/members/${unnamed}: a ready member names its native session`;
+  if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return '/subSessionApprovals: only a task keeps them, each valid';
   const receipts = team.deliveryReceipts;
   if (receipts !== undefined) {
-    if (!Array.isArray(receipts) || receipts.length > receiptCount || Buffer.byteLength(JSON.stringify(receipts)) > receiptBytes) return false;
+    if (!Array.isArray(receipts) || receipts.length > receiptCount || Buffer.byteLength(JSON.stringify(receipts)) > receiptBytes) return `/deliveryReceipts: at most ${receiptCount} receipts in ${receiptBytes} bytes`;
     if (!receipts.every(receipt => receipt && typeof receipt === 'object'
       && Object.keys(receipt).every(key => ['id', 'from', 'to', 'status', 'acceptance', 'createdAt', 'error', 'fingerprint', 'settledAt', 'resolvedTarget'].includes(key))
       && typeof receipt.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(receipt.fingerprint)
-      && Number.isSafeInteger(receipt.settledAt) && receipt.settledAt >= 0)) return false;
+      && Number.isSafeInteger(receipt.settledAt) && receipt.settledAt >= 0)) return '/deliveryReceipts: a receipt has an unknown field, fingerprint or settlement time';
     // Older versions compacted accepted input without a native disposition. Keep that evidence unresolved.
     const messages = receipts.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => ({ ...receipt, text: 'receipt' }));
     if (!isTeam({ ...visible, messages }) || messages.some(message => pendingTeamMessage(message) && !(message.status === 'accepted' && message.acceptance === undefined))
-      || messages.some(receipt => team.messages.some(message => message.id === receipt.id))) return false;
+      || messages.some(receipt => team.messages.some(message => message.id === receipt.id))) return '/deliveryReceipts: a receipt is not a settled delivery of this Team, or repeats a queued message';
   }
-  return true;
+  return undefined;
+}
+export const validSavedTeam = (value: unknown): value is SavedTeam => savedTeamProblem(value) === undefined;
+/** The refusal of a Team record that is not valid: which Team, and what of it is wrong. */
+export function invalidTeamError(value: unknown): Error {
+  const team = value as Partial<SavedTeam> | undefined, name = team?.inbox?.botId ? `the inbox of ${team.inbox.botId}` : team?.title ? `"${team.title}"` : 'a Team';
+  return new Error(`A Team record is invalid: ${name}${team?.id ? ` (${team.id})` : ''} at ${savedTeamProblem(value) ?? 'an unknown field'}.`);
 }
 
 export function assertTeamQueueCapacity(team: Team, message: TeamMessage): void {

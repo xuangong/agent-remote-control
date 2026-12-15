@@ -17,7 +17,7 @@ import { resolveRoleSuccession, type NativeSessionRef } from '@orchardworks/agen
 import type { BrokerState } from './broker-state.js';
 import { BrokerError, type Host, type HostBrokerOptions } from './broker-types.js';
 import { committed, detached } from './drafts.js';
-import { TEAM_RECORD_BYTES, teamBytes, teamStateBytes, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { TEAM_RECORD_BYTES, teamBytes, teamStateBytes, trimTeamDeliveryReceipts, validSavedTeam, invalidTeamError, type SavedTeam } from './team-delivery.js';
 import { createHostPlaces } from './host-places.js';
 import { botHostNotes, type HostNotes } from './host-notes.js';
 import { TeamBroker, teamMessageBudgetBytes } from './teams.js';
@@ -120,7 +120,8 @@ export function createTeamService(ports: TeamServicePorts) {
       });
       if (next === brokerState.teams || next.length === brokerState.teams.length && next.every((team, index) => team === brokerState.teams[index] || isDeepStrictEqual(team, brokerState.teams[index]))) return { value, unchanged: true, publish() {} };
       const unchecked = next.filter(team => !brokerState.validTeams.has(team));
-      if (!unchecked.every(validSavedTeam)) throw new Error('A Team record is invalid.');
+      const invalid = unchecked.find(team => !validSavedTeam(team));
+      if (invalid) throw invalidTeamError(invalid);
       if (unchecked.some(team => teamMessageBudgetBytes(team) > 128 * 1024)) throw new Error('Team storage capacity reached.');
       for (const team of unchecked) brokerState.validTeams.add(team);
       // A change may not grow a Team beyond its bound, nor the Relay beyond its own; it may still shrink either.

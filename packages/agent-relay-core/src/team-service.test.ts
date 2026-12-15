@@ -74,8 +74,11 @@ describe('the refusals of a Team save', () => {
     messages: [], inbox: { botId }, createdAt: NOW, updatedAt: NOW });
   const save = (record: unknown) => (service().teams as any).ports.change((teams: unknown[]) => { teams.push(record); });
 
-  it('says a record that fails validation is invalid, not that storage is full', async () => {
-    await expect(save(inbox('not-a-bot-id'))).rejects.toThrow('A Team record is invalid.');
+  it('says which Team fails validation and the field it breaks, not only that it is invalid nor that storage is full', async () => {
+    await expect(save(inbox('not-a-bot-id'))).rejects.toThrow("A Team record is invalid: the inbox of not-a-bot-id (t1) at /inbox/botId: Expected string to match '^b_[0-9a-f]{32}$'.");
+    const ready = inbox('b_' + '1'.repeat(32));
+    ready.members[0] = { ...ready.members[0]!, creation: 'ready' };
+    await expect(save(ready)).rejects.toThrow('A Team record is invalid: the inbox of b_' + '1'.repeat(32) + ' (t1) at /members/0: a ready member names its native session.');
   });
 
   it('keeps saying that storage is full only when a bound is reached', async () => {

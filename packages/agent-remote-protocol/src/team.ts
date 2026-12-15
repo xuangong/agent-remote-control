@@ -250,6 +250,11 @@ export function readTeam(value: unknown): Team | undefined {
   const team = dropUnknown(Team, value as Team);
   return isTeam(team) ? team : undefined;
 }
+/** Why a value is not a Team: the first field its schema refuses (its path and the rule), or the invariant it breaks; undefined for a Team. */
+export function teamProblem(value: unknown): string | undefined {
+  for (const error of Value.Errors(Team, value)) return `${error.path || '/'}: ${error.message}`;
+  return isTeam(value) ? undefined : 'it breaks a Team invariant (member roles, member or message ids, or the Host of its members)';
+}
 export const isTeam = (value: unknown): value is Team => Value.Check(Team, value)
   // A link binds two main sessions; every other Team starts with its Leader.
   && (value.link || value.room || value.inbox ? true : value.members[0]?.role === 'leader' && value.members.slice(1).every(member => member.role === 'member' || member.role === 'requester')) && validShape(value)

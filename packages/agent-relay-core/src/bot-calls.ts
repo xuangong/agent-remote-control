@@ -57,6 +57,8 @@ type SendCall = Pick<Call<'bot_message'>, 'owner' | 'operationId' | 'text' | 'st
 const goalOut = (goal: TaskGoalView) => ({ objective: goal.objective, status: goal.status, mechanism: goal.mechanism, iterations: goal.iterations, tokens_used: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { token_budget: goal.tokenBudget } : {}), ...(goal.costCapUsd !== undefined ? { cost_cap_usd: goal.costCapUsd } : {}), ...(goal.lastReason ? { last_reason: goal.lastReason } : {}) });
 const NOT_FOUND = 'No bot of this account answers to that name. List them with list_bots.';
+/** How many archived items one board read returns; it says how many more matched. */
+const ARCHIVE_READ_LIMIT = 50;
 
 export class BotCalls {
   constructor(private readonly broker: AssistantBrokerPorts, private readonly ports: AssistantPorts, private readonly tasks: TaskGroups, private readonly messages: AssistantMessages, private readonly inboxes: BotInboxes, private readonly rooms: Rooms, private readonly work: BotRoutines, private readonly board: BotBoard, private readonly asks: BotAsks, private readonly pages: BotPages, private readonly places?: HostPlaces, private readonly hostNotes?: BotHostNotes,
@@ -635,15 +637,24 @@ export class BotCalls {
       if (target.key !== self.key) fail('You read your own work log only.');
       return { bot: name, workLog: this.inboxes.log(target).map(entry => ({ ...entry, line: workLogLine(entry) })) };
     }
-    const board = this.board.read(target), items = board?.items ?? [];
+    const board = this.board.read(target), items = board?.items ?? [], archive = this.board.archive(target);
     const readOnly = !!call.bot && target.key !== self.key && !self.task;
-    if (call.item !== undefined) return { bot: name, item: items.find(entry => entry.key === call.item) ?? fail(`No item ${call.item} on that board.`), ...(readOnly ? { readOnly } : {}) };
+    if (call.item !== undefined) {
+      const item = items.find(entry => entry.key === call.item), gone = item ? undefined : archive.find(entry => entry.key === call.item);
+      return { bot: name, ...(gone ? { item: gone, archived: true } : { item: item ?? fail(`No item ${call.item} on that board, nor in its archive.`) }), ...(readOnly ? { readOnly } : {}) };
+    }
+    // archived: the finished items that left the board whose title or result hold every word of the query, newest first.
+    if (call.archived !== undefined) {
+      const words = call.archived.toLowerCase().split(/\s+/).filter(Boolean);
+      const found = archive.filter(entry => words.every(word => `${entry.title} ${entry.result ?? ''}`.toLowerCase().includes(word))).reverse();
+      return { bot: name, archived: found.slice(0, ARCHIVE_READ_LIMIT), ...(found.length > ARCHIVE_READ_LIMIT ? { more: found.length - ARCHIVE_READ_LIMIT } : {}), ...(readOnly ? { readOnly } : {}) };
+    }
     // since: only what changed after that time, and how many items stand unchanged, so a reader that keeps what it read before reads the change.
     const since = call.since, changed = since === undefined ? items : items.filter(entry => entry.updatedAt > since);
     const ordered = [...changed.filter(entry => boardItemOpen(entry.status)), ...changed.filter(entry => !boardItemOpen(entry.status))];
     const plan = board?.plan && (since === undefined || (board.plan.changes.at(-1)?.at ?? 0) > since) ? board.plan : undefined;
     return { bot: name, ...(plan ? { plan } : {}), items: ordered.map(entry => ({ ...entry, ...(entry.brief ? { brief: clip(entry.brief, 120) } : {}) })),
-      ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(readOnly ? { readOnly } : {}) };
+      ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(archive.length ? { archived: archive.length } : {}), ...(readOnly ? { readOnly } : {}) };
   }
   /** Writes the caller's own board, or, for a sub-session, the items it owns on its bot's board; the owners of the items a write changes are told. */
   async updateBoard(hostId: string, call: Call<'update_board'>) {

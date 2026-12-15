@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { FileAttachmentStorage } from './attachment-storage.js';
 import { BROKER_MAX_FRAME_BYTES, PortableAttachmentStore, createHostedRelay, createHostJournals, type HostJournals, hostedAuthStorageIdentity, hostedRecordEncodingCosts, isPreviewDomain, migrateLegacyNodeState, resolveHostedAuth, type HostedAuthOptions, type HostJournalsOptions, type HostedRelayOptions } from '@orchardworks/agent-relay-core';
 import { openGatewayState } from './gateway-state.js';
+import { commitWithArchives, openBoardArchiveFile, type BoardArchiveFile } from './board-archive-file.js';
 import { openGatewayDiagnostics } from './gateway-diagnostics.js';
 import { InvalidHttpRequest, relaySocket, rejectUpgrade, webRequest, writeResponse } from './remote-host-broker.js';
 import { previewSocket } from './preview-socket.js';
@@ -54,6 +55,7 @@ export function createGatewayRelay(options: GatewayRelayOptions) {
     handleProtocols(offered, request) { return protocols.has(request) ? protocols.get(request) ?? false : offered.values().next().value ?? false; } });
   let runtime: ReturnType<typeof createHostedRelay> | undefined;
   let storage: ReturnType<typeof openGatewayState> | undefined;
+  let archiveStorage: BoardArchiveFile | undefined;
   let journalDatabase: NodeJournalDatabase | undefined;
   const clientAddresses = new WeakMap<Request, string>();
   let previewOrigin = options.previewOrigin;
@@ -119,7 +121,11 @@ export function createGatewayRelay(options: GatewayRelayOptions) {
       let journalService: HostJournals | undefined;
       let listening = false;
       const openDurableParts = async () => {
-        if (options.stateFile) storage = openGatewayState(options.stateFile, auth.secret, hostedAuthStorageIdentity(auth), options.maxStateBytes);
+        if (options.stateFile) {
+          storage = openGatewayState(options.stateFile, auth.secret, hostedAuthStorageIdentity(auth), options.maxStateBytes);
+          // The bots' board archives have a file of their own, which a Relay without archives never opens (bot-board.md K6).
+          archiveStorage = openBoardArchiveFile(options.stateFile, auth);
+        }
         if (!options.journalFile) return;
         journalDatabase = await openNodeJournalDatabase(options.journalFile);
         journalService = createHostJournals({ store: new SqlJournalStore(journalDatabase), ...(options.journalLimits ? { limits: options.journalLimits } : {}) });
@@ -141,10 +147,11 @@ export function createGatewayRelay(options: GatewayRelayOptions) {
           // The files bots attach to messages: a directory beside the state file for each account; in memory without one.
           ...(options.stateFile ? { attachments: (namespace: string) => new PortableAttachmentStore(new FileAttachmentStorage(join(options.stateFile + '.attachments', createHmac('sha256', auth.secret).update(JSON.stringify([auth.origin, auth.issuer, namespace])).digest('hex')))) } : {}),
           ...(journalService ? { journalService } : {}),
-          ...(storage ? { storage: { initial, commit: value => storage!.commit(value), close: () => storage!.close() } } : {}) });
+          ...(storage ? { storage: { initial, boardArchives: { initial: archiveStorage!.initial }, commit: (value, archives) => commitWithArchives(storage!, archiveStorage!, value, archives),
+            close: () => { storage!.close(); archiveStorage!.close(); } } } : {}) });
         return { port: address.port, url: auth.origin };
       } catch (error) {
-        storage?.close(); storage = undefined; journalDatabase?.close(); journalDatabase = undefined;
+        storage?.close(); storage = undefined; archiveStorage?.close(); archiveStorage = undefined; journalDatabase?.close(); journalDatabase = undefined;
         if (listening) server.close();
         throw error;
       }

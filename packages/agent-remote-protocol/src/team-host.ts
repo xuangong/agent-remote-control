@@ -191,8 +191,9 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('set_chief'), owner: BotCaller, bot: Type.String({ minLength: 1, maxLength: 300 }), chief: Type.String({ minLength: 1, maxLength: 300 }) }, object),
   // A bot reads its own board, or the board of a standing bot it is chief of (read only); item names one item with its whole brief.
   // since: only the items and plan that changed after this time (ms), with how many others stand unchanged.
+  // archived: search the board's archive, the finished items that left it, by words of their title or result ('' lists the newest).
   Type.Object({ action: Type.Literal('board'), owner: BotCaller, bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), item: Type.Optional(BoardItem.properties.key), workLog: Type.Optional(Type.Literal(true)),
-    since: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })) }, object),
+    since: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })), archived: Type.Optional(Type.String({ maxLength: 120 })) }, object),
   // Every write names the version it read (bots design 6.1). A new item names none; `assignee` is a bot by name or id, or self. parent null clears it.
   Type.Object({ action: Type.Literal('update_board'), owner: BotCaller,
     items: Type.Optional(Type.Array(BoardItemEdit, { minItems: 1, maxItems: 10 })), plan: Type.Optional(BoardPlanEdit) }, object),

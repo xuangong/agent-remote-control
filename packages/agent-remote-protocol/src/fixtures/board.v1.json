@@ -373,6 +373,26 @@
             }
           ]
         }
+      },
+      {
+        "next": 130,
+        "items": [],
+        "archive": [
+          {
+            "key": 3,
+            "title": "Release 0.3.40",
+            "status": "done",
+            "result": "Shipped.",
+            "closedAt": 1000
+          },
+          {
+            "key": 9,
+            "title": "Old idea",
+            "status": "cancelled",
+            "parent": 3,
+            "closedAt": 2000
+          }
+        ]
       }
     ],
     "invalid": [
@@ -458,6 +478,18 @@
           }
         ],
         "notes": "x"
+      },
+      {
+        "next": 130,
+        "items": [],
+        "archive": [
+          {
+            "key": 3,
+            "title": "Still open",
+            "status": "open",
+            "closedAt": 1000
+          }
+        ]
       }
     ]
   },
@@ -503,6 +535,22 @@
           "why": "The build changed.",
           "version": 2
         }
+      },
+      {
+        "action": "board",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "archived": "release"
+      },
+      {
+        "action": "board",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "archived": ""
       }
     ],
     "invalid": [
@@ -553,6 +601,14 @@
           "nativeSessionId": "main"
         },
         "title": "x"
+      },
+      {
+        "action": "board",
+        "owner": {
+          "providerId": "claude",
+          "nativeSessionId": "main"
+        },
+        "archived": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       }
     ]
   },
@@ -701,6 +757,62 @@
         "plan": {
           "version": 1
         }
+      }
+    ]
+  },
+  "archives": {
+    "valid": [
+      {
+        "botId": "b_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "key": 3,
+            "title": "Release 0.3.40",
+            "status": "done",
+            "result": "Shipped.",
+            "closedAt": 1000
+          },
+          {
+            "key": 9,
+            "title": "Old idea",
+            "status": "cancelled",
+            "parent": 3,
+            "closedAt": 2000
+          }
+        ]
+      },
+      {
+        "botId": "b_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": []
+      }
+    ],
+    "invalid": [
+      {
+        "botId": "b_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "key": 3,
+            "title": "Still open",
+            "status": "open",
+            "closedAt": 1000
+          }
+        ]
+      },
+      {
+        "botId": "b_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "items": [
+          {
+            "key": 3,
+            "title": "Release",
+            "status": "done",
+            "closedAt": 1000,
+            "brief": "An archived item keeps no brief."
+          }
+        ]
+      },
+      {
+        "botId": "not-a-bot",
+        "items": []
       }
     ]
   }

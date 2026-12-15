@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, routineTroubleText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions, toldOf, standingDelta } from './index.js';
+import { isBoardArchive, isFramedInput, taskBriefText, taskResultText, personWroteText, roomTurnText, assistantMessageText, attachmentLines, Board, BoardItem, BOT_MISSION_LIMIT, BOT_INSTRUCTIONS_VERSION, itemChangedText, itemTagText, quoteFrames, routineText, routineTroubleText, BotAttachment, BotMessageResult, BotRecord, BotFact, BotMemory, BOT_MEMORY_FACTS, botInstructions, chiefChangedText, isChainAction, isBoardWriteResult, standingInstructionsText, isTeamHostCall, isTeam, isTeamSeat, isTeamAskRequest, askText, workLogText, workLogLine, WORK_LOG_ENTRY_LIMIT, WORK_LOG_FRAME_ENTRIES, parseTaskInputs, botIdentity, botPlacement, WindowBotDetails, Page, PAGE_CONTENTS_LIMIT, PAGES_PER_BOT, TeamInbox, STYLE_LIMIT, PERSONALITY_LIMIT, accountContext, coreInstructions, toldOf, standingDelta } from './index.js';
 const styleFixture = JSON.parse(readFileSync(new URL('./fixtures/style.v1.json', import.meta.url), 'utf8'));
 
 const id = 'b_' + 'a'.repeat(32);
@@ -65,6 +65,11 @@ describe('a bot\'s board', () => {
   it('is a next key, its items and a plan note whose changes each say why', () => {
     for (const value of board.boards.valid) expect(Value.Check(Board, value)).toBe(true);
     for (const value of board.boards.invalid) expect(Value.Check(Board, value)).toBe(false);
+  });
+
+  it('stores the finished items that left a board as an archive of their own, by bot, with only what they finished with', () => {
+    for (const value of board.archives.valid) expect(isBoardArchive(value)).toBe(true);
+    for (const value of board.archives.invalid) expect(isBoardArchive(value)).toBe(false);
   });
 
   it('is read and written by two calls: a write names versions, and the old work item calls are gone', () => {

@@ -276,7 +276,7 @@ overwrote (the field, what it was, who wrote it). A change to an item another bo
 changed) queues `[Item "<title>" changed · <what>]` to that bot, and to the old assignee on reassignment, written by the Relay from the
 record.
 
-As built: the board lives on a standing bot's inbox (at most 50 open items; finished ones are kept for a week; the plan note keeps its
+As built: the board lives on a standing bot's inbox (at most 50 open items; finished ones are kept for a week, then archived with their keys, stored apart from the Relay state ([bot-board.md](../../current/agent-remote/components/bot-board.md)); the plan note keeps its
 last 20 changes, each with a line saying why). `create_bot` and `message` name an item: the item records the assignee and the brief,
 and the assignee's input carries `[Item 7 "<title>" · from <sender>]`. A message with a status to the bot whose board holds an item
 assigned to the sender is a report: its line becomes the item's latest report, and its status and result follow only when the sender

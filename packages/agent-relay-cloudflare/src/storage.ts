@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { SQL_READABLE_SNAPSHOT_FORMATS, SQL_SNAPSHOT_FORMAT, decodeSqlSnapshot, encodeSqlSnapshot, type SqlManifest, type SqlChunk, type SqlEncodedRecord, type SqlSnapshotFormat } from './storage-codec.js';
-import { emptyRelayState, hostedAuthStateConfig, hostedAuthStorageIdentity, HostedRecordCache, resolveHostedAuth, validateRelayState, type HostedAuthOptions, type HostedRecordCacheOptions, type HostedRelayState, type RelayStateCommitStats, type RelayStateStore } from '@orchardworks/agent-relay-core';
+import { emptyRelayState, hostedAuthStateConfig, hostedAuthStorageIdentity, HostedRecordCache, resolveHostedAuth, validateRelayState, type HostedAuthOptions, type HostedRecordCacheOptions, type HostedRelayState, type RelayStateCommitStats, type RelayStateStore, type StoredBoardArchives } from '@orchardworks/agent-relay-core';
 
 type RecordKind = 'sessionTitle' | 'sessionTitleRevision' | 'favoritesTree' | 'sessionMigration' | 'sessionStar' | 'preview' | 'securityEvent' | 'session' | 'tenant' | 'deviceKey' | 'host' | 'binding' | 'creation' | 'share' | 'reservation' | 'loginChallenge' | 'consumedProof';
 type StoredRecord = { kind: RecordKind; owner: string; key: string; version: number; value: string };
@@ -12,6 +12,13 @@ const legacyTables = ['relay_records', 'relay_security_events', 'relay_previews'
 /** Complete chunked snapshot publication shares the existing atomic transaction and durability gate. */
 export class SqliteRelayStore implements RelayStateStore {
   readonly initial: HostedRelayState;
+  /**
+   * The bots' board archives, one row per account and bot in a table of their own that a Relay without archives never reads or
+   * writes (bot-board.md K6), written in the same transaction as the snapshot.
+   */
+  readonly boardArchives: { initial?: StoredBoardArchives };
+  /** The archive rows as stored, by `[namespace, botId]`. */
+  private archiveRows = new Map<string, string>();
   /** What reading the stored snapshot took, for diagnostics. */
   readonly loaded: { records: number; bytes: number; durationMs: number };
   private records: Map<string, SqlEncodedRecord> = new Map();
@@ -43,6 +50,9 @@ export class SqliteRelayStore implements RelayStateStore {
       storage.sql.exec(`CREATE TABLE IF NOT EXISTS relay_session_migrations (kind TEXT NOT NULL CHECK (kind = 'sessionMigration'), owner TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL CHECK (version = 1), value TEXT NOT NULL CHECK (json_valid(value)), PRIMARY KEY (kind, owner, key))`);
       storage.sql.exec(`CREATE TABLE IF NOT EXISTS relay_favorites_trees (kind TEXT NOT NULL CHECK (kind = 'favoritesTree'), owner TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL CHECK (version = 1), value TEXT NOT NULL CHECK (json_valid(value)), PRIMARY KEY (kind, owner, key))`);
       storage.sql.exec(`CREATE TABLE IF NOT EXISTS relay_session_titles (kind TEXT NOT NULL CHECK (kind IN ('sessionTitle', 'sessionTitleRevision')), owner TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL CHECK (version = 1), value TEXT NOT NULL CHECK (json_valid(value)), PRIMARY KEY (kind, owner, key))`);
+      storage.sql.exec(`CREATE TABLE IF NOT EXISTS relay_board_archives (
+        namespace TEXT NOT NULL, bot_id TEXT NOT NULL, items TEXT NOT NULL CHECK (json_valid(items)), PRIMARY KEY (namespace, bot_id)
+      )`);
       storage.sql.exec(`CREATE TABLE IF NOT EXISTS relay_snapshot_manifests (
         kind TEXT NOT NULL, identity TEXT NOT NULL CHECK (length(identity) = 64), format INTEGER NOT NULL,
         byte_length INTEGER NOT NULL, chunk_count INTEGER NOT NULL, digest TEXT NOT NULL CHECK (length(digest) = 64),
@@ -82,13 +92,29 @@ export class SqliteRelayStore implements RelayStateStore {
       // converted, and the next commit has to replace or delete them.
       this.records = new Map(manifests.map(manifest => [JSON.stringify([manifest.kind, manifest.identity]), { manifest, chunks: [] }]));
     }
+    const archiveRows = storage.sql.exec<{ namespace: string; bot_id: string; items: string }>('SELECT namespace, bot_id, items FROM relay_board_archives ORDER BY namespace, bot_id').toArray();
+    this.archiveRows = new Map(archiveRows.map(row => [JSON.stringify([row.namespace, row.bot_id]), row.items]));
+    const accounts = new Map<string, StoredBoardArchives['accounts'][number]>();
+    for (const row of archiveRows) {
+      const account = accounts.get(row.namespace) ?? { namespace: row.namespace, archives: [] };
+      account.archives.push({ botId: row.bot_id, items: JSON.parse(row.items) });
+      accounts.set(row.namespace, account);
+    }
+    this.boardArchives = archiveRows.length ? { initial: { version: 1, accounts: [...accounts.values()] } } : {};
     this.loaded = { records: manifests.length + legacyRows.length, bytes: manifests.reduce((total, row) => total + row.byte_length, 0), durationMs: performance.now() - started };
   }
-  async commit(state: HostedRelayState): Promise<RelayStateCommitStats> {
+  async commit(state: HostedRelayState, boardArchives?: StoredBoardArchives): Promise<RelayStateCommitStats> {
     if (this.durabilityUnknown) throw new Error('Relay SQL durability is unknown.');
     const next = encodeSqlSnapshot(state, this.auth, SQL_SNAPSHOT_FORMAT, this.cache);
+    const archiveRows = boardArchives ? new Map(boardArchives.accounts.flatMap(account => account.archives.map(archive => [JSON.stringify([account.namespace, archive.botId]), JSON.stringify(archive.items)] as const))) : this.archiveRows;
     let written = 0;
     this.storage.transactionSync(() => {
+      for (const id of this.archiveRows.keys()) if (!archiveRows.has(id)) this.storage.sql.exec('DELETE FROM relay_board_archives WHERE namespace = ? AND bot_id = ?', ...JSON.parse(id) as [string, string]);
+      for (const [id, items] of archiveRows) {
+        if (this.archiveRows.get(id) === items) continue;
+        const [namespace, botId] = JSON.parse(id) as [string, string];
+        this.storage.sql.exec('INSERT INTO relay_board_archives (namespace, bot_id, items) VALUES (?, ?, ?) ON CONFLICT (namespace, bot_id) DO UPDATE SET items = excluded.items', namespace, botId, items);
+      }
       for (const [id, record] of this.records) {
         if (next.records.has(id)) continue;
         this.storage.sql.exec('DELETE FROM relay_snapshot_chunks WHERE kind = ? AND identity = ?', record.manifest.kind, record.manifest.identity);
@@ -113,7 +139,7 @@ export class SqliteRelayStore implements RelayStateStore {
     });
     // A rejected sync does not prove rollback; the caller closes publication and restart revalidates exposed SQL.
     try { await this.storage.sync(); } catch (error) { this.durabilityUnknown = true; throw error; }
-    this.records = next.records; this.format = SQL_SNAPSHOT_FORMAT;
+    this.records = next.records; this.format = SQL_SNAPSHOT_FORMAT; this.archiveRows = archiveRows;
     return { records: next.records.size, bytes: next.costs.reduce((total, cost) => total + cost.byteLength, 0), encoded: next.encoded, written };
   }
 }

@@ -3,7 +3,7 @@
  * where they stand, and a plan note. Every write names the version it read; a stale write is applied field by field and says what it
  * overwrote. A change to an item another bot holds is told to that bot, written from the record.
  */
-import { BOARD_BRIEF_LIMIT, BOARD_FIELDS, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_LINK_LIMIT, BOARD_OPEN_LIMIT, BOARD_PLAN_CHANGES, boardItemOpen, itemChangedText, type Board, type BoardField, type BoardItem,
+import { BOARD_ARCHIVE_LIMIT, BOARD_BRIEF_LIMIT, BOARD_FIELDS, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_LINK_LIMIT, BOARD_OPEN_LIMIT, BOARD_PLAN_CHANGES, boardItemOpen, itemChangedText, type Board, type BoardArchivedItem, type BoardField, type BoardItem,
   type BoardLink, type BoardStatus, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
@@ -20,26 +20,57 @@ export interface Overwrite { field: BoardField | 'plan'; was: unknown; by: Write
 export interface ItemResult { key: number; version: number; overwrote?: Overwrite[]; /** It waits for its receiver's plan, so a status of working was kept at waiting. */ awaitingPlan?: true }
 export interface BoardWrite { items: ItemResult[]; plan?: { version: number; overwrote?: Overwrite[] }; notices: ItemNotice[] }
 
-/** Items finished for a week are dropped, and the oldest finished ones beyond the board's size. */
-function prune(board: Board, now: number): void {
-  board.items = board.items.filter(item => boardItemOpen(item.status) || now - (item.closedAt ?? item.updatedAt) < BOARD_KEEP_MS);
-  while (board.items.length > BOARD_ITEM_LIMIT) {
-    const oldest = board.items.filter(item => !boardItemOpen(item.status)).sort((a, b) => (a.closedAt ?? 0) - (b.closedAt ?? 0))[0];
-    if (!oldest) return;
-    board.items.splice(board.items.indexOf(oldest), 1);
-  }
+/** What an item keeps once it leaves the board finished: its key, title, how it finished, its result, its parent and when. */
+function archived(item: BoardItem): BoardArchivedItem {
+  return { key: item.key, title: item.title, status: item.status === 'cancelled' ? 'cancelled' : 'done', ...(item.parent !== undefined ? { parent: item.parent } : {}),
+    ...(item.result ? { result: item.result } : {}), closedAt: item.closedAt ?? item.updatedAt };
+}
+const closed = (item: BoardItem) => item.closedAt ?? item.updatedAt;
+const stale = (item: BoardItem, now: number) => !boardItemOpen(item.status) && now - closed(item) >= BOARD_KEEP_MS;
+/**
+ * The items that leave the board before `adding` new ones join it: the done or cancelled ones finished a week ago, and then the ones
+ * finished longest ago until the new ones fit in `BOARD_ITEM_LIMIT`. An open item never leaves; a board that cannot make room says so.
+ */
+function leavingItems(board: Board, now: number, adding: number): BoardItem[] {
+  const aged = board.items.filter(item => stale(item, now));
+  const over = board.items.length - aged.length + adding - BOARD_ITEM_LIMIT;
+  if (over <= 0) return aged;
+  const finished = board.items.filter(item => !boardItemOpen(item.status) && !aged.includes(item)).sort((a, b) => closed(a) - closed(b));
+  if (finished.length < over) fail(`Your board holds ${board.items.length} items, at most ${BOARD_ITEM_LIMIT}, and only ${finished.length} of them are done or cancelled to archive for ${adding} new ones; finish or cancel ${over - finished.length} first.`);
+  return [...aged, ...finished.slice(0, over)];
+}
+/**
+ * Moves the leaving items to the board's archive, in the same change as the write they make room for, so a refused write moves nothing.
+ * The archive keeps the `BOARD_ARCHIVE_LIMIT` items that left last, oldest first.
+ */
+function prune(board: Board, now: number, adding = 0): void {
+  const leaving = leavingItems(board, now, adding);
+  if (!leaving.length) return;
+  board.items = board.items.filter(item => !leaving.includes(item));
+  board.archive = [...board.archive ?? [], ...leaving.sort((a, b) => closed(a) - closed(b)).map(archived)].slice(-BOARD_ARCHIVE_LIMIT);
+}
+/** What a bot's archive reads now: the items that left its board, and those finished a week ago that leave it at its next write. */
+export function archiveView(board: Board | undefined, now: number): BoardArchivedItem[] {
+  return [...board?.archive ?? [], ...(board?.items ?? []).filter(item => stale(item, now)).sort((a, b) => closed(a) - closed(b)).map(archived)];
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** The links that say where an item's assignee works: they belong to the assignee of the moment. */
 const PLACE_KINDS: ReadonlySet<BoardLink['kind']> = new Set(['host', 'folder']);
-/** The board of an inbox, created empty, with its finished items of a week ago dropped. */
-export function boardOf(box: TeamInbox, now: number): Board {
+/** The board of an inbox, created empty, with the items that leave it for `adding` new ones moved to its archive. */
+function boardOf(box: TeamInbox, now: number, adding: number): Board {
   const board = box.board ??= { next: 1, items: [] };
-  prune(board, now);
+  prune(board, now, adding);
   return board;
 }
+/** How many items a write creates: the edits that name no key. */
+const newItems = (edits: readonly ItemEdit[] | undefined) => (edits ?? []).filter(edit => edit.key === undefined).length;
 const openCount = (board: Board) => board.items.filter(item => boardItemOpen(item.status)).length;
-const itemOf = (board: Board, key: number) => board.items.find(item => item.key === key) ?? fail(`No item ${key} on the board; read it with board.`);
+function itemOf(board: Board, key: number): BoardItem {
+  const item = board.items.find(entry => entry.key === key);
+  if (item) return item;
+  const gone = board.archive?.find(entry => entry.key === key);
+  return fail(gone ? `Item ${key} is ${gone.status} and in the board's archive, where it stays as it is; read it with board item ${key}, or create a new item for more work.` : `No item ${key} on the board; read it with board.`);
+}
 const view = (item: BoardItem, field: BoardField): unknown => field === 'parent' ? item.parent ?? null : item[field] ?? null;
 
 /** Sets the fields of an edit that differ from the item, as one write: the version and who and when. Returns the fields it changed. */
@@ -57,9 +88,12 @@ function apply(item: BoardItem, edit: ItemEdit, by: Writer, now: number): BoardF
   if (boardItemOpen(item.status)) delete item.closedAt; else item.closedAt ??= now;
   return changed;
 }
+/** The parent an item names is on the board or in its archive, and the item is not its own ancestor; an ancestor the archive no longer keeps ends the line. */
 function checkParent(board: Board, key: number, parent: number | null | undefined): void {
   if (parent === undefined || parent === null) return;
-  for (let at: number | undefined = parent; at !== undefined; at = itemOf(board, at).parent) if (at === key) fail('An item cannot be its own ancestor.');
+  const entry = (at: number) => board.items.find(item => item.key === at) ?? board.archive?.find(item => item.key === at);
+  if (!entry(parent)) fail(`No item ${parent} on the board; read it with board.`);
+  for (let at: number | undefined = parent; at !== undefined; at = entry(at)?.parent) if (at === key) fail('An item cannot be its own ancestor.');
 }
 /** What the old assignee of an item reads, once, when the item moves on. */
 const NO_LONGER_YOURS = 'no longer yours';
@@ -107,7 +141,8 @@ function holdForPlan(item: BoardItem, handedOver: boolean, statusWritten: boolea
  * and result of the items it owns (the ones assigned to its id) and may leave out the version, being the only writer of them.
  */
 export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefined, plan: PlanEdit | undefined, by: Writer, now: number, own?: string): BoardWrite {
-  const board = boardOf(box, now), written: ItemResult[] = [], told: ItemNotice[] = [], owner = box.botId;
+  // The new items need their places: the items leaving for them go to the archive first, in this same change (bot-board.md K1).
+  const board = boardOf(box, now, newItems(edits)), written: ItemResult[] = [], told: ItemNotice[] = [], owner = box.botId;
   for (const edit of edits ?? []) {
     if (own !== undefined) {
       if (edit.key === undefined || board.items.find(entry => entry.key === edit.key)?.assignee !== own) fail('A sub-session writes the items it owns, and no other.');
@@ -161,7 +196,7 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
  * its assignee does it. The brief is the first one the assignee got, so a follow-up leaves it. Returns what to tell the former assignee.
  */
 export function assignItem(box: TeamInbox, key: number, assignee: string, brief: string, by: Writer, now: number, places: readonly BoardLink[] = []): ItemNotice[] {
-  const board = boardOf(box, now), item = board.items.find(entry => entry.key === key);
+  const board = box.board ??= { next: 1, items: [] }, item = board.items.find(entry => entry.key === key);
   if (!item) return [];
   const before = snapshot(item), moved = before.assignee !== assignee;
   // Where the assignee works is added to the item's links when there is room for it; the place of an assignee the item moved away from goes.
@@ -186,7 +221,7 @@ const reported: Record<string, { status: BoardStatus; result?: true } | undefine
  * The item is the one named, or the only open one the assignee holds.
  */
 export function reportItem(box: TeamInbox, assignee: string, key: number | undefined, status: string | undefined, text: string, worker: boolean, now: number): BoardItem | undefined {
-  const item = heldItem(boardOf(box, now), assignee, key);
+  const item = heldItem(box.board, assignee, key);
   if (!item) return undefined;
   item.report = `${status === 'failed' ? 'Failed: ' : ''}${text}`.slice(0, 300);
   // The assignee's first word on the item is its plan: the item now counts as working.
@@ -213,10 +248,16 @@ export class BotBoard {
     this.work.arm();
     return value;
   }
-  /** The bot's board as it stands, with finished items of a week ago left out. */
+  /** The bot's board as it stands, without the finished items of a week ago, which read as archived, and without its archive. */
   read(bot: Assistant): Board | undefined {
-    const board = this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.board;
-    return board && { ...board, items: board.items.filter(item => boardItemOpen(item.status) || this.broker.ports.now() - (item.closedAt ?? item.updatedAt) < BOARD_KEEP_MS) };
+    const board = this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.board, now = this.broker.ports.now();
+    if (!board) return undefined;
+    const { archive: _archive, ...rest } = board;
+    return { ...rest, items: board.items.filter(item => !stale(item, now)) };
+  }
+  /** The finished items that left the bot's board, or leave it at its next write, oldest first. */
+  archive(bot: Assistant): BoardArchivedItem[] {
+    return archiveView(this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.board, this.broker.ports.now());
   }
   write(bot: Assistant, edits: readonly ItemEdit[] | undefined, plan: PlanEdit | undefined, by: Writer, own?: string): Promise<BoardWrite> {
     return this.change(bot, (box, now) => writeBoard(box, edits, plan, by, now, own));
@@ -227,7 +268,7 @@ export class BotBoard {
   }
   /** A sub-session's result is the latest report of every open item it owns; the status stays with its owner to change. */
   reportOwned(bot: Assistant, owner: string, text: string): Promise<void> {
-    return this.change(bot, (box, now) => { for (const item of boardOf(box, now).items.filter(entry => entry.assignee === owner && boardItemOpen(entry.status))) reportItem(box, owner, item.key, undefined, text, false, now); });
+    return this.change(bot, (box, now) => { for (const item of (box.board?.items ?? []).filter(entry => entry.assignee === owner && boardItemOpen(entry.status))) reportItem(box, owner, item.key, undefined, text, false, now); });
   }
   /** The assignee of an item that waits for its plan wrote about it (a message naming it, or a sub-session's update): that is its plan. */
   async planned(bot: Assistant, assignee: string, key: number | undefined, text: string): Promise<void> {

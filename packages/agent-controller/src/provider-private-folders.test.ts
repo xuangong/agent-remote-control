@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { neverShared } from '@orchardworks/agent-session-runtime';
-import { hostPrivateFolders, PROVIDER_PRIVATE_FOLDERS } from './provider-private-folders.js';
-import { hostProviderIds } from './registrations.js';
+import { hostPrivateFolders } from './provider-private-folders.js';
+import { hostProviderIds, hostProviderPrivateFolders } from './registrations.js';
 
 const home = '/home/person';
 
 describe('the private folders of the Host\'s agent CLIs', () => {
   test('every provider the Host runs, and DSH, says where its CLI keeps its secrets', () => {
-    for (const providerId of [...hostProviderIds, 'dsh' as const]) expect(PROVIDER_PRIVATE_FOLDERS[providerId], providerId).not.toHaveLength(0);
+    for (const providerId of [...hostProviderIds, 'dsh' as const]) expect(hostProviderPrivateFolders[providerId], providerId).not.toHaveLength(0);
   });
 
   // One case per entry, a path only that entry withholds: the policy's own tables do not cover it, so dropping the entry fails its case.

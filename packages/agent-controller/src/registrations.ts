@@ -6,9 +6,12 @@ import type { CopilotHostRegistrationOptions } from './copilot.js';
 import type { ClaudeHostRegistrationOptions } from './claude.js';
 import type { CodexHostRegistrationOptions } from './codex.js';
 import type { AgentHostProviderRegistration } from './host.js';
+import { PROVIDER_PRIVATE_FOLDERS } from './provider-private-folders.js';
 
 export const hostProviderIds = ['codex', 'claude', 'copilot', 'opencode', 'pi'] as const;
 export type HostProviderId = typeof hostProviderIds[number];
+/** Where each provider's CLI keeps its secrets: a provider added above does not compile until it has an entry (message-links L14). */
+export const hostProviderPrivateFolders: Readonly<Record<HostProviderId | 'dsh', readonly string[]>> = PROVIDER_PRIVATE_FOLDERS;
 interface HostRegistrationFactories {
   opencode(options: OpenCodeHostRegistrationOptions): Promise<AgentHostProviderRegistration>;
   pi(options: PiHostRegistrationOptions): Promise<AgentHostProviderRegistration>;

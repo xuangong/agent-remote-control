@@ -38,8 +38,10 @@ it('fails a dialog in a card of its own that leaves the page working, with Retry
   const pageClick = vi.fn(), close = vi.fn();
   const container = await render(<main><button type="button" data-page-action="" onClick={pageClick}>Act</button><Later label="Palette" onClose={close} /></main>);
   await act(async () => chunk.fail());
-  const card = container.querySelector('.agent-surface-waiting')!;
+  const card = document.querySelector('.agent-surface-waiting')!;
   expect(card.getAttribute('data-frame')).toBe('overlay');
+  // It stands above every part of the page, whatever frame opened it.
+  expect(card.parentElement).toBe(document.body);
   expect(card.getAttribute('role')).toBe('dialog');
   expect(card.getAttribute('aria-modal')).toBe('false');
   expect(container.querySelector('dialog')).toBeNull();
@@ -52,7 +54,7 @@ it('fails a dialog in a card of its own that leaves the page working, with Retry
   expect(chunk.load).toHaveBeenCalledTimes(2);
   await act(async () => chunk.succeed());
   expect(container.querySelector('[data-panel]')?.firstChild?.textContent).toBe('Palette');
-  expect(container.querySelector('.agent-surface-waiting')).toBeNull();
+  expect(document.querySelector('.agent-surface-waiting')).toBeNull();
 });
 
 it('keeps a failure in place while it retries, until the chunk fails again or the surface replaces it in one step', async () => {
@@ -60,28 +62,28 @@ it('keeps a failure in place while it retries, until the chunk fails again or th
   const { Later } = lazySurface(chunk.load, module => module.Panel, { frame: 'overlay' });
   const container = await render(<main><Later label="Palette" onClose={() => {}} /></main>);
   await act(async () => chunk.fail());
-  const card = container.querySelector('.agent-surface-waiting[data-failed]')!;
+  const card = document.querySelector('.agent-surface-waiting[data-failed]')!;
   const retry = () => [...card.querySelectorAll('button')].find(button => button.getAttribute('aria-busy') === 'true' || button.textContent === SURFACE_WORDS.en.retry)!;
   await act(async () => retry().click());
   // Trying again: the same card, still failed, says so on its disabled button.
-  expect(container.querySelector('.agent-surface-waiting')).toBe(card);
+  expect(document.querySelector('.agent-surface-waiting')).toBe(card);
   expect(card.hasAttribute('data-failed') && card.hasAttribute('data-retrying')).toBe(true);
   expect(retry().disabled).toBe(true);
   expect(retry().textContent).toBe(SURFACE_WORDS.en.loading);
   await act(async () => chunk.fail());
-  expect(container.querySelector('.agent-surface-waiting')).toBe(card);
+  expect(document.querySelector('.agent-surface-waiting')).toBe(card);
   expect(card.hasAttribute('data-retrying')).toBe(false);
   expect(retry().disabled).toBe(false);
   // A Retry that loads: no commit has neither the card nor the surface.
   const seen: string[] = [];
-  const observer = new MutationObserver(() => seen.push(`${!!container.querySelector('.agent-surface-waiting')}/${!!container.querySelector('[data-panel]')}`));
-  observer.observe(container, { childList: true, subtree: true, attributes: true });
+  const observer = new MutationObserver(() => seen.push(`${!!document.querySelector('.agent-surface-waiting')}/${!!container.querySelector('[data-panel]')}`));
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true });
   await act(async () => retry().click());
   await act(async () => chunk.succeed());
   observer.disconnect();
   expect(seen).not.toContain('false/false');
   expect(container.querySelector('[data-panel]')?.firstChild?.textContent).toBe('Palette');
-  expect(container.querySelector('.agent-surface-waiting')).toBeNull();
+  expect(document.querySelector('.agent-surface-waiting')).toBeNull();
 });
 
 it('closes a failed dialog through its own onClose, from Close or Escape', async () => {
@@ -90,9 +92,9 @@ it('closes a failed dialog through its own onClose, from Close or Escape', async
   const close = vi.fn();
   const container = await render(<Later label="Sheet" onClose={close} />);
   await act(async () => chunk.fail());
-  await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === SURFACE_WORDS.en.close)!.click());
+  await act(async () => [...document.querySelectorAll('.agent-surface-card button')].find(button => button.textContent === SURFACE_WORDS.en.close)!.click());
   expect(close).toHaveBeenCalledOnce();
-  await act(async () => container.querySelector('.agent-surface-card button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  await act(async () => document.querySelector('.agent-surface-card button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(close).toHaveBeenCalledTimes(2);
 });
 
@@ -117,8 +119,8 @@ it('closes a failed dialog of a surface with no close of its own', async () => {
   const { Later } = lazySurface(chunk.load, module => module.Panel, { frame: 'overlay' });
   const container = await render(<main><Later label="Viewer" /></main>);
   await act(async () => chunk.fail());
-  await act(async () => [...container.querySelectorAll('.agent-surface-card button')].find(button => button.textContent === SURFACE_WORDS.en.close)!.click());
-  expect(container.querySelector('.agent-surface-waiting')).toBeNull();
+  await act(async () => [...document.querySelectorAll('.agent-surface-card button')].find(button => button.textContent === SURFACE_WORDS.en.close)!.click());
+  expect(document.querySelector('.agent-surface-waiting')).toBeNull();
 });
 
 it('keeps an inline surface\'s failure in its own place on the page, beside what works', async () => {

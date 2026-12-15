@@ -113,7 +113,6 @@
   --orchard-safe-area-right: env(safe-area-inset-right, 0px);
   --orchard-safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --orchard-safe-area-left: env(safe-area-inset-left, 0px);
-  --orchard-overlay-bottom-inset: 0px;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }

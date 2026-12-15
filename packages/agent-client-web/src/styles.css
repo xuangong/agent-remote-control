@@ -1239,5 +1239,6 @@ summary.agent-child-heading[data-compact]::before { margin-inline-end: 6px; }
   translate: -50% 0; border-radius: var(--orchard-radius-card); background: var(--orchard-surface); box-shadow: var(--orchard-elevation-floating); }
 .agent-surface-card > .agent-surface-pending { padding: var(--orchard-space-s) var(--orchard-space-l); }
 @media (max-width: 760px) {
-  .agent-surface-card { top: auto; bottom: calc(var(--orchard-overlay-bottom-inset, 0px) + var(--orchard-space-l)); }
+  /* On a phone, at the top over the header, as an in-app banner: clear of a chat's latest lines (the link just tapped), its composer and the tab bar. */
+  .agent-surface-card { top: calc(var(--orchard-safe-area-top) + var(--orchard-space-s)); }
 }

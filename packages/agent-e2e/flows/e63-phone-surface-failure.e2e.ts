@@ -2,7 +2,7 @@
 // on the built app with its own service worker: its chunk is blocked, the surface is opened the way a person opens it, its Retry and Close
 // are tapped (a tap lands only on a control nothing covers), and the person then switches chats through the tab bar, which the failure
 // must neither cover nor block. Chromium and WebKit (`E2E_BROWSER=webkit`).
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { launchBrowser, openPageIn, resetWindows } from './browser.js';
@@ -24,7 +24,11 @@ afterAll(async () => { await browser?.close(); });
 
 /** Where a surface opens: the chat list (Bot mode's Chats) or the chat itself. */
 type Start = 'list' | 'chat';
-interface PhoneSurface { readonly name: string; readonly chunk: RegExp; readonly start: Start; open(page: Page): Promise<void>; readonly frame: 'overlay' | 'inline' }
+interface PhoneSurface {
+  readonly name: string; readonly chunk: RegExp; readonly start: Start; open(page: Page): Promise<void>; readonly frame: 'overlay' | 'inline';
+  /** What the person tapped in the conversation to open it, which the failure must leave in sight (IM audit, item 118's phone placement). */
+  tapped?(page: Page): Locator;
+}
 
 const chunk = (name: string) => new RegExp(`/assets/${name}-[\\w-]+\\.js`);
 const sessionActions = async (page: Page, label: string) => {
@@ -51,8 +55,10 @@ const SURFACES: readonly PhoneSurface[] = [
   { name: 'the share dialog', chunk: chunk('SessionTransferDialog'), start: 'chat', frame: 'overlay', open: page => sessionActions(page, 'Share session link') },
   { name: 'the assistant details', chunk: chunk('AssistantDetails'), start: 'chat', frame: 'overlay', open: page => page.getByRole('button', { name: /^Details of / }).first().tap() },
   // An image in a message opens in the file viewer, as a file of its session does.
-  { name: 'the image viewer', chunk: chunk('FilePreview'), start: 'chat', frame: 'overlay', open: page => page.getByRole('button', { name: 'Open image: shot' }).tap() },
-  { name: 'the file viewer', chunk: chunk('FilePreview'), start: 'chat', frame: 'overlay', open: page => page.getByRole('button', { name: 'notes', exact: true }).tap() },
+  { name: 'the image viewer', chunk: chunk('FilePreview'), start: 'chat', frame: 'overlay', open: page => page.getByRole('button', { name: 'Open image: shot' }).tap(),
+    tapped: page => page.getByRole('button', { name: 'Open image: shot' }) },
+  { name: 'the file viewer', chunk: chunk('FilePreview'), start: 'chat', frame: 'overlay', open: page => page.getByRole('button', { name: 'notes', exact: true }).tap(),
+    tapped: page => page.getByRole('button', { name: 'notes', exact: true }) },
   { name: 'the conversation search', chunk: chunk('TimelineSearch'), start: 'chat', frame: 'inline', open: page => sessionActions(page, 'Search this session') },
 ];
 
@@ -82,6 +88,16 @@ async function expectBelongsToSurface(page: Page): Promise<void> {
   expect(card.y + card.height <= bar.y + 0.5).toBe(true);
 }
 
+/** A failure opened from a chat covers neither the composer nor what the person tapped: the latest lines stay readable and writable. */
+async function expectChatInSight(page: Page, surface: PhoneSurface): Promise<void> {
+  if (surface.start !== 'chat' || surface.frame !== 'overlay') return;
+  const card = (await failure(page).boundingBox())!;
+  const covers = (box: { x: number; y: number; width: number; height: number } | null) => !!box
+    && box.x < card.x + card.width && card.x < box.x + box.width && box.y < card.y + card.height && card.y < box.y + box.height;
+  expect(covers(await page.locator('.lab-composer-input-shell:visible').first().boundingBox())).toBe(false);
+  if (surface.tapped) expect(covers(await surface.tapped(page).boundingBox())).toBe(false);
+}
+
 /** The tab bar switches chats while the failure shows: Chats shows the chat list, and another chat in it, Other, opens with its rows. */
 async function switchChats(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Chats', exact: true }).tap();
@@ -100,6 +116,7 @@ for (const surface of SURFACES) {
       await failure(page).waitFor({ timeout: 15_000 });
       expect(await failure(page).getAttribute('data-frame')).toBe(surface.frame);
       await expectBelongsToSurface(page);
+      await expectChatInSight(page, surface);
       // Retry is tapped (a tap needs the control on top where it is) and fails again while the chunk stays blocked. The failure stays where
       // it is throughout, the same element, saying it is trying again: the page records any change that leaves the screen without it.
       const before = await failure(page).elementHandle();

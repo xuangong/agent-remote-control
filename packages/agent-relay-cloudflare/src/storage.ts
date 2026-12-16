@@ -84,7 +84,7 @@ export class SqliteRelayStore implements RelayStateStore {
     if (this.format === 2) {
       if (manifests.length || chunks.length) throw new Error('Unmarked mixed SQL snapshot formats.');
       if (new Set(legacyRows.map(recordId)).size !== legacyRows.length) throw new Error('Duplicate legacy Relay identity.');
-      this.initial = validateRelayState(decode(legacyRows, auth), auth);
+      this.initial = validateRelayState(decode(legacyRows, auth), auth, true);
     } else {
       if (legacyRows.length) throw new Error(`Legacy records remain in SQL snapshot format ${this.format}.`);
       this.initial = decodeSqlSnapshot(manifests, chunks, auth, this.format as SqlSnapshotFormat, this.cache);

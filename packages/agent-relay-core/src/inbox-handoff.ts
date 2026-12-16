@@ -1,8 +1,8 @@
 /** Transfer bot-owned state in the same draft that opens the successor. Claims stay with their original receipt address. */
-import { BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
+import { addWorkUsage, REVIEW_LOG_KEPT, ROUTINE_RUNS_KEPT, BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
-import { inboxMessageId } from './message-receipts.js';
-import { assertTeamQueueCapacity, savedTeamProblem, type SavedTeam } from './team-delivery.js';
+import { inboxMessageId, RECENT_KEEP } from './message-receipts.js';
+import { assertTeamQueueCapacity, pendingTeamMessage, unresolvedTeamDelivery, savedTeamProblem, type SavedTeam } from './team-delivery.js';
 
 function conflict(detail: string): never { throw new Error(`Inbox handoff conflict: ${detail}. Both inboxes were kept.`); }
 
@@ -33,33 +33,54 @@ function transferBoard(before: Board, after: Board): Board {
   return { next, items, ...(archive.length ? { archive } : {}), ...(plan ? { plan } : {}) };
 }
 
-// Counting a turn creates a review schedule even on a new, otherwise empty inbox. Its anchor is local to that seat.
-function schedules(before: Routine[], after: Routine[]): Routine[] {
-  const inherited = before.find(item => item.review);
-  const fresh = after.find(item => item.review);
-  if (inherited && fresh && inherited.by === 'system' && fresh.by === 'system' && fresh.runCount === 0 && !fresh.runs.length && !fresh.paused && !fresh.usage && !fresh.carry) {
-    const { anchor: _anchor, dueAt, runCount: _count, runs: _runs, ...config } = fresh;
-    if (Object.entries(config).every(([key, value]) => JSON.stringify(inherited[key as keyof Routine]) === JSON.stringify(value))) {
-      if (!inherited.paused && dueAt !== undefined) inherited.dueAt = Math.min(inherited.dueAt ?? Infinity, dueAt);
-      after = after.filter(item => item !== fresh);
-    }
+// The system creates one self-review per seat. Their local run numbers may overlap even when the boards do not.
+function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Routine[] {
+  const reviews = (item: Routine) => item.review && item.by === 'system' && item.id === 'review' && item.name === 'review';
+  const inherited = before.find(reviews), current = after.routines?.find(reviews);
+  let incoming = after.routines ?? [];
+  if (inherited && current) {
+    incoming = incoming.filter(item => item !== current);
+    const offset = inherited.runCount;
+    const runs = [...inherited.runs, ...current.runs.map(run => ({ ...run, n: run.n + offset }))];
+    // Keep every unsettled chain addressable once, even when the newer seat filled the history window.
+    const overflow = runs.filter(run => run.state !== 'waiting' && run.state !== 'running').slice(0, Math.max(0, runs.length - ROUTINE_RUNS_KEPT));
+    const merged: Routine = { ...inherited, ...current, anchor: inherited.anchor, runCount: offset + current.runCount, runs: runs.filter(run => !overflow.includes(run)) };
+    delete merged.usage;
+    if (current.carry) merged.carry = { ...current.carry, run: offset + current.carry.run };
+    if (after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
+    if (!merged.paused && (inherited.dueAt !== undefined || current.dueAt !== undefined)) merged.dueAt = Math.min(inherited.dueAt ?? Infinity, current.dueAt ?? Infinity);
+    const usage = [...inherited.usage ?? [], ...current.usage ?? []];
+    for (const row of usage) merged.usage = addWorkUsage(merged.usage, row.day, row);
+    // Keep the former settings and any usage outside the combined window without duplicating daily charges.
+    const archived = { ...inherited, runs: overflow };
+    delete archived.usage;
+    for (const row of usage) if (!merged.usage?.some(day => day.day === row.day)) archived.usage = addWorkUsage(archived.usage, row.day, row);
+    retired.routines = [archived];
+    before = before.map(item => item === inherited ? merged : item);
   }
-  const all = combine(before, after, item => item.id, 'routine');
+  const all = combine(before, incoming, item => item.id, 'routine');
   return combine([], all, item => item.name, 'routine name');
 }
 
-function transferHistory(before: TeamInbox, after: TeamInbox): void {
+function transferHistory(before: TeamInbox, after: TeamInbox, retired: TeamInbox): void {
   if (before.board) after.board = transferBoard(before.board, after.board ?? { next: 1, items: [] });
   if (before.paused) after.paused = true;
   if (before.pages) after.pages = combine(before.pages, after.pages ?? [], page => page.pageId, 'page');
-  if (before.routines) after.routines = schedules(before.routines, after.routines ?? []);
+  if (before.routines) after.routines = schedules(before.routines, after, retired);
   if (before.memory) {
     if (after.memory && JSON.stringify(after.memory) !== JSON.stringify(before.memory)) conflict('memory');
     after.memory = before.memory;
   }
-  if (before.review) after.review = { ...before.review, ...after.review, turns: before.review.turns + (after.review?.turns ?? 0) };
+  if (before.review) {
+    const at = Math.max(before.review.at ?? -1, after.review?.at ?? -1);
+    after.review = { turns: before.review.turns + (after.review?.turns ?? 0), ...(at >= 0 ? { at } : {}) };
+  }
   if (before.firstReplies) after.firstReplies = [...before.firstReplies, ...after.firstReplies ?? []].slice(-FIRST_REPLY_KEPT);
-  if (before.reviewLog) after.reviewLog = [...before.reviewLog, ...after.reviewLog ?? []];
+  if (before.reviewLog) {
+    const journal = [...before.reviewLog, ...after.reviewLog ?? []];
+    after.reviewLog = journal.slice(-REVIEW_LOG_KEPT);
+    if (journal.length > REVIEW_LOG_KEPT) retired.reviewLog = journal.slice(0, -REVIEW_LOG_KEPT);
+  }
   if (before.missions) after.missions = [...before.missions, ...after.missions ?? []];
   if (before.moves) after.moves = [...before.moves, ...after.moves ?? []];
   if (before.stops) after.stops = [...before.stops, ...after.stops ?? []];
@@ -74,18 +95,38 @@ function transferHistory(before: TeamInbox, after: TeamInbox): void {
   }
 }
 
+// The thread reads both Teams. Keep settled overflow there, and late receipts and queued inputs on the live seat.
+function splitThread(old: SavedTeam, active: SavedTeam, after: TeamInbox, retired: TeamInbox): void {
+  const entries = after.recent;
+  if (!entries || entries.length < RECENT_KEEP || !old.inbox?.recent?.length) return;
+  const pending = [old, active].map(team => {
+    const ids = new Set(team.messages.filter(pendingTeamMessage).map(item => item.id));
+    for (const receipt of team.deliveryReceipts ?? []) if (unresolvedTeamDelivery(receipt)) ids.add(receipt.id);
+    return (id: string) => ids.has(inboxMessageId(team.id, id));
+  });
+  const live = new Set(entries.filter(item => pending.some(check => check(item.id))));
+  if (live.size > RECENT_KEEP) conflict('too many pending message receipts');
+  // Leave room for the input that can itself have opened this seat, within the two bounded windows.
+  const count = Math.min(RECENT_KEEP, entries.length - live.size, entries.length - RECENT_KEEP + 1);
+  const overflow = entries.filter(entry => !live.has(entry)).slice(0, count);
+  if (overflow.length) retired.recent = overflow;
+  after.recent = entries.filter(entry => !live.has(entry) && !overflow.includes(entry)).concat([...live]);
+}
+
 export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): void {
   const before = structuredClone(plain(old.inbox!)), after = structuredClone(plain(active.inbox!));
   if (before.pending || after.pending) conflict('placement in progress');
   // Keep the complete earlier board together when the same number has two owners. Its parent
   // references, plan history and finished items must never resolve against the current board.
   const previousBoard = before.board && after.board && overlappingKeys(before.board, after.board) ? before.board : undefined;
+  const retired: TeamInbox = { botId: before.botId };
   if (previousBoard) {
     after.board!.next = Math.max(after.board!.next, previousBoard.next);
     // Two independently running boards can also have separate schedules and memories.
     // Only delivery tracking follows the queue. The old settings remain on the retired seat.
-    transferHistory({ botId: before.botId, recent: before.recent }, after);
-  } else transferHistory(before, after);
+    transferHistory({ botId: before.botId, recent: before.recent }, after, retired);
+  } else transferHistory(before, after, retired);
+  splitThread(old, active, after, retired);
   active.inbox = after;
   const seat = active.members[0]!.id;
   for (const message of plain(old).messages) {
@@ -102,10 +143,10 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
   const problem = savedTeamProblem(active);
   if (problem) conflict(problem);
   old.messages = old.messages.filter(message => message.status !== 'queued');
-  old.inbox = { botId: before.botId, ...(before.board?.plan ? { board: { next: before.board.next, items: [], plan: before.board.plan } } : {}) };
+  old.inbox = { ...retired, ...(before.board?.plan ? { board: { next: before.board.next, items: [], plan: before.board.plan } } : {}) };
   if (previousBoard) {
     delete before.recent;
-    old.inbox = before;
+    old.inbox = { ...before, ...retired };
   }
   // A bounded view keeps the latest samples. Its overflow stays in the retired record.
   if (before.worklog && after.worklog?.length === WORK_LOG_KEEP) old.inbox.worklog = before.worklog;

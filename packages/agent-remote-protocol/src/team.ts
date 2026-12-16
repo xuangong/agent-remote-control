@@ -161,8 +161,12 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   moves: Type.Optional(Type.Array(BotMove, { maxItems: BOT_MOVES_KEPT })),
   /** How long the person waited for the main session's first word, per turn they started, oldest first (`first-reply.ts`). */
   firstReplies: Type.Optional(Type.Array(FirstReplyMs, { maxItems: FIRST_REPLY_KEPT })),
-  /** A standing bot another bot created: its seat creates its session, then the Relay places it in its chief's group (bots design 2.2). */
-  pending: Type.Optional(Type.Object({ name: BotName, mission: BotMission, chief: BotId, groupId: id, message: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object)) }, object);
+  /**
+   * A standing bot another bot created: its seat creates its session, then the Relay places it in its chief's group (bots design 2.2).
+   * `model`: the model its session is created with; the seat itself carries none, as every inbox seat.
+   */
+  pending: Type.Optional(Type.Object({ name: BotName, mission: BotMission, chief: BotId, groupId: id, message: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
+    model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })) }, object)) }, object);
 export type TeamInbox = Static<typeof TeamInbox>;
 /** An answer session stays this long without a follow-up from the conversation it answers; then it is retired. */
 export const ASK_IDLE_MS = 60 * 60_000;

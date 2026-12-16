@@ -308,10 +308,11 @@ export class BotCalls {
       if (plain(teams).length >= ACCOUNT_TEAM_LIMIT) fail('Team capacity reached.');
       const now = this.broker.ports.now(), botId = newBotId();
       const seat: TeamMember = { id: randomUUID(), role: 'leader', hostId: botHost, providerId, name: call.name, responsibility: call.mission.slice(0, 2048), ...(place ? { cwd: place.cwd } : {}), creation: 'reserved', activity: 'unknown',
-        summary: '', updatedAt: now, ...(call.model ? { model: call.model } : {}) };
+        summary: '', updatedAt: now };
+      // The model waits with the pending bot: an inbox seat carries none (`validShape`), its Host is given it when the seat creates the session.
       const created: SavedTeam = { id: randomUUID(), operationId: call.operationId, revision: 1, title: `${call.name}'s inbox`, status: 'active',
         source: { hostId, providerId: call.owner.providerId, nativeSessionId: call.owner.nativeSessionId, title: self.name }, members: [seat], messages: [],
-        inbox: { botId, pending: { name: call.name, mission: call.mission, chief: self.key, groupId: self.standing!.groupId } }, createdAt: now, updatedAt: now };
+        inbox: { botId, pending: { name: call.name, mission: call.mission, chief: self.key, groupId: self.standing!.groupId, ...(call.model ? { model: call.model } : {}) } }, createdAt: now, updatedAt: now };
       if (call.message || item) {
         const messageId = `m${createHash('sha256').update(JSON.stringify([created.id, self.key, call.operationId])).digest('hex').slice(0, 12)}`;
         created.messages.push({ id: createHash('sha256').update(JSON.stringify(['first-message', created.id])).digest('hex'), from: seat.id, to: seat.id, status: 'queued', createdAt: now,

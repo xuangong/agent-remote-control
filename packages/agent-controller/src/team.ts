@@ -343,12 +343,13 @@ export class TeamRuntime implements SessionRole {
     // Binding wakes no runtime: one this Host does not hold (asleep, never opened) is described by its provider's records.
     seat.member.cwd = this.access.liveSnapshot?.(current.providerId, current.nativeSessionId)?.runtimeInfo.cwd
       ?? (this.access.resident?.(current.providerId, current.nativeSessionId) === false ? await this.access.workspace?.(current.providerId, current.nativeSessionId) : undefined);
-    // An inbox only routes messages. A provider without a recorded directory must still bind without a wake.
-    if (!seat.inbox && !seat.member.cwd) {
+    // Hosts with live observation can bind an inbox without waking a sleeping runtime. Other seats still need a directory.
+    const needsDirectory = !seat.inbox || !this.access.liveSnapshot;
+    if (needsDirectory && !seat.member.cwd) {
       const worker = await this.access.acquire(current.providerId, current.nativeSessionId);
       try { seat.member.cwd = worker.agent.snapshot().payload.runtimeInfo.cwd; } finally { worker.release(); }
     }
-    if (!seat.inbox && !seat.member.cwd) throw new Error('The worker\'s working directory is unavailable.');
+    if (needsDirectory && !seat.member.cwd) throw new Error('The worker\'s working directory is unavailable.');
     seat.member.creation = 'ready'; seat.member.activity = 'unknown';
     this.records.push({ seat, creation: 'ready', receipts: Object.create(null) }); await this.save();
     return seat.member;

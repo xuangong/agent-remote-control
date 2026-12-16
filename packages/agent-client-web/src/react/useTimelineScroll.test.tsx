@@ -11,6 +11,8 @@ let root: Root;
 let container: HTMLDivElement;
 /** The viewport's width: a change is a reflow of every row. */
 let viewportWidth = 400;
+/** The viewport's height: the composer dock below the timeline takes or gives back what it changes. */
+let viewportHeight = 100;
 /** Rows the browser has not rendered (content-visibility: auto): each reports its turn's collapsed box, 40 px below its real place. */
 const skipped = new Set<number>();
 /** A row that grew (a streaming answer, a row above the reader that rendered taller): its index and the height it gained. */
@@ -27,16 +29,16 @@ function Surface({ markdown = false, scrollOrigin = 'top', identity = 'epoch-one
     element.dataset.configured = 'true';
     let top = 0;
     Object.defineProperties(element, {
-      clientHeight: { get: () => 100 },
+      clientHeight: { get: () => viewportHeight },
       clientWidth: { get: () => viewportWidth },
       scrollHeight: { get: () => {
         const height = element.querySelectorAll('[data-entry-key]').length * 100 + (grown?.extra ?? 0);
-        top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, height - 100), Math.min(top, 0)) : Math.max(0, Math.min(top, height - 100));
+        top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, height - viewportHeight), Math.min(top, 0)) : Math.max(0, Math.min(top, height - viewportHeight));
         return height;
       } },
-      scrollTop: { configurable: true, get: () => top, set: (value: number) => { top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, element.scrollHeight - 100), Math.min(value, 0)) : Math.max(0, Math.min(value, element.scrollHeight - 100)); } },
+      scrollTop: { configurable: true, get: () => top, set: (value: number) => { top = scrollOrigin === 'bottom' ? Math.max(-Math.max(0, element.scrollHeight - viewportHeight), Math.min(value, 0)) : Math.max(0, Math.min(value, element.scrollHeight - viewportHeight)); } },
     });
-    element.getBoundingClientRect = () => ({ top: 0, bottom: 100 } as DOMRect);
+    element.getBoundingClientRect = () => ({ top: 0, bottom: viewportHeight } as DOMRect);
   }}>
     <div ref={scroll.contentRef}>{empty ? null : Array.from({ length: entryCount }, (_, index) => <div key={`${rowKeys}:${index + firstIndex}`} data-entry-key={`${rowKeys}:${index + firstIndex}`} ref={(element) => {
       if (!element) return;
@@ -56,6 +58,7 @@ beforeEach(() => {
   followingPositions.clear();
   skipped.clear();
   viewportWidth = 400;
+  viewportHeight = 100;
   grown = undefined;
   container = document.createElement('div');
   document.body.append(container);
@@ -631,7 +634,7 @@ it('positions only when the explicit content revision changes', () => {
       (scroll.viewportRef as MutableRefObject<HTMLDivElement | null>).current = element;
       if (element && !element.dataset.configured) {
         element.dataset.configured = 'true';
-        Object.defineProperties(element, { clientHeight: { get: () => 100 }, scrollHeight: { get: () => { reads++; return 1000; } } });
+        Object.defineProperties(element, { clientHeight: { get: () => viewportHeight }, scrollHeight: { get: () => { reads++; return 1000; } } });
       }
     }}><div ref={scroll.contentRef}><div data-entry-key="one">Stable text</div></div></div>;
   }
@@ -694,5 +697,46 @@ describe('bottom-origin timelines', () => {
     root = createRoot(container);
     act(() => root.render(<Surface scrollOrigin="bottom" entryCount={12} />));
     expect(viewport().scrollTop).toBe(-860);
+  });
+
+  it('keeps a line restored after a reload at its offset from the top while the composer dock changes height during the restore', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+    // A reload opens on the reader's line, 30 px under the top; the row above it at the top has not rendered yet (content-visibility).
+    positions.set('epoch-one', { following: false, anchor: { key: 'epoch-one:6', offset: 30 }, latest: 'epoch-one:9' });
+    skipped.add(5);
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    const line = () => container.querySelector<HTMLElement>('[data-entry-key="epoch-one:6"]')!.getBoundingClientRect().top;
+    expect(line()).toBe(30);
+    // The composer dock grows below the timeline (a line in it appears, the composer lays out again): the browser keeps the content's
+    // start and moves the scroll before the resize reaches the page.
+    viewportHeight = 60;
+    act(() => {
+      viewport().scrollTop -= 40;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    // The turns between the line and the latest message render taller as the page settles.
+    grown = { index: 7, extra: 50 };
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(line()).toBe(30);
+    // The dock gives the height back, and the browser clamps the scroll at the end of the range it left.
+    viewportHeight = 100;
+    act(() => {
+      viewport().scrollTop += 40;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    act(() => { frames.splice(0).forEach(callback => callback(0)); });
+    skipped.delete(5);
+    act(() => root.render(<Surface scrollOrigin="bottom" />));
+    expect(line()).toBe(30);
+    // The reader's own scroll at the new height moves the line again.
+    act(() => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true }));
+      viewport().scrollTop -= 10;
+      viewport().dispatchEvent(new Event('scroll'));
+    });
+    expect(line()).toBe(40);
+    expect(positions.get('epoch-one')?.anchor).toMatchObject({ key: 'epoch-one:5', offset: -60 });
+    vi.restoreAllMocks();
   });
 });

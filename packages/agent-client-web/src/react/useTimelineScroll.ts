@@ -40,8 +40,9 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
   const anchorRow = useRef<HTMLElement>();
   const expectedScroll = useRef<number>();
   const lastScrollTop = useRef(0);
-  // The viewport width the rows were last positioned at: a scroll at another width comes from the reflow, not from the reader.
-  const positionedWidth = useRef<number>();
+  // The viewport size the rows were last positioned at: a scroll at another width (a reflow) or height (the composer dock or the
+  // keyboard growing or shrinking) comes from the layout, not from the reader.
+  const positionedSize = useRef<{ width: number; height: number }>();
   // Frames the line has waited for rows at the top to render, and the frame it waits for.
   const pendingCapture = useRef(0);
   const captureFrame = useRef(0);
@@ -174,7 +175,7 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     let anchorRendered = true;
     const viewport = viewportRef.current;
     if (!viewport || !isVisible.current || !viewport.clientHeight) return;
-    positionedWidth.current = viewport.clientWidth;
+    positionedSize.current = { width: viewport.clientWidth, height: viewport.clientHeight };
     checkArrivals();
     if (following.current) {
       const bottom = scrollOrigin === 'bottom' ? 0 : Math.max(0, viewport.scrollHeight - viewport.clientHeight);
@@ -410,9 +411,13 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
       updateRef.current();
       return;
     }
-    // The text rewraps at a new width (a rotation, a narrower window) and the browser's own scroll anchoring can move the scroll before
-    // the resize reaches the page: that scroll keeps an element, not the reader's line, so the line is restored instead of taken anew.
-    if (!following.current && positionedWidth.current !== undefined && viewport.clientWidth !== positionedWidth.current) {
+    // The viewport changed size since the rows were positioned: the text rewraps at a new width (a rotation, a narrower window), or the
+    // composer dock or the keyboard takes or gives back height (a line in the dock appears, the composer grows, a reload lays the page
+    // out again). The browser's own scroll anchoring, or the clamp of a scroll range that shrank, can move the scroll before the resize
+    // reaches the page: that scroll keeps an element or an edge, not the reader's line, so the line is restored at its offset from the
+    // top of the viewport instead of taken anew, as a chat keeps its place while the keyboard opens.
+    const positioned = positionedSize.current;
+    if (!following.current && positioned && (viewport.clientWidth !== positioned.width || viewport.clientHeight !== positioned.height)) {
       updateRef.current();
       return;
     }

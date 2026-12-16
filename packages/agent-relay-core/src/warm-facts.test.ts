@@ -24,7 +24,7 @@ describe('collectWarmCandidates', () => {
     expect(by(list, 'b')).toMatchObject({ busy: true, activeAt: 60 });
   });
   it('marks a standing bot, its primary mark, a pending question on its inbox, and the earliest routine still to run', () => {
-    const inbox = (extra: Record<string, unknown>) => ({ inbox: { botId: 'b_1', ...extra }, members: [] }) as never;
+    const inbox = (extra: Record<string, unknown>) => ({ status: 'active', inbox: { botId: 'b_1', ...extra }, members: [] }) as never;
     const list = collectWarmCandidates(facts({ bindings: [binding('bot')], bots: [{ key: 'b_1', hostId: 'h', providerId: 'claude', nativeSessionId: 'bot', primary: true }],
       teams: [inbox({ waiting: true, routines: [{ dueAt: 900 }, { dueAt: 500 }, { dueAt: 100, paused: true }, { dueAt: 50, finished: true }, {}] })] }));
     expect(by(list, 'bot')).toMatchObject({ bot: { primary: true }, botSession: true, busy: true, routineDueAt: 500 });

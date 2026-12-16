@@ -24,7 +24,7 @@ export interface WarmFacts {
   bindings: Iterable<WarmBinding>;
   states: Iterable<WarmState>;
   bots: readonly WarmBot[];
-  teams: ReadonlyArray<Pick<SavedTeam, 'inbox' | 'task' | 'members'>>;
+  teams: ReadonlyArray<Pick<SavedTeam, 'inbox' | 'task' | 'members' | 'status'>>;
   /** The session keys pages show now. */
   shown: ReadonlySet<string>;
   /** When each session key was last seen shown. */
@@ -39,7 +39,7 @@ export function collectWarmCandidates(facts: WarmFacts): WarmCandidate[] {
   const states = new Map<string, WarmState>();
   for (const state of facts.states) states.set(keyOf(state.providerId, state.nativeSessionId), state);
   const bots = new Map(facts.bots.filter(bot => bot.hostId === facts.hostId).map(bot => [keyOf(bot.providerId, bot.nativeSessionId), bot] as const));
-  const inbox = (botId: string) => facts.teams.find(team => team.inbox?.botId === botId)?.inbox;
+  const inbox = (botId: string) => facts.teams.find(team => team.status === 'active' && team.inbox?.botId === botId)?.inbox;
   const subOf = new Map<string, string>();
   for (const team of facts.teams) {
     if (!team.task || team.task.state === 'ended') continue;

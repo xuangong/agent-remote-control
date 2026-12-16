@@ -31,6 +31,7 @@ export interface TaskDirectory {
   board?(bot: { providerId: string; nativeSessionId: string }): readonly BoardItem[];
   /** A standing bot's whole board, its plan note and items, by the bot's id; what the page shows of it is read only except on the bot's own details. */
   boardOf?(botId: string): Board | undefined;
+  previousBoards?(botId: string): readonly { id: string; board: Board }[];
   /** The name of a bot an item names as its assignee: a standing bot, or a temporary bot. */
   botName?(botId: string): string | undefined;
   /** The bots the person may assign an item of this bot's board to besides the bot itself: its standing staff and its temporary bots at work. */

@@ -31,6 +31,12 @@ export function BoardList({ choice }: { choice: BoardChoice }) {
     <PlanNote board={choice.board} choice={choice} save={save} pending={pending} />
     <BoardTree board={choice.board} choice={choice} ownerName={t('details.boardSelf')} save={save} pending={pending} depth={0} />
     {save ? <NewItem board={choice.board} choice={choice} ownerName={t('details.boardSelf')} save={save} pending={pending} /> : null}
+    {choice.previous?.map(({ id, board }) => <details key={id} className="lab-board-done" data-previous-board="">
+      <summary>{t('details.boardPrevious')}</summary>
+      <PlanNote board={board} choice={choice} save={undefined} pending={false} />
+      <BoardTree board={board} choice={{ name: choice.name, board, choices: [], historical: true }} ownerName={t('details.boardSelf')} save={undefined} pending={false} depth={0} />
+      {board.archive?.map(item => <p key={item.key} className="lab-board-text">#{item.key} {item.title} · {t(`details.boardStatus.${item.status}`)}{item.result ? ' · ' + item.result : ''}</p>)}
+    </details>)}
     {notice.map(line => <Notice key={line} tone="warning" className="lab-board-notice">{line}</Notice>)}
     {error ? <Notice tone="danger" className="lab-board-notice">{error}</Notice> : null}
   </div>;
@@ -131,7 +137,7 @@ function ItemRow({ node, choice, ownerName, save, pending, depth }: Omit<TreePro
   const assignees = [{ botId: 'self', name: ownerName }, ...choice.choices, ...doer && !choice.choices.some(bot => bot.botId === doer) ? [{ botId: doer, name: doerName }] : []];
   return <li data-board-item={item.key} data-status={item.status}>
     <div className="lab-board-line">
-      <span className="lab-board-title">{item.title}</span>
+      <span className="lab-board-title">{choice.historical ? `#${item.key} ` : null}{item.title}</span>
       <IconButton className="lab-board-toggle" icon="chevron-down" label={t('details.boardMore', { title: item.title })} aria-expanded={open} onClick={() => setOpen(value => !value)} />
     </div>
     <div className="lab-board-state"><Badge tone={STATUS_TONE[item.status]} label={item.awaitingPlan ? t('details.boardAwaitingPlan') : t(`details.boardStatus.${item.status}`)}  className="lab-board-status" />

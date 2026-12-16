@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -211,3 +211,18 @@ it('binding a bot\'s inbox seat whose runtime sleeps opens it only when its prov
     expect(context.bound.cwd).toBe(context.directory);
   } finally { await context.close(); }
 }, 5000);
+
+it('retires the persisted inbox seat only after a sustained absence from the Relay', async () => {
+  const context = await fixture();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    const saved = async () => JSON.parse(await readFile(join(context.directory, 'seats.json'), 'utf8'));
+    context.teams()[0]!.status = 'archived';
+    context.teams()[0]!.messages = [];
+    await context.runtime.tick();
+    expect(await saved()).toHaveLength(1);
+    now.mockReturnValue(1000 + 11 * 60_000);
+    await context.runtime.tick();
+    expect(await saved()).toEqual([]);
+  } finally { now.mockRestore(); await context.close(); }
+});

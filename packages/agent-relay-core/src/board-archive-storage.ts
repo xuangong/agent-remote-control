@@ -4,6 +4,7 @@
  * both back on load. A Relay rolled back to a build without archives loads and rewrites the state alone, and the archives wait for the
  * build that knows them.
  */
+import { createHash } from 'node:crypto';
 import { isBoardArchive, type BoardArchive } from '@orchardworks/agent-remote-protocol';
 import type { HostedRelayState } from './state.js';
 import type { SavedTeam } from './team-delivery.js';
@@ -18,6 +19,14 @@ export function validStoredBoardArchives(value: unknown): value is StoredBoardAr
     && value.accounts.every((account: unknown) => record(account) && typeof account.namespace === 'string' && account.namespace.length > 0 && Array.isArray(account.archives)
       && account.archives.every(isBoardArchive) && new Set(account.archives.map((archive: BoardArchive) => archive.botId)).size === account.archives.length)
     && new Set(value.accounts.map((account: { namespace: string }) => account.namespace)).size === value.accounts.length;
+}
+
+// A retired board with overlapping keys owns a private archive row. Retain the v1 storage shape and
+// leave the original bot id for its live board. This key is never used as a bot identity by the Relay.
+function archiveKey(team: SavedTeam): string {
+  return team.status === 'archived'
+    ? 'b_' + createHash('sha256').update(JSON.stringify(['retired-board', team.inbox!.botId, team.id])).digest('hex').slice(0, 32)
+    : team.inbox!.botId;
 }
 
 // The state is frozen and a commit keeps every object it did not change, so each object without its archives is made once.
@@ -49,7 +58,7 @@ function stripTenant(tenant: Tenant): Tenant {
 /** The state as a store writes it, every Team without its board's archive, and the archives it writes beside it. */
 export function splitBoardArchives(state: HostedRelayState): { state: HostedRelayState; archives: StoredBoardArchives } {
   const accounts = state.tenants.flatMap(tenant => {
-    const archives = (tenant.broker.teams ?? []).flatMap(team => team.inbox?.board?.archive?.length ? [{ botId: team.inbox.botId, items: team.inbox.board.archive }] : []);
+    const archives = (tenant.broker.teams ?? []).flatMap(team => team.inbox?.board?.archive?.length ? [{ botId: archiveKey(team), items: team.inbox.board.archive }] : []);
     return archives.length ? [{ namespace: tenant.namespace, archives }] : [];
   });
   if (!accounts.length) return { state, archives: { version: 1, accounts } };
@@ -67,9 +76,19 @@ export function joinBoardArchives(state: unknown, stored: unknown): unknown {
   return { ...state, tenants: state.tenants.map((tenant: any) => {
     const archives = record(tenant) ? byAccount.get(tenant.namespace) : undefined;
     if (!archives || !Array.isArray(tenant.broker?.teams)) return tenant;
+    // A legacy split may have two boards. Attach the bot's single archive once, to the board furthest through its keys.
+    const owners = new Map<string, SavedTeam>();
+    for (const team of tenant.broker.teams) {
+      const box = team?.inbox;
+      if (!box?.board || team.status === 'archived') continue;
+      const owner = owners.get(box.botId);
+      if (!owner || owner.inbox!.board!.next < box.board.next) owners.set(box.botId, team);
+    }
     return { ...tenant, broker: { ...tenant.broker, teams: tenant.broker.teams.map((team: any) => {
-      const items = archives.get(team?.inbox?.botId), board = team?.inbox?.board;
-      if (!items || !record(board) || !Array.isArray(board.items)) return team;
+      if (!team?.inbox?.board) return team;
+      const key = archiveKey(team);
+      const items = archives.get(key), board = team.inbox.board;
+      if (!items || (team.status !== 'archived' && owners.get(key) !== team) || !record(board) || !Array.isArray(board.items)) return team;
       const live = new Set(board.items.map((item: { key: number }) => item.key)), archive = items.filter(item => !live.has(item.key));
       return archive.length ? { ...team, inbox: { ...team.inbox, board: { ...board, archive } } } : team;
     }) } };

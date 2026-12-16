@@ -318,6 +318,7 @@ export const conversation: AreaMessages<typeof english> = {
   'details.boardField.result': '结果',
   'details.boardField.plan': '计划说明',
   'details.boardSaveFailed': '看板没有保存成功。',
+  'details.boardPrevious': '旧看板（只读）',
   'details.boardNew': '新建事项',
   'details.boardParent': '所属事项',
   'details.boardNoParent': '无上级事项',

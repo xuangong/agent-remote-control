@@ -13,7 +13,7 @@ const state = { expanded: new Set<string>(), held: [], previous: [] };
 const bound = (): WorkspaceWindow => workbenchGroup('b1', 'Dango', { hostId: 'local', providerId: 'claude', nativeSessionId: 'view-main', title: 'Dango' }, 'wb').window;
 
 it('takes the bot\'s main session from its inbox seat, not from the tile\'s stored binding', () => {
-  expect(botMainSession([inbox('b1', 'main-now')], 'b1')?.nativeSessionId).toBe('main-now');
+  expect(botMainSession([{ ...inbox('b1', 'before'), status: 'archived' }, inbox('b1', 'main-now')], 'b1')?.nativeSessionId).toBe('main-now');
   const model = workbenchFromTeams(bound(), [inbox('b1', 'main-now'), task('s_1', 'main-now', 'working'), task('s_2', 'view-main', 'working')], state);
   expect(model.derived.map(tile => tile.taskId)).toEqual(['team-s_1']);
 });

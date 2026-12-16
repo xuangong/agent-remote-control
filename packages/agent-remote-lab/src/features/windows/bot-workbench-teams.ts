@@ -7,7 +7,7 @@ import { projectBotWorkbench, workbenchBotId, workbenchMainView, type WorkbenchL
  * free workbench's tiles.
  */
 export function botMainSession(teams: readonly Team[] | undefined, botId: string): WorkbenchLocator | undefined {
-  const seat = teams?.find(team => team.inbox?.botId === botId)?.members[0];
+  const seat = teams?.find(team => team.status === 'active' && team.inbox?.botId === botId)?.members[0];
   return seat?.nativeSessionId && seat.creation === 'ready' ? { hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId } : undefined;
 }
 
@@ -28,7 +28,7 @@ export function workbenchFromTeams(window: WorkspaceWindow, teams: readonly Team
 export type OwnerTarget = { readonly kind: 'tile'; readonly id: string } | { readonly kind: 'bot'; readonly botId: string };
 export function ownerTarget(teams: readonly Team[] | undefined, model: WorkbenchModel, ownerId: string): OwnerTarget | undefined {
   const team = teams?.find(item => item.task?.subSessionId === ownerId);
-  if (!team) return teams?.some(item => item.inbox?.botId === ownerId) ? { kind: 'bot', botId: ownerId } : undefined;
+  if (!team) return teams?.some(item => item.status === 'active' && item.inbox?.botId === ownerId) ? { kind: 'bot', botId: ownerId } : undefined;
   const kept = model.stored.find(tile => tile.taskId === team.id);
   return { kind: 'tile', id: kept?.id ?? `sub:${team.id}` };
 }

@@ -33,3 +33,16 @@ test('authenticated Worker HTTP and WS reopen complete saved C evidence, Favorit
   // There is no registered native Host in this fixture; every effect would require one.
 }, 30000);
 
+
+test('a SQLite Durable Object takes a bookmark and verifies just one inbox recovery point across restart', async () => {
+  const f = await fixture({ completeCodec: true });
+  const state = (status: string) => ({ tenants: [{ namespace: 'owner', broker: { teams: [
+    { id: 'old', status, inbox: { botId: 'chief' } }, { id: 'current', status: 'active', inbox: { botId: 'chief' } },
+  ] } }] });
+  const protect = async () => (await f.inspect('codec/recovery', { method: 'POST',
+    body: JSON.stringify({ current: state('archiving'), next: state('archived') }) })).json();
+  const receipt = await protect();
+  expect(receipt).toEqual({ count: 1, bookmark: true, digest: expect.stringMatching(/^[a-f0-9]{64}$/), groups: 1 });
+  await f.restart();
+  expect(await protect()).toEqual(receipt);
+}, 30000);

@@ -133,6 +133,17 @@ describe('the sub-session directory', () => {
     const inbox = (bot: number, session: string, items: BoardItem[]): Team => ({ ...taskTeam(`i${bot}`, {}), task: undefined, members: [{ ...taskTeam(`i${bot}`, {}).members[1]!, name: `Bot ${bot}`, nativeSessionId: session }],
       inbox: { botId: id(bot), board: { next: 9, items, plan: { text: 'Plan.', version: 1, changes: [] } } } } as Team);
 
+    it('ignores a retired seat in the cached phone roster even when listed first', () => {
+      const stale = inbox(1, 'previous', [item(1, 'waiting', 1)]);
+      stale.status = 'archiving';
+      const directory = taskDirectory([stale, inbox(1, 'chief', [item(2, 'working', 2)])], () => {}, undefined, groups);
+      expect(directory.boardOf!(id(1))?.items.map(entry => entry.key)).toEqual([2]);
+      expect(directory.board!({ providerId: 'claude', nativeSessionId: 'previous' })).toEqual([]);
+      stale.status = 'archived';
+      expect(directory.previousBoards!(id(1))).toEqual([{ id: stale.id, board: stale.inbox!.board }]);
+      expect(directory.previousBoards!(id(2))).toEqual([]);
+    });
+
     it('gives a standing bot\'s whole board by its id, and its items newest first by its session', () => {
       const teams = [inbox(1, 'chief', [item(1, 'done', 9), item(2, 'waiting', 5), item(3, 'working', 7)])];
       const directory = taskDirectory(teams, () => {}, undefined, groups);

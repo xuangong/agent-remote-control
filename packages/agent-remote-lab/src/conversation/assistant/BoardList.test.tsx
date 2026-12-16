@@ -46,6 +46,19 @@ describe('the board in a bot\'s details', () => {
     item(4, { title: 'Dropped idea', status: 'cancelled', closedAt: 6 })],
   { text: 'Ship the release first.', version: 3, changes: [{ at: 900, by: 'person', why: 'You asked for speed.' }, { at: 800, by: id(1), why: 'The build broke.' }] });
 
+  it('shows previous item numbers and plan history separately, with edits only on the current board', async () => {
+    const save = vi.fn(async () => ({ items: [] }));
+    const container = await render(<BoardList choice={choice(board([item(1, { title: 'Canvas' })]), { save, previous: [{ id: 'old', board: rich }] })} />);
+    const previous = container.querySelector('[data-previous-board]')!;
+    expect(previous.textContent).toContain('#1 Release 2.0');
+    expect(previous.textContent).toContain('You asked for speed.');
+    await expand(previous, 1);
+    expect(button(previous, 'Edit')).toBeUndefined();
+    expect(button(previous, 'New item')).toBeUndefined();
+    expect(row(container, 1).textContent).toContain('Canvas');
+    expect(button(container, 'New item')).toBeDefined();
+  });
+
   it('says an item handed over waits for the receiver\'s plan, and shows its status once the plan arrived', async () => {
     const container = await render(<BoardList choice={choice(board([item(1, { status: 'waiting', assignee: id(2), awaitingPlan: 'working' }), item(2, { status: 'waiting', assignee: id(2) })]))} />);
     expect(row(container, 1).querySelector('.lab-board-status')!.textContent).toBe('Waiting for the receiver\'s plan');

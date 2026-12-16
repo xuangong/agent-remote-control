@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FORK_CONTEXT_LIMIT, isTeam, parseTaskInputs, SUB_SESSION_LIVE_LIMIT, TASK_BRIEF_LIMIT, type TaskView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
-import { TeamBroker } from './teams.js';
+import { RETIRED_CHECK_MS, TeamBroker } from './teams.js';
 import { committed, detached } from './drafts.js';
 import { validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { subSessionId } from './chain-scope.js';
@@ -11,12 +11,12 @@ const group = (bots = ['chief', 'tracker']) => ({ window: { id: 'g', title: 'g',
   binding: { hostId: 'mac', providerId: 'codex', nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: Object.fromEntries(bots.map(name => [`v-${name}`, { botId: ids[name as keyof typeof ids], name: name === 'chief' ? 'Chief' : 'Tracker' }])) } }) as unknown as WindowGroup;
 
-function fixture() {
+function fixture(clock?: () => number) {
   let state: SavedTeam[] = [], now = 100;
   let groups = [group()];
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
-    read: () => state, now: () => ++now, assertHost: () => {},
+    read: () => state, now: clock ?? (() => ++now), assertHost: () => {},
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', nativeSessionId: seat.member.nativeSessionId ?? `worker-${seat.member.id}` }),
     tasks: { capable: () => true, assertHost: () => {} },
@@ -350,6 +350,20 @@ describe('sub-sessions of a bot', () => {
     expect(((await f.call(f.as('chief'), 'get_sub_session_status')).sub_sessions as unknown[]).length).toBe(0);
     const view = f.broker.list().find(team => team.task)!.task!;
     expect(view.subSessionId).toBe(subSessionId(f.sub().id));
+  });
+
+  it('runs the account-wide check for retired bots at most once a minute, however often Hosts poll', async () => {
+    let now = 100;
+    const f = fixture(() => now);
+    await f.start();
+    await f.broker.hostCall('mac', { action: 'poll' });
+    f.retire();
+    now += RETIRED_CHECK_MS - 1;
+    await f.broker.hostCall('mac', { action: 'poll' });
+    expect(f.sub().task!.state).toBe('working');
+    now += 1;
+    await f.broker.hostCall('mac', { action: 'poll' });
+    expect(f.sub().task).toMatchObject({ state: 'ended', endedBy: 'bot_retired' });
   });
 
   it('ends the sub-sessions of a bot that retires, and leaves a person\'s side', async () => {

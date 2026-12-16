@@ -71,11 +71,17 @@ const find = (teams: SavedTeam[], id: string) => teams.find(team => team.id === 
 const member = (team: Team, id: string) => team.members.find(item => item.id === id) ?? fail('Team member not found.');
 const active = (team: Team) => { if (team.status !== 'active') fail('Team is not active.'); };
 function touch(team: Team, now: number) { team.revision++; team.updatedAt = now; }
+/** How often a Host's poll may run the account-wide check for retired bots' sub-sessions. */
+export const RETIRED_CHECK_MS = 60_000;
+/** A Host's Team call slower than this is logged. */
+const SLOW_HOST_CALL_MS = 500;
 /** Queued input that never ran can still be reported undelivered when its recipient is stopped. */
 const withdrawable = (message: TeamMessage, outcome: string) => message.status === 'accepted' && message.acceptance === 'queued' && outcome === 'rejected';
 /** Membership authority and durable mailboxes; provider execution stays on Controllers. */
 export class TeamBroker {
   private creating = new Map<string, Promise<Team>>();
+  /** When a Host's poll last ran the retired-bots check; it starts before any clock so the first poll runs it. */
+  private retiredCheckedAt = Number.NEGATIVE_INFINITY;
   private readonly tasks?: TaskGroups;
   private readonly assistants?: AssistantMessages;
   private readonly rooms?: Rooms;
@@ -224,7 +230,7 @@ export class TeamBroker {
     for (const team of this.ports.read()) if (team.inbox && team.status === 'active' && team.inbox.routines?.length) routines[team.inbox.botId] = this.work?.list(team.inbox.botId) ?? [];
     for (const team of this.ports.read()) if (team.inbox?.reviewLog?.length && team.status === 'active') reviews[team.inbox.botId] = structuredClone(team.inbox.reviewLog);
     void this.unattended.touch()?.catch(() => undefined);
-    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
+    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.status === 'active' && team.inbox?.paused).map(team => team.inbox!.botId), routines };
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
@@ -384,14 +390,28 @@ export class TeamBroker {
     return { chain: found.id };
   }
 
+  /** A Host's Team call; one that takes longer than `SLOW_HOST_CALL_MS` is logged with its action, so a slow path is named when the Relay is loaded. */
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {
+    const started = Date.now();
+    try { return await this.hostCallOnce(hostId, call, assertCurrent); }
+    finally {
+      const ms = Date.now() - started;
+      if (ms >= SLOW_HOST_CALL_MS) console.log(JSON.stringify({ event: 'team_host_call_slow', action: call.action, ms }));
+    }
+  }
+
+  private async hostCallOnce(hostId: string, call: TeamHostCall, assertCurrent: () => void): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
     const visible = (team: SavedTeam) => (!team.task || this.ports.tasks?.capable(hostId) === true)
       && (!team.link && !team.room && !team.inbox && !team.ask || this.ports.assistants?.capable(hostId) === true);
-    if (call.action === 'poll') await this.bots?.endRetired().catch(() => undefined);
+    // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
+    if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {
+      this.retiredCheckedAt = this.ports.now();
+      await this.bots?.endRetired().catch(() => undefined);
+    }
     if (call.action === 'poll') {
-      const now = this.ports.now(), shown = this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
+      const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.
         .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now));
       // A held input goes with the next input of its session, whichever team that input comes from.
@@ -515,6 +535,7 @@ export class TeamBroker {
       if (!visible(team)) fail(tasksUpgrade);
       if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
       if (call.action === 'presence') {
+        if (team.inbox && team.status !== 'active') return team.status;
         const before = self.activity;
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
         // A bot's session waits on the person while an interaction is pending; the other bots read it.
@@ -544,7 +565,12 @@ export class TeamBroker {
           if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
-        if (call.action === 'settle') { taskSettled(team, message, now); recordReceipt(team, message, now); }
+        if (call.action === 'settle') {
+          taskSettled(team, message, now);
+          // A late receipt names the original Team even after the bot's thread moved.
+          const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
+          recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);
+        }
         return message;
       }
       active(team);

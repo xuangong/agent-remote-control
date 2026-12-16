@@ -220,10 +220,10 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
   }
   function scheduleReconnect(details: DiagnosticDetails): void {
     if (closed || terminal) return;
-    // A registered connection that ends (a Relay restart closes every socket at once) is tried again at once, spread over a quarter of the
-    // base delay; later attempts back off with equal jitter.
+    // A registered connection that ends (a Relay restart closes every Host's socket at once) is tried again spread over five base delays
+    // (0–5 s by default), so the Hosts do not all reach a Relay that is just starting in the same moment; later attempts back off with equal jitter.
     const upper = Math.min(reconnectMaxDelay, reconnectBaseDelay * 2 ** Math.min(attempts, 20));
-    const delay = attempts === 0 ? Math.floor(Math.random() * reconnectBaseDelay / 4) : Math.floor(upper * (0.5 + Math.random() * 0.5));
+    const delay = attempts === 0 ? Math.floor(Math.random() * reconnectBaseDelay * 5) : Math.floor(upper * (0.5 + Math.random() * 0.5));
     attempts += 1;
     retry = setTimeout(connect, delay);
     diagnose({ ...details, event: 'reconnect_scheduled', retryAttempt: attempts, retryDelayMs: delay });

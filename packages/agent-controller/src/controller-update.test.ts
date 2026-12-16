@@ -245,6 +245,10 @@ it('names the failed step and keeps the end of what the tool printed', () => {
   expect(commandFailure(Object.assign(new Error('Command failed'), { code: 1, stderr: '', stdout: 'Error: Cannot find module zod' }), 1000))
     .toBe('exit code 1\nError: Cannot find module zod');
   expect(commandFailure(Object.assign(new Error('spawn node ENOENT'), { code: 'ENOENT' }), 1000)).toBe('ENOENT: spawn node ENOENT');
+  const verbose = commandFailure({ code: 1, stderr: 'npm warn ' + 'x'.repeat(5000) + '\nnpm error code TAR_BAD_ARCHIVE' }, 240000);
+  const failed = new ControllerUpdateStepError('install', verbose);
+  expect(failed.message).toMatch(/^Controller update failed at install: exit code 1\n….*\nnpm error code TAR_BAD_ARCHIVE$/);
+  expect(failed.message.length).toBeLessThanOrEqual(900);
   const long = new ControllerUpdateStepError('install', 'x'.repeat(5000) + 'npm error the real cause');
   expect(long.message.startsWith('Controller update failed at install: …')).toBe(true);
   expect(long.message.endsWith('npm error the real cause')).toBe(true);

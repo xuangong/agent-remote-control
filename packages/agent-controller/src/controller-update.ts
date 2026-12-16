@@ -54,7 +54,10 @@ export class ControllerUpdateStepError extends Error {
   constructor(readonly step: ControllerUpdateStep, detail: string, options?: { cause?: unknown }) {
     const prefix = `Controller update failed at ${step}: `;
     const room = FAILURE_MESSAGE_LIMIT - prefix.length;
-    super(prefix + (detail.length > room ? '…' + detail.slice(-(room - 1)) : detail), options);
+    // Keep the process exit reason above verbose tool output and the diagnostic at its end.
+    const firstLine = detail.indexOf('\n') + 1;
+    const reason = firstLine <= room / 2 ? detail.slice(0, firstLine) : '';
+    super(prefix + (detail.length > room ? reason + '…' + detail.slice(-(room - reason.length - 1)) : detail), options);
     this.name = 'ControllerUpdateStepError';
   }
 }

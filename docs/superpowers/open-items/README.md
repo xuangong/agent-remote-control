@@ -31,7 +31,7 @@ open
 ```
 
 <!-- open-items:start (generated from the item files by scripts/open-items.mjs; pnpm postmerge writes it on main) -->
-13 open, 6 partly closed and 59 closed.
+13 open, 7 partly closed and 59 closed.
 
 | # | Item | Found in | Owner step | Status |
 |---|---|---|---|---|
@@ -113,4 +113,5 @@ open
 | [O77](O77.md) | Every publish of the session succession renders the whole Workbench and every shown conversation | item 80, the App test speed work (branch item-80-render-refactor, merged in 8d064255) | a later product round on Workbench rendering | open |
 | [O78](O78.md) | Window mode's tracked sessions do not see a turn that ended with background work still running | item 110 (conversation-column V28) | the bot that owns item 110 | closed in item 110 (branch item-110-background-state) |
 | [O79](O79.md) | A closed set that holds one value still refuses a value it does not know | item 111 (wire-enumerated-values W1) | the bot that owns item 111 | open |
+| [O80](O80.md) | Changing a bot's main session splits its inbox and board | a main session change with a version 43 plan and seven live items on the previous seat | inbox handoff | partly closed on branch fix/o80-hotfix-candidate, pending deployment and account verification |
 <!-- open-items:end -->

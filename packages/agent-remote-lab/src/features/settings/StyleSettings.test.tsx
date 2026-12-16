@@ -40,3 +40,17 @@ describe('Settings > Style', () => {
     expect(button(container, 'Save style')?.disabled ?? true).toBe(true);
   });
 });
+
+it('lets the person enable Codex, grant an explicit exception and revoke it independently of style', async () => {
+  const s = setup(view());
+  const container = await render(<StyleSettings baseUrl="/" client={s.client} />);
+  await flush();
+  const switches = () => container.querySelectorAll('[role="switch"]');
+  expect(switches()).toHaveLength(1);
+  await click(switches()[0]);
+  expect(switches()).toHaveLength(2);
+  await click(switches()[1]);
+  await click(switches()[1]);
+  await click(switches()[0]);
+  expect(s.acted).toEqual(['codex', 'codex-with-claude', 'codex', 'inherit'].map(policy => ({ action: 'launch_policy_set', policy })));
+});

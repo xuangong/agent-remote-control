@@ -52,6 +52,9 @@ export class Library {
       return { fact: entry, count: library.about.length };
     });
   }
+  async setLaunchPolicy(policy: AccountLibrary['launchPolicy'] | 'inherit'): Promise<void> {
+    await this.store.change(library => { if (!policy || policy === 'inherit') delete library.launchPolicy; else library.launchPolicy = policy; });
+  }
   /** The account's Style, written by the person only: empty clears it. */
   async setStyle(style: string | undefined): Promise<void> {
     const text = style?.replace(/\r\n?/g, '\n').trim() ?? '';
@@ -123,8 +126,8 @@ export class Library {
 
   /** What the Controllers are told, and what a bot's instructions are made of. */
   share(timeZone: string | undefined): AccountShare {
-    const { about, skills, style } = this.store.read();
-    return { ...(style ? { style } : {}), about: about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
+    const { about, skills, style, launchPolicy } = this.store.read();
+    return { ...(launchPolicy ? { launchPolicy } : {}), ...(style ? { style } : {}), about: about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
   }
   context(providerId: string, timeZone: string | undefined): AccountContext { return accountContext(this.share(timeZone), providerId); }
 }

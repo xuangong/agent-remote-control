@@ -14,7 +14,7 @@ async function harness(toolNamespaces = false) { const h = await botsHarness({ t
 const owner = { providerId: 'codex', nativeSessionId: 'worker', title: 'Chief' };
 const createSub = { action: 'create_sub_session' as const, owner, operationId: 'op', name: 'Collect logs', prompt: 'Collect the build logs of the last run.' };
 /** Every bot's tools, as the Host gives them while the Relay runs tasks. */
-const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'stop_all', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'recall', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'open_room'];
+const BOT_TOOLS = ['create_bot', 'create_sub_session', 'send_to_sub_session', 'get_sub_session_status', 'read_sub_session', 'stop_sub_session', 'stop_all', 'set_sub_session_goal', 'clear_sub_session_goal', 'pause_sub_session_goal', 'message', 'download_attachment', 'list_bots', 'list_hosts', 'read_host', 'update_host_note', 'propose_move', 'report_move_readiness', 'read_predecessor', 'read_bot', 'update_mission', 'remember', 'forget', 'recall', 'remember_about_person', 'forget_about_person', 'list_skills', 'save_skill', 'set_chief', 'board', 'update_board', 'write_page', 'read_page', 'set_routine', 'list_routines', 'read_usage', 'pause_routine', 'delete_routine', 'run_work', 'open_room'];
 const tool = (tools: readonly AgentSessionTool[] | undefined, name: string) => tools?.find(item => item.name === name) ?? (() => { throw new Error(`No ${name} tool.`); })();
 
 describe('a sub-session and its bot', () => {
@@ -590,6 +590,16 @@ describe('the goal of a sub-session on this Host', () => {
   });
 });
 
+it('gives a communication report no action or wake tools', async () => {
+  const h = await botsHarness({ tasks: true, toolNamespaces: true }); cleanups.push(() => h.close());
+  await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
+    { owner, operationId: 'routine:report-1', name: 'Communication report', prompt: 'Counts.', workspace: 'read_only', provider: 'codex' }, { routine: true, quiet: true });
+  const role = h.created[0]!.extensions;
+  expect(role).toMatchObject({ access: 'read_only', execution: 'report' });
+  expect(role.tools ?? []).toEqual([]);
+  expect(role.toolNamespaces ?? []).toEqual([]);
+});
+
 describe('a work triage session', () => {
   async function triage(toolNamespaces = false, calls: TeamHostCall[] = []) {
     const h = await botsHarness({ tasks: true, toolNamespaces, intercept: async (call, forward) => { calls.push(call); return forward(call); } }); cleanups.push(() => h.close());
@@ -687,4 +697,73 @@ describe('a self-review session', () => {
     expect(page.truncated).toBe(true);
     expect(JSON.stringify(page.entries).length).toBeLessThanOrEqual(60_000);
   });
+});
+
+it('observes a direct main turn without inbox traffic and steers once per threshold', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const h = await harness();
+    delete h.sessions.get('worker')!.payload.runtimeInfo.cwd;
+    await h.host({ action: 'bot_told', owner: { providerId: 'codex', nativeSessionId: 'worker' }, text: 'Start', cause: { kind: 'person', messageId: 'first' } });
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    h.busy('worker', true);
+    await h.runtime.tick();
+    expect(h.acquired).not.toContain('worker');
+    const notes = () => h.sessions.get('worker')!.deliveries.filter(d => d.text.includes('[Busy in main session'));
+    for (const seconds of [30, 30, 61]) {
+      vi.setSystemTime(Date.now() + seconds * 1000);
+      await h.runtime.tick(); await h.runtime.tick();
+    }
+    expect(notes()).toHaveLength(2);
+    expect(h.teams().find(t => t.inbox)?.inbox?.busyViolations).toHaveLength(1);
+    expect(h.cancelled).toHaveLength(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it('a reply lost after the Relay committed the handoff cannot start a second worker', async () => {
+  const h = await harness();
+  let lost = true;
+  const main = new BotTools({ tasks: () => true, request: async call => {
+    const response = await h.host(call);
+    if (lost && call.action === 'create_sub_session') { lost = false; throw new Error('lost'); }
+    return response;
+  } });
+  await main.refresh('controller');
+  const run = tool(main.namespace(() => h.ref('codex', 'worker'), false).tools, 'run_work');
+  const work = { work_id: 'build-1', kind: 'build', goal: 'Build', context: 'Here', acceptance: 'Exit zero' };
+  await expect(run.execute(work)).rejects.toThrow('lost');
+  await run.execute(work);
+  await h.runtime.tick();
+  expect(h.created).toHaveLength(1);
+  expect(h.sessions.get(h.created[0]!.id)!.deliveries).toHaveLength(1);
+});
+
+it('gives both a newly recruited assistant and its delegated worker the account launch rule at creation', async () => {
+  const h = await harness();
+  await h.broker.chainAction({ action: 'launch_policy_set', policy: 'codex' });
+  await h.bots.refresh('controller');
+  await h.host({ action: 'create_bot', owner, name: 'Scribe', mission: 'Keep notes.', operationId: 'recruit' });
+  await h.host({ ...createSub, owner: { providerId: 'codex', nativeSessionId: h.created[0]!.id } });
+  expect(h.created.map(item => item.provider)).toEqual(['codex', 'codex']);
+  for (const item of h.created) expect(item.extensions.instructions).toContain('including nested scripts');
+});
+
+it('blocks a forbidden provider before any session is created and restores the block after the person revokes an exception', async () => {
+  const h = await harness();
+  const choose = (policy: 'codex' | 'codex-with-claude') => h.broker.chainAction({ action: 'launch_policy_set', policy });
+  const blocked = { ...createSub, provider: 'claude' };
+  await choose('codex');
+  await expect(h.host(blocked)).rejects.toThrow('requires Codex');
+  await expect(h.host({ action: 'create_bot', owner, provider: 'claude', name: 'Scribe', mission: 'Write.', operationId: 'recruit' })).rejects.toThrow('requires Codex');
+  expect(h.created).toEqual([]);
+  expect(h.teams().some(t => t.task)).toBe(false);
+  await choose('codex-with-claude');
+  // The Host is a recording stub. The exception permits an explicit choice and leaves the default unchanged.
+  await h.host(blocked);
+  await h.host({ ...createSub, name: 'Default', operationId: 'default' });
+  expect(h.created.map(item => item.provider)).toEqual(['claude', 'codex']);
+  await choose('codex');
+  await expect(h.host({ ...blocked, operationId: 'again' })).rejects.toThrow('requires Codex');
+  expect(h.created).toHaveLength(2);
 });

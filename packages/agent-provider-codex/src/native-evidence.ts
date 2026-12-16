@@ -12,6 +12,7 @@ import {
   type AgentProviderNativeEvidence, type AgentSessionNativeEvidence, type AgentSessionTool, type AgentSessionToolNamespace,
 } from '@orchardworks/agent-provider-sdk';
 import { CodexAppServerRpcError, type CodexAppServerTransport } from './app-server-transport.js';
+import { executionConfig } from './host-access.js';
 import { initializeCodexTransport } from './initialize.js';
 import { isRecord, readString } from './native.js';
 
@@ -131,8 +132,9 @@ export class CodexProviderNativeEvidence implements AgentProviderNativeEvidence 
       let response = await transport.request('thread/start', { cwd,
         ...(instructions ? { developerInstructions: instructions } : {}),
         ...(dynamicTools ? { dynamicTools } : {}),
-        ...(source ? { model: source.model, modelProvider: source.modelProvider,
-          config: { ...(source.reasoningEffort ? { model_reasoning_effort: source.reasoningEffort } : {}) } } : {}) });
+        ...(source ? { model: source.model, modelProvider: source.modelProvider } : {}),
+        ...(role?.execution ? { sandbox: 'read-only', approvalPolicy: 'never' } : {}),
+        ...(source || role?.execution ? { config: { ...(source?.reasoningEffort ? { model_reasoning_effort: source.reasoningEffort } : {}), ...executionConfig(role?.execution) } } : {}) });
       if (!isRecord(response) || !isRecord(response.thread) || !readString(response.thread.id)) return unknown('native_evidence_identity_unusable');
       nativeId = readString(response.thread.id)!;
       // Retain a usable native identity before any verification can fail.

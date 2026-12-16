@@ -578,6 +578,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     available: () => !admission.stopped,
     supportedProviders: () => providers.all().filter(({ adapter }) => options.providerEnabled?.(adapter.descriptor.providerId) !== false
       && adapter.descriptor.sessionExtensions?.instructions && adapter.descriptor.sessionExtensions?.tools).map(({ adapter }) => adapter.descriptor.providerId),
+    liveSnapshot: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return binding ? liveAgent(binding.agentId)?.snapshot().payload : undefined; },
     resident: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return !!binding && !!liveAgent(binding.agentId); },
     // The directory carries the Host's execution policy, so a workspace outside it is refused here as an open would be.
     async workspace(providerId, nativeSessionId) {
@@ -597,7 +598,6 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       const config = roleSessionConfig(providers.require(providerId).adapter.descriptor, creation, extensions);
       return directoryNativeEffect(successionBoundary?.currentEntry(), successionBoundary?.currentEntry()?.targets ?? [], evidence => providers.require(providerId).directory.create(config, evidence));
     },
-    // A seat never used again (an ended task, a one-shot run) ends its runtime now (`team.ts`).
     async releaseNow(providerId, nativeSessionId) {
       const binding = sessions.byNative(providerId, nativeSessionId);
       if (!binding || !liveAgent(binding.agentId)) return;
@@ -611,7 +611,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     tasks: () => options.team?.tasks?.() === true,
     toolNamespaces: providerId => !!providers.require(providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,
     readOnlyProviders: () => automationAccess.supportedProviders().filter(providerId => providers.require(providerId).adapter.descriptor.sessionAccess?.readOnly),
-    // A temporary bot uses every bot's tools; they exist once the worker support below does, before any seat attaches.
+    providerInstructions: () => workerSupport?.providerInstructions() ?? '',
     botTools: (actual, kind): AgentSessionToolNamespace => workerSupport!.namespace(actual, false, kind),
   }, options.team.request, options.team.tickMs) : undefined;
   const roles = new SessionRoles(team ? [team] : []);
@@ -635,7 +635,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
     write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
   const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}), restartReported: () => { void team?.tick().catch(() => undefined); },
-    running: ref => { const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), live = binding && liveAgent(binding.agentId); return !!live && live.snapshot().payload.activeTurn !== null; }, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
+    running: ref => !!automationAccess.liveSnapshot!(ref.providerId, ref.nativeSessionId)?.activeTurn, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

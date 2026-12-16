@@ -7,28 +7,28 @@ import { committed, detached } from './drafts.js';
 
 // A standing bot keeps routines on its inbox; open board items give it a quiet one by default. Groups and Hosts are stubs; the broker and its timers are real.
 const ids = { chief: 'b_' + '1'.repeat(32), tracker: 'b_' + '2'.repeat(32) };
-const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary',
-  binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
+const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary',
+  binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false) {
+function fixture(brokenSeats = false, providerId = 'claude', reports = false) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
-  const groups = [group()];
+  const groups = [group(providerId)];
   const broker = new TeamBroker({ scheduler,
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => (seats.push(seat), { ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
-    tasks: { capable: () => true, assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
+    tasks: { capable: () => true, readOnly: (_, provider) => reports && provider === 'codex', assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
   });
-  const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
+  const as = (nativeSessionId: string) => ({ providerId, nativeSessionId });
   const inbox = (botId = ids.chief) => state.find(team => team.inbox?.botId === botId)!;
   const routineInputs = () => inbox().messages.flatMap(message => parseTaskInputs(message.text) ?? []).filter(input => input.kind === 'routine');
   // The bot read everything queued for it.
@@ -53,6 +53,28 @@ function fixture(brokenSeats = false) {
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
+  it('starts a Codex progress summary on Luna and preserves overrides on replacement', async () => {
+    const f = fixture(false, 'codex');
+    f.models.list = ['gpt-6', 'gpt-6-luna'];
+    const set = { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen } as const;
+    await f.broker.hostCall('mac', set);
+    f.advance(600_000); await f.fire();
+    expect(f.state().find(team => team.task)?.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna' });
+    expect(f.routineInputs()).toHaveLength(0);
+    await f.broker.hostCall('mac', { ...set, model: 'gpt-6' });
+    await f.broker.hostCall('mac', { ...set, prompt: 'Summarize progress.' });
+    expect(f.broker.routines(ids.chief)[0]?.model).toBe('gpt-6');
+  });
+  it('lets the person choose the bot itself and respects a Codex catalog without Luna', async () => {
+    const f = fixture(false, 'codex');
+    const set = { action: 'routine_set', botId: ids.chief, name: 'Summary', schedule: everyTen } as const;
+    await f.broker.chainAction(set);
+    await f.broker.chainAction({ ...set, name: 'Own', model: null });
+    await f.broker.chainAction({ ...set, name: 'Own' });
+    f.models.list = ['gpt-6'];
+    await f.broker.chainAction({ ...set, name: 'Limited' });
+    expect(f.broker.routines(ids.chief).map(item => item.model)).toEqual(['gpt-6-luna', undefined, undefined]);
+  });
   it('ends a routine by itself after until_minutes: it wakes the bot until then, and is dropped without a wake once the end has passed', async () => {
     const f = fixture();
     expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Check in', schedule: { kind: 'quiet', minutes: 10 }, untilMinutes: 25 }))
@@ -853,4 +875,20 @@ describe('a routine that runs in a sub-session of its own', () => {
     const f = fixture();
     await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'routine:mine', name: 'Sneaky', prompt: 'Work.' })).rejects.toThrow('Only a routine\'s run has a routine operation id.');
   });
+});
+
+it('runs a daily aggregate-only report on read-only Codex without switching the main session', async () => {
+  const f = fixture(false, 'claude', true);
+  await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'm' }, tokens: 4, firstReplyMs: 70 });
+  f.advance(86_400_000);
+  await f.fire();
+  const report = f.state().find(team => team.task?.title === 'Communication report');
+  expect(report?.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna', access: 'read_only' });
+  expect(report?.task).toMatchObject({ quiet: true, brief: expect.stringContaining('"medianMs":70') });
+  expect(report?.task?.brief).toContain('"delegatedLastDay":0');
+  expect(report?.task?.brief).toContain('"occupancyViolationsLastDay":0');
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Communication report', model: 'gpt-6', schedule: everyTen, prompt: 'Wake the main session.' });
+  expect(f.broker.routines(ids.chief).find(item => item.id === 'communication')).toMatchObject({ model: 'gpt-6', by: 'system', schedule: { kind: 'every', minutes: 1440 } });
+  expect(f.routineInputs()).toEqual([]);
+  expect(f.state().every(isTeam)).toBe(true);
 });

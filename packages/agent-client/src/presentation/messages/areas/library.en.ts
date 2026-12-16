@@ -2,6 +2,12 @@
 import type { Message } from '../types.js';
 
 export const library = {
+  'library.launch.title': 'New assistant sessions',
+  'library.launch.codex': 'Use Codex for delegated work',
+  'library.launch.hint': 'All assistants use Codex for new bots and delegated sessions. If unavailable, they report the problem without switching providers.',
+  'library.launch.exception': 'Allow explicit Claude Code requests',
+  'library.launch.permission': 'This account-wide exception stays on until you switch it off. Codex remains the default.',
+  'library.launch.failed': 'Could not save provider settings. Reload to check the current setting.',
   'library.review.title': 'Self-review',
   'library.review.hint': '{bot} reviews its recent conversations in the background and may save facts, facts about you, or skills. It never changes files.',
   'library.review.model': 'Model',

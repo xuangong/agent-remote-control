@@ -11,7 +11,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[] } = {}) {
+async function fixture(options: { observe?: boolean; resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[] } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -45,6 +45,7 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     controllerId: 'controller', available: () => true, supportedProviders: () => ['fixture'], tasks: () => true,
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (!current || anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
     async create() { return 'worker'; }, async acquire(_provider, id) { acquired.push(id); return { agent: agent(id), release() {} }; },
+    ...(options.observe ? { liveSnapshot: () => options.resident?.() ? payload : undefined } : {}),
     ...(options.resident ? { resident: options.resident } : {}),
     ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
@@ -193,6 +194,15 @@ it.each([[false, 'is reported idle and not opened again (let sleep)'], [true, 'i
     await context.runtime.tick();
     expect(context.acquired).toEqual(resident ? ['worker'] : []);
     expect((await context.read()).members[0]!.activity).toBe('idle');
+  } finally { await context.close(); }
+}, 5000);
+
+it.each([true, false])('live observation binds an inbox without acquiring a runtime (resident %s)', async resident => {
+  const context = await fixture({ observe: true, resident: () => resident, workspace: () => undefined });
+  try {
+    expect(context.acquired).toEqual([]);
+    expect(context.bound.creation).toBe('ready');
+    expect(context.bound.cwd).toBe(resident ? context.directory : undefined);
   } finally { await context.close(); }
 }, 5000);
 

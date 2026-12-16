@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/routines.ts` (`queue`, `startSubs`, `turnEnded`, `
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 4 | 0 | 4 | 0 |
+| 6 | 0 | 6 | 0 |
 
 A routine that names a model, a self-review, a work triage and an event run each work in a sub-session of their own, which the Relay starts with the run's chain in its operation id. Found on 2026-12-12: the sub-session of each "进度归纳" run did end with its turn, but it was ended as if by the person, so its bot read "The person ended this sub-session" after each result and the owner believed they ended it by hand. Runs 15 and 16 of that day failed with "You already have 8 live sub-sessions" because the run counted against its bot's limit, the page went stale, and no one was told.
 
@@ -12,8 +12,14 @@ A routine that names a model, a self-review, a work triage and an event run each
 - U3. A run that failed (its turn failed or was interrupted, its sub-session could not start, it gave no result in two hours) or a due time skipped because the run before was still at work tells its bot once: `[Routine "<name>" · run N failed]` (or `skipped`), the cause in the CLI's or the Relay's words, and the fix (another model, a longer schedule, a prompt that ends with a result, the computer back). A failed run in a sub-session is told this way only, not also as a failed sub-session result. Later runs that end with the same cause are only recorded in the routine's runs; a run that finishes, or another cause, lets the next one be told. (Tests: `routines.test.ts` > "tells the bot once when its runs fail for one cause…", "tells the bot when a run cannot start…", "tells the bot once when its due times are skipped…"; protocol `bots.test.ts`; flow `e53b-routine-run-fails.e2e.ts`.)
 - U4. What the bot is not told: a skip the person's settings caused (a pause, the absence pause, a budget or the account's runs a day, the provider's usage window), which the person sees in Settings and in the budget alert and which would itself be unattended work; a run withdrawn by the person; and the Relay's own routines (the work check and self-review), which record their runs. A routine's own daily limit keeps its notice (`limited`). (Tests: `routines.test.ts` > "holds every unattended start while the person paused unattended work…", and the work routine's and self-review's suites, which assert the bot is not woken.)
 
+- U5. New named Codex routines, including scheduled progress summaries, default to `gpt-6-luna` unless the provider lists models and omits it. A person can select the bot's own model (`routine_set` with `model: null`) or another offered model. On a Codex replacement an omitted model keeps the previous choice. The system work check and self-review keep their own selection rules.
+
+- U6. After a main turn, a standing bot with a free routine slot and read-only Codex support gets a daily communication report. The report uses the default Codex routine model and accepts a person's model override. It runs only after activity, subject to unattended limits. Its frozen input contains the last 50 first-reply measurements as aggregates, retained delegated sessions created in the last day and how many have results, and the count of occupancy violations from the last day (up to 50). It has no Team tools, cannot wake the main session and returns text to the routine card. A Host without the model can report a failed run. A catalog that explicitly lacks the default prevents automatic creation on Codex.
+
 | Clause | Test(s) that prove it |
 |---|---|
+| U6 | `routines.test.ts`, `task-worker.test.ts`, `RoutinesList.test.tsx` |
+| U5 | `routines.test.ts`, `RoutinesList.test.tsx`, `chains.test.ts` |
 | U1 | `routines.test.ts`, `bots.test.ts`, `e53-routine-runs.e2e.ts` |
 | U2 | `routines.test.ts`, `work-routine.test.ts`, `e53-routine-runs.e2e.ts` |
 | U3 | `routines.test.ts`, `bots.test.ts`, `e53b-routine-run-fails.e2e.ts` |

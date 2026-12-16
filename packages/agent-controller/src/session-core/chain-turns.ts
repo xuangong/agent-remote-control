@@ -94,7 +94,7 @@ export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
 export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
-  background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; /** The reply the turn writes now reads `words` so far. */ replying?(words: string): void;
+  background?: { prioritizeInput?: boolean; ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; /** The reply the turn writes now reads `words` so far. */ replying?(words: string): void;
     ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
@@ -147,7 +147,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
           }
           if (event.type === 'turn_started') { turnRunning = true; watch?.stop(); watch = undefined; background?.started?.(); }
           if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') endTurn();
-          if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()) {
+          // An occupancy reminder does not change who started the turn or reset the person's latency clock.
+          if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()
+            && !parseTaskInputs(event.item.text.trim())?.every(input => input.kind === 'busy')) {
             input = true;
             const cause = inputCause(event.item);
             causes.set(ref, cause); final = ''; writing = false;
@@ -197,6 +199,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
    * person's own turn, input queued for the next turn, a session that cannot stop a turn and framed input change nothing.
    */
   const yieldFor = async (text: string, options: AgentMessageOptions | undefined): Promise<void> => {
+    // After a tool starts the outcome may be uncertain. Let native steering or queuing preserve it.
+    if (background?.prioritizeInput && calls.size) return;
     if (!turnRunning || options?.delivery === 'next_turn' || !session.cancel || session.capabilities.cancel === false) return;
     if (causeOfTurn()?.kind !== 'framed' || inputCause({ text }).kind !== 'person') return;
     const ended = new Promise<void>(resolve => turnEnded.push(resolve));

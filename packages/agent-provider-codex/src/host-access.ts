@@ -7,6 +7,12 @@ export const HOST_ACCESS_PROFILE = 'agent-remote';
 /** The first Codex release whose managed network proxy was verified to allow exactly the listed sockets. */
 const SOCKET_PROFILE_VERSION = [0, 166, 0] as const;
 
+// These flags affect this thread alone. A read-only sandbox also covers native file edits.
+export function executionConfig(role?: 'coordinate' | 'report') {
+  return role ? { 'features.shell_tool': false, 'features.multi_agent': false, 'features.sleep_tool': false,
+    ...(role === 'report' ? { 'features.apps': false, web_search: 'disabled', mcp_servers: {} } : {}) } : {};
+}
+
 type Access = 'read_only' | undefined;
 
 /**

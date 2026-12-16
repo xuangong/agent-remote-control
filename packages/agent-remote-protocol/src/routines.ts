@@ -7,10 +7,18 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { RoutineSchedule } from './routine-schedule.js';
 
+// A Host without a model list accepts free text. Respect an explicit list when it has one.
+export function defaultRoutineModel(providerId: string | undefined, offered?: readonly string[]): string | undefined {
+  const model = 'gpt-6-luna';
+  return providerId === 'codex' && (!offered?.length || offered.includes(model)) ? model : undefined;
+}
+
 const strict = { additionalProperties: false } as const;
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 export const ROUTINE_RUNS_KEPT = 20;
+export const isCommunicationReport = (routine: Pick<Routine, 'id' | 'by'>) => routine.by === 'system' && routine.id === 'communication';
+export const COMMUNICATION_REPORT = 'Communication report';
 export const ROUTINES_PER_BOT = 20;
 export const ROUTINE_PROMPT_LIMIT = 2000;
 /** The most runs one routine starts in a day unless its own limit is lower: a bound of the system, not a budget. */
@@ -67,6 +75,8 @@ export const RoutineRun = Type.Object({
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), missed: Type.Optional(Type.Integer({ minimum: 1 })),
   /** A run that goes to a sub-session and could not start yet (its Host is away): when the Relay last tried. */
   tried: Type.Optional(time),
+  /** Aggregate-only input frozen until the reporting session starts, so retries have identical input. */
+  reportFacts: Type.Optional(Type.String({ maxLength: 2048 })),
   /** How many webhook events this run carries. */
   events: Type.Optional(Type.Integer({ minimum: 1 })),
   /** The events themselves, kept only while the run waits for its sub-session to start, and how many more were left out. */

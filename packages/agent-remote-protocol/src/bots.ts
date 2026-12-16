@@ -286,7 +286,15 @@ const memoryText = (memory: readonly BotFact[]) =>
   `Your memory (what you learned; every session of yours starts with it; keep it with remember and forget):\n${memory.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`).join('\n')}`;
 
 /** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
-export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export interface AccountContext { launchPolicy?: LaunchPolicy; style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export const LaunchPolicy = Type.Union([Type.Literal('codex'), Type.Literal('codex-with-claude')]);
+export type LaunchPolicy = Static<typeof LaunchPolicy>;
+export function launchInstructions(policy?: LaunchPolicy): string {
+  if (!policy) return '';
+  const permission = policy === 'codex' ? 'Do not launch Claude Code. Only the person can authorize an exception in Settings.'
+    : 'The person permits explicitly requested Claude Code work until the exception is switched off.';
+  return `Use Codex for new bots, sessions and delegated work. Check actual providers before running tests, including nested scripts. ${permission} If Codex is unavailable or a required check conflicts, report it first. Do not switch providers automatically or change the test.`;
+}
 const SKILL_LINES = 30;
 const aboutText = (account: AccountContext) => {
   const facts = account.about ?? [];
@@ -312,7 +320,7 @@ function profiled(memory: readonly BotFact[] | undefined, account: AccountContex
 }
 export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
   const { memory, account } = profiled(allMemory, allAccount);
-  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...(allAccount.launchPolicy ? [launchInstructions(allAccount.launchPolicy)] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
@@ -329,8 +337,8 @@ export function standingInstructionsText(mission: string | undefined, memory?: r
 }
 
 /** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */
-export function coreInstructions(mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string): string {
-  return botInstructions(mission, undefined, role, style ? { style } : {});
+export function coreInstructions(mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string, launchPolicy?: LaunchPolicy): string {
+  return botInstructions(mission, undefined, role, { ...(style ? { style } : {}), ...(launchPolicy ? { launchPolicy } : {}) });
 }
 
 /** A short digest of a line of text, enough to tell that a fact or a skill changed. */

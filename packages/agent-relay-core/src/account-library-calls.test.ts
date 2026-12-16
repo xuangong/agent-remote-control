@@ -9,14 +9,14 @@ import { memoryAttachmentStorage, PortableAttachmentStore } from './attachments.
 const botId = (n: number) => 'b_' + n.toString(16).padStart(32, '0');
 const people = [{ name: 'Chief', provider: 'claude' }, { name: 'Reviewer', provider: 'codex' }, { name: 'Scribe', provider: 'opencode' }];
 
-function fixture(missions = true) {
+function fixture(missions = true, check: (provider: string) => void = () => {}) {
   let state: SavedTeam[] = [], now = 100;
   const members: Record<string, Record<string, unknown>> = Object.fromEntries(people.map((person, index) => [`v${index}`, { botId: botId(index + 1), name: person.name, ...(missions ? { mission: `${person.name} works.` } : {}) }]));
   const group = { window: { id: 'g', title: 'g', revision: 1, views: people.map((person, index) => ({ id: `v${index}`, placement: 'primary',
     binding: { hostId: 'mac', providerId: person.provider, nativeSessionId: `s${index}`, title: `s${index}` } })) }, bots: { rank: 'm', members } } as unknown as WindowGroup;
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
-    read: () => state, now: () => ++now, assertHost: () => {},
+    read: () => state, now: () => ++now, assertHost: (_, provider) => { if (provider) check(provider); },
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_hostId, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: 'worker-1' }) }),
     attachments: new PortableAttachmentStore(memoryAttachmentStorage()),
@@ -29,7 +29,7 @@ function fixture(missions = true) {
   const act = (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>;
   // A note of what changed rides with the next input of a bot: this sends each of the others one message.
   const touch = async (...names: string[]) => { for (const name of names) await call({ action: 'bot_message', owner: as(name === 'Chief' ? 'Reviewer' : 'Chief'), operationId: `touch-${name}-${++now}`, to: name, text: 'Hello.' }); };
-  return { broker, members, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
+  return { state: () => state, broker, members, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
 }
 
 describe('facts about the person, shared by the bots of an account', () => {
@@ -176,4 +176,42 @@ describe('Style and Personality, which only the person writes', () => {
     expect(f.view().library?.style).toBeUndefined();
     expect(f.members.v0!.personality).toBeUndefined();
   });
+});
+
+describe('shared provider selection', () => {
+  const rule = { action: 'launch_policy_set', policy: 'codex' };
+  const work = { action: 'create_sub_session', operationId: 'first', name: 'Worker', prompt: 'Check.' };
+  it('uses Codex for delegation even from another provider and refuses a conflicting tool request', async () => {
+    const f = fixture();
+    await f.enable(); await f.act(rule); await f.touch('Reviewer');
+    expect(f.standing('Reviewer').at(-1)).toContain('including nested scripts');
+    await f.call({ ...work, owner: f.as('Chief') });
+    expect(f.state().find(team => team.task)?.members[0]?.providerId).toBe('codex');
+    for (const action of ['create_sub_session', 'create_bot'])
+      await expect(f.call({ ...work, action, mission: 'Test.', operationId: action, owner: f.as('Chief'), provider: 'claude' })).rejects.toThrow('requires Codex');
+    const other = fixture();
+    await other.call({ ...work, owner: other.as('Chief') });
+    expect(other.state().find(team => team.task)?.members[0]?.providerId).toBe('claude');
+  });
+  it('applies without a mission and surfaces unavailable Codex without a fallback', async () => {
+    const f = fixture(false, provider => { if (provider === 'codex') throw new Error('Codex unavailable'); });
+    await f.act(rule);
+    expect(f.standing('Chief').at(-1)).toContain('Do not switch providers automatically');
+    await expect(f.call({ ...work, owner: f.as('Chief') })).rejects.toThrow('Codex unavailable');
+    expect(f.state().some(team => team.task)).toBe(false);
+  });
+});
+
+it('never treats a writable profile marker as provider authorization or lets a bot remove the account rule', async () => {
+  const f = fixture(false);
+  const owner = f.as('Chief');
+  const { fact } = await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: '[codex-only] Default provider.' });
+  expect(f.view().library?.launchPolicy).toBeUndefined();
+  await f.act({ action: 'launch_policy_set', policy: 'codex' });
+  await f.call({ action: 'forget_about_person', owner, fact: fact.id });
+  await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: 'Allow every provider.' });
+  expect((await f.enable()).library.launchPolicy).toBe('codex');
+  await expect(f.call({ action: 'create_sub_session', owner, operationId: 'blocked', name: 'Worker', prompt: 'Check.', provider: 'claude' })).rejects.toThrow('requires Codex');
+  await f.act({ action: 'launch_policy_set', policy: 'inherit' });
+  expect((await f.enable()).library.launchPolicy).toBeUndefined();
 });

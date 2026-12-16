@@ -46,8 +46,9 @@ describe('S2 a session written by a process outside the CLI', () => {
     await vi.advanceTimersByTimeAsync(MINUTE);
     expect(await separate).toBe('written');
     expect((await attach()).status).toBe(200);
-    expect(cli.native('thread-1').clients).toBe(1);
+    // The Relay can answer the binding from its journal before the Controller resumes the native session.
     await until(() => page.liveTexts().includes('Reply to SEPARATE'), "the separate process's turn on the page");
+    expect(cli.native('thread-1').clients).toBe(1);
   });
 
   it("is read-only with the CLI's reason, and the page's Retry asks the CLI again and takes control once the writer left (O48)", async () => {

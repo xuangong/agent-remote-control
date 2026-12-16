@@ -7,7 +7,7 @@ import type { RoleSuccessionDecision, SessionRole } from './session-role-success
 import type { SessionCreation } from './role-session-creation.js';
 import { TASK_WORKER_NAMESPACE, subSessionInstructions } from './sub-session-roles.js';
 import { ReviewReader } from './review-reading.js';
-import { botInstructions } from './bot-instructions.js';
+import { botInstructions, executionInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -377,7 +377,7 @@ export class TeamRuntime implements SessionRole {
     // A standing bot another bot created: its session starts with its standing instructions and every bot's tools.
     if (seat.inbox) {
       const bots = this.access.botTools?.(actual);
-      const instructions = `${botInstructions(seat.inbox.mission)} ${locationInstructions(seat)}`;
+      const instructions = `${botInstructions(seat.inbox.mission)} ${locationInstructions(seat)}\n${executionInstructions}`;
       return this.access.toolNamespaces?.(member.providerId) ? { instructions, execution: 'coordinate', ...(bots ? { toolNamespaces: [bots] } : {}) } : { instructions, execution: 'coordinate', ...(bots ? { tools: bots.tools } : {}) };
     }
     // A bot's answer session: its bot's mission and memory, and its tools, which the Relay narrows to reading, the board and the memory.

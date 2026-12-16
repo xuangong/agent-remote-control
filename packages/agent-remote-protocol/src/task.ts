@@ -497,7 +497,7 @@ export type TaskInput =
   /** What a bot reads when its chief, or the chief of a bot it manages, changed: one line, written from the record. */
   | { kind: 'chief_changed'; body: string }
   | { kind: 'stopped'; by: string; body: string }
-  /** Its own main session has been busy too long (operating model 2.5): once per turn. */
+  /** A reminder or handoff request for the current main turn. */
   | { kind: 'busy'; turnMinutes: number; stepMinutes: number }
   | { kind: 'restarted'; since: string; body: string };
 const wordKinds = new Map(Object.entries(kindWords).map(([kind, word]) => [word, kind as TaskInputKind]));

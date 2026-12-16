@@ -411,7 +411,7 @@ describe('the person\'s message and an automatic turn (controller-session-core C
 
   it('passes the person through at once without canceling a steering main session', async () => {
     const { session, watchedSession, log, settle } = stoppable(true, true);
-    session.push(started()); session.push(input(restart));
+    session.push(started()); session.push(input(restart)); session.push(tool());
     await settle();
     await watchedSession.sendMessage('Progress?');
     expect(log).toEqual(['send Progress?']);

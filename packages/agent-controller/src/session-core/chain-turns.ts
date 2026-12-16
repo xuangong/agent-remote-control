@@ -196,8 +196,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
    * person's own turn, input queued for the next turn, a session that cannot stop a turn and framed input change nothing.
    */
   const yieldFor = async (text: string, options: AgentMessageOptions | undefined): Promise<void> => {
-    // A steering adapter can deliver the person's input without canceling work in flight.
-    if (background?.prioritizeInput && (session.capabilities.steer || calls.size)) return;
+    // After a tool starts the outcome may be uncertain. Let native steering or queuing preserve it.
+    if (background?.prioritizeInput && calls.size) return;
     if (!turnRunning || options?.delivery === 'next_turn' || !session.cancel || session.capabilities.cancel === false) return;
     if (causeOfTurn()?.kind !== 'framed' || inputCause({ text }).kind !== 'person') return;
     const ended = new Promise<void>(resolve => turnEnded.push(resolve));

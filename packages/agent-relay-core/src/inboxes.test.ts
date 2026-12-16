@@ -144,6 +144,61 @@ describe('bot inbox handoff', () => {
     expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
   });
 
+  it('merges work and review independently, preserving both active chains, charges and signal references', async () => {
+    const f = fixture('Check messages.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = 'archiving';
+    old.members[0]!.nativeSessionId = 'previous';
+    for (const [i, team] of [old, current].entries()) {
+      const key = i + 1;
+      team.inbox!.board = { next: key + 1, items: [item(key)] };
+      const base = { by: 'system' as const, schedule: { kind: 'quiet' as const, minutes: 15 }, anchor: i };
+      team.inbox!.routines = [
+        { ...base, id: 'work', name: 'work', work: true, dueAt: 30 + i, runCount: 20, maxUsdPerDay: 1 + i,
+          beat: { watch: String(i).repeat(16), step: 1, checkedAt: 10 + i, wokeAt: 5 + i, judged: [{ key, at: 1, run: 20 }] },
+          usage: [{ day: '2026-12-16', usd: 0.5, tokens: 10, runs: 1 }],
+          runs: Array.from({ length: 20 }, (_, n) => ({ n: n + 1, trigger: 'schedule', dueAt: n,
+            ...(n < 19 ? { state: 'done' as const } : { chain: 'c_' + String(i).repeat(16), outcome: 'triage' as const,
+              ...(i ? { state: 'running' as const } : { state: 'waiting' as const, tried: 1 }) }) })) },
+        { ...base, id: 'review', name: 'review', review: true, runCount: 3, runs: [] },
+        { ...base, id: 'daily-' + i, name: 'daily-' + i, by: 'person', prompt: 'Note ' + i, runCount: 0, runs: [] },
+      ];
+      team.inbox!.reviewLog = [{ run: 3, at: i, kind: 'memory', op: 'add', after: 'note-' + i }];
+    }
+    f.seed(old);
+    await f.poll();
+    await f.poll();
+    const [retired, active] = f.inboxes().map(team => team.inbox!);
+    expect(active!.reviewLog!.map(row => row.run)).toEqual([3, 6]);
+    expect(active!.routines!.map(row => row.id)).toEqual(['work', 'review', 'daily-0', 'daily-1']);
+    expect(retired!.routines!.map(row => row.id)).toEqual(['work', 'review']);
+    const work = active!.routines![0]!, archive = retired!.routines![0]!;
+    expect(work).toMatchObject({ runCount: 40, maxUsdPerDay: 2, dueAt: 30, usage: [{ usd: 1, tokens: 20, runs: 2 }],
+      beat: { step: 0, wokeAt: 6, judged: [{ key: 1, run: 20 }, { key: 2, run: 40 }] } });
+    expect(archive.usage).toBeUndefined();
+    expect(work.runs[0]).toEqual(old.inbox!.routines![0]!.runs[19]);
+    expect(work.runs.at(-1)).toEqual({ ...current.inbox!.routines![0]!.runs[19], n: 40 });
+    expect([...archive.runs, ...work.runs].map(row => row.n).sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+    expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
+  });
+
+  it.each(['person', 'bot'] as const)('refuses to fold a %s routine into system work', async by => {
+    const f = fixture('Check messages.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.members[0]!.nativeSessionId = 'previous';
+    const work = { id: 'work', name: 'work', by: 'system' as const, work: true as const, schedule: { kind: 'quiet' as const, minutes: 15 }, anchor: 1, runCount: 0, runs: [] };
+    current.inbox!.routines = [work];
+    old.inbox!.routines = [{ ...work, by, prompt: 'Custom' }];
+    f.seed(old);
+    const before = structuredClone(f.inboxes());
+    await expect(f.poll()).rejects.toThrow('Inbox handoff conflict: routine work');
+    expect(f.inboxes()).toEqual(before);
+  });
+
   it('keeps a live review chain and both full history windows across repeated polls', async () => {
     const f = fixture('Watch the release.');
     await f.poll();

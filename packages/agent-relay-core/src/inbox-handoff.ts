@@ -1,5 +1,6 @@
 /** Transfer bot-owned state in the same draft that opens the successor. Claims stay with their original receipt address. */
 import { addWorkUsage, REVIEW_LOG_KEPT, ROUTINE_RUNS_KEPT, BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
+import { boardWatch, workFloor } from './work-signals.js';
 import { plain } from './drafts.js';
 import { inboxMessageId, RECENT_KEEP } from './message-receipts.js';
 import { assertTeamQueueCapacity, pendingTeamMessage, unresolvedTeamDelivery, savedTeamProblem, type SavedTeam } from './team-delivery.js';
@@ -33,21 +34,43 @@ function transferBoard(before: Board, after: Board): Board {
   return { next, items, ...(archive.length ? { archive } : {}), ...(plan ? { plan } : {}) };
 }
 
-// The system creates one self-review per seat. Their local run numbers may overlap even when the boards do not.
+// A merged board starts a new check interval. Only open items can still suppress a signal.
+function mergeBeat(merged: Routine, inherited: Routine, current: Routine, board: Board | undefined): void {
+  const prior = inherited.beat, next = current.beat;
+  if (!prior && !next) return;
+  const open = new Set(board?.items.filter(item => boardItemOpen(item.status)).map(item => item.key));
+  const judged = [...prior?.judged ?? [], ...(next?.judged ?? []).map(entry => ({ ...entry, run: entry.run + inherited.runCount }))]
+    .filter(entry => open.has(entry.key));
+  const beat: NonNullable<Routine['beat']> = { watch: boardWatch(board), step: 0 };
+  if (judged.length) beat.judged = judged;
+  // A result unseen on either side is still eligible. Wakes share the same batching window.
+  if (prior?.checkedAt !== undefined && next?.checkedAt !== undefined) beat.checkedAt = Math.min(prior.checkedAt, next.checkedAt);
+  if (prior?.wokeAt !== undefined || next?.wokeAt !== undefined) beat.wokeAt = Math.max(prior?.wokeAt ?? 0, next?.wokeAt ?? 0);
+  merged.beat = beat;
+  merged.schedule = { kind: 'quiet', minutes: workFloor(board?.items ?? []) };
+}
+
+// Each seat numbers its own system runs. Never infer system ownership from a reserved name alone.
 function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Routine[] {
-  const reviews = (item: Routine) => item.review && item.by === 'system' && item.id === 'review' && item.name === 'review';
-  const inherited = before.find(reviews), current = after.routines?.find(reviews);
   let incoming = after.routines ?? [];
-  if (inherited && current) {
+  for (const kind of ['work', 'review'] as const) {
+    const matches = (item: Routine) => item.by === 'system' && item.id === kind && item.name === kind && item[kind]
+      && !(item.work && item.review) && item.schedule.kind === 'quiet';
+    const inherited = before.find(matches), current = incoming.find(matches);
+    if (!inherited || !current) continue;
     incoming = incoming.filter(item => item !== current);
     const offset = inherited.runCount;
     const runs = [...inherited.runs, ...current.runs.map(run => ({ ...run, n: run.n + offset }))];
     // Keep every unsettled chain addressable once, even when the newer seat filled the history window.
     const overflow = runs.filter(run => run.state !== 'waiting' && run.state !== 'running').slice(0, Math.max(0, runs.length - ROUTINE_RUNS_KEPT));
+    if (runs.length - overflow.length > ROUTINE_RUNS_KEPT) conflict('too many active ' + kind + ' runs');
+    const chains = runs.flatMap(run => run.chain ? [run.chain] : []);
+    if (new Set(chains).size !== chains.length) conflict('duplicate ' + kind + ' chain');
     const merged: Routine = { ...inherited, ...current, anchor: inherited.anchor, runCount: offset + current.runCount, runs: runs.filter(run => !overflow.includes(run)) };
     delete merged.usage;
     if (current.carry) merged.carry = { ...current.carry, run: offset + current.carry.run };
-    if (after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
+    if (kind === 'work') mergeBeat(merged, inherited, current, after.board);
+    else if (after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
     if (!merged.paused && (inherited.dueAt !== undefined || current.dueAt !== undefined)) merged.dueAt = Math.min(inherited.dueAt ?? Infinity, current.dueAt ?? Infinity);
     const usage = [...inherited.usage ?? [], ...current.usage ?? []];
     for (const row of usage) merged.usage = addWorkUsage(merged.usage, row.day, row);
@@ -55,7 +78,7 @@ function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Rou
     const archived = { ...inherited, runs: overflow };
     delete archived.usage;
     for (const row of usage) if (!merged.usage?.some(day => day.day === row.day)) archived.usage = addWorkUsage(archived.usage, row.day, row);
-    retired.routines = [archived];
+    (retired.routines ??= []).push(archived);
     before = before.map(item => item === inherited ? merged : item);
   }
   const all = combine(before, incoming, item => item.id, 'routine');

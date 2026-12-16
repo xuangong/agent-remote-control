@@ -57,7 +57,7 @@ export function extensionChangeByName(identity: string | undefined, requested: A
   return {
     added: Object.keys(after.tools).filter(name => !(name in before.tools)),
     removed: Object.keys(before.tools).filter(name => !(name in after.tools)),
-    changed: [...(before.instructions !== after.instructions ? ['instructions'] : []), ...(before.systemPrompt !== after.systemPrompt ? ['systemPrompt'] : []),
+    changed: [...(before.execution !== after.execution ? ['execution'] : []), ...(before.instructions !== after.instructions ? ['instructions'] : []), ...(before.systemPrompt !== after.systemPrompt ? ['systemPrompt'] : []),
       ...Object.keys(after.tools).filter(name => name in before.tools && before.tools[name] !== after.tools[name])],
   };
 }

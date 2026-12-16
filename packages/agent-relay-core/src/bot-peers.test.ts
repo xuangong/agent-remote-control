@@ -129,7 +129,7 @@ describe('peer status in list_bots', () => {
     expect(await f.peer(ids.tracker)).toMatchObject({ status: expect.not.stringMatching(/busy/) });
     await f.presence(ids.tracker, 'busy', undefined, 0); f.advance(130_000); await f.presence(ids.tracker, 'busy', undefined, 130_000);
     expect(await f.peer(ids.tracker)).toMatchObject({ status: 'busy in main session', step: '2 min' });
-    expect(notes()).toHaveLength(2);
+    expect(notes()).toHaveLength(1);
   });
 
   it('shows a pending approval as waiting on the person, until it is answered', async () => {

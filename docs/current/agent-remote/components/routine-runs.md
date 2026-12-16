@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/routines.ts` (`queue`, `startSubs`, `turnEnded`, `
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 5 | 0 | 5 | 0 |
+| 6 | 0 | 6 | 0 |
 
 A routine that names a model, a self-review, a work triage and an event run each work in a sub-session of their own, which the Relay starts with the run's chain in its operation id. Found on 2026-12-12: the sub-session of each "进度归纳" run did end with its turn, but it was ended as if by the person, so its bot read "The person ended this sub-session" after each result and the owner believed they ended it by hand. Runs 15 and 16 of that day failed with "You already have 8 live sub-sessions" because the run counted against its bot's limit, the page went stale, and no one was told.
 
@@ -14,8 +14,11 @@ A routine that names a model, a self-review, a work triage and an event run each
 
 - U5. New named Codex routines, including scheduled progress summaries, default to `gpt-6-luna` unless the provider lists models and omits it. A person can select the bot's own model (`routine_set` with `model: null`) or another offered model. On a Codex replacement an omitted model keeps the previous choice. The system work check and self-review keep their own selection rules.
 
+- U6. After a main turn, a standing bot with a free routine slot and read-only Codex support gets a daily communication report. The report uses the default Codex routine model and accepts a person's model override. It runs only after activity, subject to unattended limits. Its frozen input contains the last 50 first-reply measurements as aggregates, retained delegated sessions created in the last day and how many have results, and the count of occupancy violations from the last day (up to 50). It has no Team tools, cannot wake the main session and returns text to the routine card. A Host without the model can report a failed run. A catalog that explicitly lacks the default prevents automatic creation on Codex.
+
 | Clause | Test(s) that prove it |
 |---|---|
+| U6 | `routines.test.ts`, `task-worker.test.ts`, `RoutinesList.test.tsx` |
 | U5 | `routines.test.ts`, `RoutinesList.test.tsx`, `chains.test.ts` |
 | U1 | `routines.test.ts`, `bots.test.ts`, `e53-routine-runs.e2e.ts` |
 | U2 | `routines.test.ts`, `work-routine.test.ts`, `e53-routine-runs.e2e.ts` |

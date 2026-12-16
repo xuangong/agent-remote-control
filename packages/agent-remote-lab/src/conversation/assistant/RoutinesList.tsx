@@ -1,5 +1,5 @@
 import { useContext, useState, type FormEvent } from 'react';
-import { defaultRoutineModel, dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { isCommunicationReport, defaultRoutineModel, dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
@@ -102,7 +102,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
     { label: t('routines.history'), onSelect: () => setOpen(open === routine.name ? undefined : routine.name) },
     ...(routine.work ? [] : [{ label: t('routines.edit'), onSelect: () => setEditing({ name: routine.name }) }]),
     ...(routine.schedule.kind === 'event' && choice.rotateHook ? [{ label: t('routines.hook.rotate'), disabled: busy, onSelect: () => void run(async () => remember(routine.name, await choice.rotateHook!(routine.name))) }] : []),
-    ...(routine.work ? [] : [{ label: t('routines.delete'), destructive: true, disabled: busy, confirm: { title: t('routines.delete.title', { name: routine.name }), message: t('routines.delete.message'), actionLabel: t('routines.delete') },
+    ...(routine.work || isCommunicationReport(routine) ? [] : [{ label: t('routines.delete'), destructive: true, disabled: busy, confirm: { title: t('routines.delete.title', { name: routine.name }), message: t('routines.delete.message'), actionLabel: t('routines.delete') },
       onSelect: () => void run(() => choice.remove(routine.name)) }]),
   ];
   const now = Date.now();
@@ -118,6 +118,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
           <p className="lab-routine-when">{routine.paused ? when(routine) : `${when(routine)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
           <RoutineCap routine={routine} zone={choice.zone} busy={busy} {...(routine.work && choice.setWorkCap ? { change: (usd: number | undefined) => void run(() => choice.setWorkCap!(usd)) } : {})} />
           {routine.work ? <WorkCost routine={routine} zone={choice.zone} {...(choice.dayCap !== undefined ? { cap: choice.dayCap } : {})} /> : null}
+          {isCommunicationReport(routine) && routine.carry ? <p>{routine.carry.summary}</p> : null}
           {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
           {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
@@ -182,11 +183,14 @@ function RoutineForm({ routine, zone, providerId, models, hooks, busy, save, can
     return initial;
   });
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }));
-  const spec = specOf(draft, zone);
+  const report = routine && isCommunicationReport(routine);
+  const spec = report && !draft.model.trim() ? undefined : specOf(draft, zone);
+  if (report && providerId !== 'codex') models = undefined;
   const submit = (event: FormEvent) => { event.preventDefault(); if (spec) save({ ...spec, ...(routine?.endsAt !== undefined ? { untilMinutes: Math.max(1, Math.round((routine.endsAt - Date.now()) / 60_000)) } : {}) }); };
   return <form className="lab-routine-form" onSubmit={submit} aria-label={t(routine ? 'routines.edit' : 'routines.new')}>
     {routine ? null : <p className="lab-routine-intro">{t('routines.hint')}</p>}
     <Field label={t('routines.name')}><TextInput value={draft.name} maxLength={60} disabled={!!routine} onChange={event => set('name', event.target.value)} /></Field>
+    {report ? null : <>
     <Field label={t('routines.when')}><Select value={draft.kind} onChange={event => set('kind', event.target.value as Kind)}>{KINDS.filter(kind => kind !== 'event' || hooks || routine?.schedule.kind === 'event').map(kind => <option key={kind} value={kind}>{t(`routines.kind.${kind}` as const)}</option>)}</Select></Field>
     {draft.kind === 'every' || draft.kind === 'quiet' ? <Field label={t('routines.minutes')}><NumberInput integer value={draft.minutes} onChange={event => set('minutes', event.target.value)} /></Field> : null}
     {draft.kind === 'daily' || draft.kind === 'weekdays' ? <Field label={t('routines.time')}><TextInput type="time" value={draft.time} onChange={event => set('time', event.target.value)} /></Field> : null}
@@ -206,11 +210,12 @@ function RoutineForm({ routine, zone, providerId, models, hooks, busy, save, can
       <div className="lab-routine-switch"><Toggle label={t('routines.hook.writable')} checked={draft.writable} onChange={writable => set('writable', writable)} /></div>
     </> : null}
     <Field label={t('routines.prompt')}><TextArea rows={3} maxRows={8} maxLength={ROUTINE_PROMPT_LIMIT} value={draft.prompt} onChange={event => set('prompt', event.target.value)} /></Field>
+    </>}
     <Field label={t('routines.model')}>{models?.length
-      ? <Select value={draft.model} onChange={event => set('model', event.target.value)}><option value="">{t('routines.model.own')}</option>
+      ? <Select value={draft.model} onChange={event => set('model', event.target.value)}>{report ? null : <option value="">{t('routines.model.own')}</option>}
         {[...models, ...(draft.model && !models.some(item => item.value === draft.model) ? [{ value: draft.model, label: draft.model }] : [])].map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select>
       : <TextInput value={draft.model} maxLength={256} onChange={event => set('model', event.target.value)} />}</Field>
-    <Field label={t('routines.maxRuns')}><NumberInput integer value={draft.maxRuns} onChange={event => set('maxRuns', event.target.value)} /></Field>
+    {report ? null : <Field label={t('routines.maxRuns')}><NumberInput integer value={draft.maxRuns} onChange={event => set('maxRuns', event.target.value)} /></Field>}
     <Field label={t('routines.maxUsd')} hint={t('routines.maxUsd.hint', { cap: costWords(routineDailyCap({}), locale) })}><NumberInput value={draft.maxUsd} onChange={event => set('maxUsd', event.target.value)} /></Field>
     <div className="lab-routine-actions">
       <Button variant="plain" onClick={cancel}>{t('routines.cancel')}</Button>

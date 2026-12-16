@@ -145,7 +145,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
           }
           if (event.type === 'turn_started') { turnRunning = true; watch?.stop(); watch = undefined; background?.started?.(); }
           if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') endTurn();
-          if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()) {
+          // An occupancy reminder does not change who started the turn or reset the person's latency clock.
+          if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()
+            && !parseTaskInputs(event.item.text.trim())?.every(input => input.kind === 'busy')) {
             input = true;
             const cause = inputCause(event.item);
             causes.set(ref, cause); final = ''; writing = false;
@@ -195,7 +197,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
    */
   const yieldFor = async (text: string, options: AgentMessageOptions | undefined): Promise<void> => {
     // A steering adapter can deliver the person's input without canceling work in flight.
-    if (background?.prioritizeInput && session.capabilities.steer) return;
+    if (background?.prioritizeInput && (session.capabilities.steer || calls.size)) return;
     if (!turnRunning || options?.delivery === 'next_turn' || !session.cancel || session.capabilities.cancel === false) return;
     if (causeOfTurn()?.kind !== 'framed' || inputCause({ text }).kind !== 'person') return;
     const ended = new Promise<void>(resolve => turnEnded.push(resolve));

@@ -1,5 +1,5 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
+import { assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
@@ -135,6 +135,7 @@ describe('the final text of a turn', () => {
     const at = <T extends ProviderObservation>(observation: T, occurredAt: number): T => ({ ...observation, occurredAt });
     session.push(at(input('Why is the build red?', 'u1'), 10_000));
     session.push(at(tool(), 11_000));
+    session.push(at(input(busyNoteText({ turnMs: 30_000, stepMs: 100 })), 11_100));
     session.push(at(said(''), 11_500));
     session.push(at(said('Checking the CI log.'), 13_400));
     session.push(at(said('It is a flaky test.'), 30_000));

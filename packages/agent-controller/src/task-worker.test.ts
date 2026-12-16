@@ -585,6 +585,16 @@ describe('the goal of a sub-session on this Host', () => {
   });
 });
 
+it('gives a communication report no action or wake tools', async () => {
+  const h = await botsHarness({ tasks: true, toolNamespaces: true }); cleanups.push(() => h.close());
+  await (h.broker as unknown as { tasks: { create(host: string, call: unknown, options: unknown): Promise<unknown> } }).tasks.create('host',
+    { owner, operationId: 'routine:report-1', name: 'Communication report', prompt: 'Counts.', workspace: 'read_only', provider: 'codex' }, { routine: true, quiet: true });
+  const role = h.created[0]!.extensions;
+  expect(role).toMatchObject({ access: 'read_only', execution: 'report' });
+  expect(role.tools ?? []).toEqual([]);
+  expect(role.toolNamespaces ?? []).toEqual([]);
+});
+
 describe('a work triage session', () => {
   async function triage(toolNamespaces = false, calls: TeamHostCall[] = []) {
     const h = await botsHarness({ tasks: true, toolNamespaces, intercept: async (call, forward) => { calls.push(call); return forward(call); } }); cleanups.push(() => h.close());
@@ -682,4 +692,42 @@ describe('a self-review session', () => {
     expect(page.truncated).toBe(true);
     expect(JSON.stringify(page.entries).length).toBeLessThanOrEqual(60_000);
   });
+});
+
+it('observes a direct main turn without inbox traffic and steers once per threshold', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const h = await harness();
+    await h.host({ action: 'bot_told', owner: { providerId: 'codex', nativeSessionId: 'worker' }, text: 'Start', cause: { kind: 'person', messageId: 'first' } });
+    await h.host({ action: 'bot_enablement' });
+    await h.runtime.tick();
+    h.busy('worker', true);
+    await h.runtime.tick();
+    const notes = () => h.sessions.get('worker')!.deliveries.filter(d => d.text.includes('[Busy in main session'));
+    for (const seconds of [30, 30, 61]) {
+      vi.setSystemTime(Date.now() + seconds * 1000);
+      await h.runtime.tick(); await h.runtime.tick();
+    }
+    expect(notes()).toHaveLength(2);
+    expect(h.teams().find(t => t.inbox)?.inbox?.busyViolations).toHaveLength(1);
+    expect(h.cancelled).toHaveLength(0);
+  } finally { vi.useRealTimers(); }
+});
+
+it('a reply lost after the Relay committed the handoff cannot start a second worker', async () => {
+  const h = await harness();
+  let lost = true;
+  const main = new BotTools({ tasks: () => true, request: async call => {
+    const response = await h.host(call);
+    if (lost && call.action === 'create_sub_session') { lost = false; throw new Error('lost'); }
+    return response;
+  } });
+  await main.refresh('controller');
+  const run = tool(main.namespace(() => h.ref('codex', 'worker'), false).tools, 'run_work');
+  const work = { work_id: 'build-1', kind: 'build', goal: 'Build', context: 'Here', acceptance: 'Exit zero' };
+  await expect(run.execute(work)).rejects.toThrow('lost');
+  await run.execute(work);
+  await h.runtime.tick();
+  expect(h.created).toHaveLength(1);
+  expect(h.sessions.get(h.created[0]!.id)!.deliveries).toHaveLength(1);
 });

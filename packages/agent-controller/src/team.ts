@@ -33,7 +33,9 @@ export interface TeamRuntimeAccess {
   supportedProviders(): string[];
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
-  /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
+  /** A turn the person started outside Team delivery, observable without waking the session. */
+  activeTurn?(provider: string, sessionId: string): boolean;
+  /** Whether this Host holds the session's runtime open now. */
   resident?(provider: string, sessionId: string): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
   workspace?(provider: string, sessionId: string): Promise<string | undefined>;
@@ -475,7 +477,9 @@ export class TeamRuntime implements SessionRole {
         // The live session decides for a held runtime: reported presence can lag a delivery that just started a turn.
         // A live sub-session's session stays held, so its ended turns, pending interactions and the person's input to it are seen.
         const working = !!record.seat.task && member.role === 'leader' && team.task?.state !== 'ended';
-        if (!working && !pending && member.activity === 'idle' && !(current && !idle(current.lease))) continue;
+        // A person can start a turn directly, without anything queued on the inbox.
+        const direct = record.seat.inbox && this.access.activeTurn?.(member.providerId, member.nativeSessionId);
+        if (!direct && !working && !pending && member.activity === 'idle' && !(current && !idle(current.lease))) continue;
         // The busy it last reported belonged to a runtime this Host no longer holds (let sleep, released when idle, a restart): no turn runs
         // without one, so it is idle now, and nothing opens it again until a message comes.
         if (!working && !pending && !current && this.access.resident?.(member.providerId, member.nativeSessionId) === false) {
@@ -508,6 +512,7 @@ export class TeamRuntime implements SessionRole {
               // A claim survived but its local effect boundary did not. Never infer it was unexecuted.
               await this.settle(team.id, member.id, message.id, { status: 'unknown', resolvedTarget: message.resolvedTarget, error: 'Delivery claim has no local receipt. Inspect this session before resolving.' }); continue;
             }
+            if (record.seat.inbox && idle(lease) && parseTaskInputs(message.text)?.every(input => input.kind === 'busy')) continue;
             if (message.status !== 'queued' || team.status !== 'active' || !availableDelivery(lease, message.steer === true, false)) continue;
             // A queued acknowledgement reaches a seat with the input it waited for, so a worker takes them together as a main session does.
             if (member.role === 'requester' || team.messages.some(item => item.to === member.id && item.ack && item.status === 'queued')) {

@@ -17,6 +17,7 @@ const strict = { additionalProperties: false } as const;
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 export const ROUTINE_RUNS_KEPT = 20;
+export const isCommunicationReport = (routine: Pick<Routine, 'id' | 'by'>) => routine.by === 'system' && routine.id === 'communication';
 export const COMMUNICATION_REPORT = 'Communication report';
 export const ROUTINES_PER_BOT = 20;
 export const ROUTINE_PROMPT_LIMIT = 2000;

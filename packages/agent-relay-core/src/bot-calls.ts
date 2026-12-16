@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { defaultRoutineModel, type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
+import { isCommunicationReport, defaultRoutineModel, type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -494,7 +494,8 @@ export class BotCalls {
     if (action.action === 'routine_test') return this.work.test(bot, action.name);
     if (action.action === 'routine_rotate_hook') return this.work.rotateHook(bot, action.name);
     // The model is one the bot's provider offers, as for the bot's own tool; a Host that cannot list them leaves the choice standing.
-    if (typeof action.model === 'string') {
+    const report = this.work.list(bot.key).some(item => item.name === action.name && isCommunicationReport(item));
+    if (typeof action.model === 'string' && (!report || bot.providerId === 'codex')) {
       const offered = await this.ports.models?.(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => undefined);
       if (offered?.length && !offered.includes(action.model)) fail(`"${action.model}" is not a model this provider offers. Choose one of: ${offered.join(', ')}.`);
     }
@@ -803,6 +804,11 @@ export class BotCalls {
     const self = this.caller(hostId, call.owner), bot = self.standing;
     if (self.answer) return { outcome: 'forbidden', reason: 'The person asks an answer session; nobody else needs to hear it.' };
     if (!bot) return { outcome: 'forbidden', reason: 'A sub-session\'s bot hears the person through the sub-session\'s own report.' };
+    // The first direct turn can precede all Team traffic. Bind a bare seat without waking the bot.
+    if (!this.inboxes.current(this.broker.ports.read(), bot)) {
+      await this.broker.change(teams => { this.inboxes.open(teams, bot, this.broker.ports.now()); });
+      void this.inboxes.bind(bot).catch(() => undefined);
+    }
     const chief = bot.chief ? this.byKey(bot.chief) : undefined;
     if (!chief?.standing) return { outcome: 'unreachable', reason: 'The person is its chief, or its chief is gone.' };
     return this.messages.deliver(bot, chief.standing, { operationId: call.cause.messageId, text: call.text, frame: 'person' });

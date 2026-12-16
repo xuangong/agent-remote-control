@@ -12,6 +12,6 @@ describe('a main session busy too long (operating model 2.5)', () => {
     expect(mainSessionBusy({ now, busySince: now - BUSY_TURN_MS })).toMatchObject({ over: 'both' });
   });
   it('writes a note the bot and the page read back', () => {
-    expect(parseTaskInputs(busyNoteText({ turnMs: 12 * 60_000 + 5, stepMs: 30_000, over: 'turn' }))).toEqual([{ kind: 'busy', turnMinutes: 12, stepMinutes: 0 }]);
+    expect(parseTaskInputs(busyNoteText({ turnMs: 12 * 60_000 + 5, stepMs: 30_000, over: 'turn' }))).toEqual([{ kind: 'busy', turnMinutes: 12, stepMinutes: 0.5 }]);
   });
 });

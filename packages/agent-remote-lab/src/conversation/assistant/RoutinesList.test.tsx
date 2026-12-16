@@ -299,3 +299,17 @@ describe('the form\'s schedule', () => {
     expect(specOf(draft({ kind: 'once', at: '' }), 'UTC')).toBeUndefined();
   });
 });
+
+it('shows the communication summary and allows a model change without giving the report a prompt', async () => {
+  const report = routine({ id: 'communication', name: 'Communication report', by: 'system', model: 'gpt-6-luna',
+    schedule: { kind: 'every', minutes: 1440 }, carry: { run: 1, at: T, summary: 'Three delegations.' } });
+  const c = choice([report], { providerId: 'codex', models: [{ value: 'gpt-6', label: 'GPT-6' }] });
+  const container = await render(<RoutinesList choice={c.value} />);
+  expect(container.textContent).toContain('Three delegations.');
+  await choose(container.querySelector('li[data-routine]')!, 'Edit');
+  const form = container.querySelector('form')!;
+  expect(form.querySelector('textarea')).toBeNull();
+  await type(form.querySelector('select')!, 'gpt-6');
+  await click(button(form, 'Save'));
+  expect(c.saved[0]).toMatchObject({ model: 'gpt-6', schedule: report.schedule });
+});

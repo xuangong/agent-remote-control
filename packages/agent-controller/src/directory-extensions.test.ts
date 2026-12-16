@@ -79,6 +79,7 @@ it.each(['codex', 'claude', 'copilot'] as const)('%s reuses equivalent role exte
 });
 
 const changes: Array<[string, (value: AgentSessionExtensions) => void]> = [
+  ['execution', value => { value.execution = 'coordinate'; }],
   ['instructions', value => { value.instructions = 'A different delivery.'; }],
   ['system prompt', value => { value.systemPrompt = 'A different base prompt.'; }],
   ['tool name', value => { value.tools![0]!.name = 'update_board'; }],

@@ -85,7 +85,7 @@ export function acceptSessionChannel(
   socket: SessionChannelSocket,
   mode: SessionChannelMode,
   openSession: (agentId: string, lastUsed: () => number) => Promise<SessionChannelOpenResult>,
-  readiness: { successions?: 1 } = {},
+  readiness: { successions?: 1; lists?: 1 } = {},
   idleTimeoutMs = SESSION_CHANNEL_IDLE_TIMEOUT_MS,
   preemption?: SessionChannelPreemption,
 ): () => void {

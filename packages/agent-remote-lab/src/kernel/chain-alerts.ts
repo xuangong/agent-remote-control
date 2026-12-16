@@ -3,7 +3,7 @@
 // the chain's first bot in Chats and a count on Settings. A chain is seen when the audit shows it with what it passed; a chain that
 // later passes another threshold is unseen again. What was seen is kept on this device, per account address.
 import { useContext, useEffect, useSyncExternalStore } from 'react';
-import { RemoteChainClient, watchList } from '@orchardworks/agent-client';
+import { RemoteChainClient, watchSignalledList } from '@orchardworks/agent-client';
 import type { BotChain } from '@orchardworks/agent-remote-protocol';
 import { workspaceFetch } from './workspace-access.js';
 import { TeamRefresh } from './useTeamRoster.js';
@@ -45,7 +45,7 @@ export function resetChainAlerts(): void { account = undefined; recompute(); }
 /** The passed chains the person has not seen. */
 export const useChainAlerts = (): readonly ChainAlert[] => useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => alerts);
 
-/** Reads the chains while the page is open, at the pace of the Team roster's idle refresh and when its feed reopens: no faster poll. */
+/** Reads the chains while the page is open: when they changed (a Relay that signals changes), else at the pace of the Team roster's idle refresh, and when its feed reopens. */
 export function useChainAlertPoll({ baseUrl, enabled, client: given }: { baseUrl: string; enabled: boolean; client?: Pick<RemoteChainClient, 'list'> }): void {
   const periodMs = useContext(TeamRefresh).idleMs;
   useEffect(() => {
@@ -57,7 +57,8 @@ export function useChainAlertPoll({ baseUrl, enabled, client: given }: { baseUrl
       inFlight = true;
       try { const view = await client.list(); if (!stopped) observeChains(baseUrl, view.chains); } catch { /* the next refresh tries again */ } finally { inFlight = false; }
     };
-    const unwatch = watchList(load), timer = setInterval(() => void load(), periodMs);
-    return () => { stopped = true; clearInterval(timer); unwatch(); };
+    // A Relay that signals changes says when the chains changed; then they are polled only as a fallback.
+    const unwatch = watchSignalledList('chains', load, periodMs);
+    return () => { stopped = true; unwatch(); };
   }, [baseUrl, enabled, periodMs, given]);
 }

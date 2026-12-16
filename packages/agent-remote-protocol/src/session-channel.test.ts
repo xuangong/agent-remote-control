@@ -78,3 +78,19 @@ it('round trips the groups feed, a snapshot and a change with deletions, and ref
   expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('window_groups', { groups: [{ id: 'release', revision: 1, title: 'Release' }] }))))
     .toEqual({ status: 'ok', value: frame('window_groups', { groups: [{ id: 'release', revision: 1 }] }) });
 });
+
+it('round trips the change signals and their offer in the ready frame, reads a list it does not know as other, and refuses a signal of nothing (item 128)', () => {
+  for (const message of [frame('lists_changed', { lists: [{ list: 'hosts', version: 2 }, { list: 'teams', version: 7 }] }), frame('ready', { lists: 1 }), frame('ready', { successions: 1, preemption: 1, lists: 1 })]) {
+    const encoded = protocol.encodeSessionChannelServerMessage(message as never);
+    expect(encoded.status).toBe('ok');
+    if (encoded.status === 'ok') expect(protocol.decodeSessionChannelServerMessage(encoded.json)).toEqual({ status: 'ok', value: message });
+  }
+  for (const lists of [[], [{ list: 'hosts', version: 0 }], [{ list: 'hosts' }]]) {
+    expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('lists_changed', { lists }))).status).toBe('rejected');
+  }
+  // A list a newer Relay signals that this page does not read is read as `other`, which the page ignores.
+  expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('lists_changed', { lists: [{ list: 'files', version: 1 }] }))))
+    .toEqual({ status: 'ok', value: frame('lists_changed', { lists: [{ list: 'other', version: 1 }] }) });
+  expect(protocol.decodeSessionChannelServerMessage(JSON.stringify(frame('ready', { lists: 2 }))).status).toBe('rejected');
+  expect(protocol.CHANGE_SIGNAL_LISTS).toEqual(['hosts', 'teams', 'chains', 'relations']);
+});

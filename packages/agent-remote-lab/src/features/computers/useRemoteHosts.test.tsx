@@ -142,3 +142,28 @@ it('polls quiet chat less often and refreshes immediately when discovery opens',
     expect(hosts).toHaveBeenCalledTimes(4);
   } finally { vi.useRealTimers(); }
 });
+
+it('with change signals reads the Hosts when they changed, and polls no faster while the active Host is away (item 128)', async () => {
+  vi.useFakeTimers();
+  const hosts = vi.fn(async () => ({ hosts: [{ id: 'host-1', name: 'Desk', online: false, reconnecting: true as const }] }));
+  const service = { hosts, pair: vi.fn() };
+  const { useRemoteHosts } = await import('./useRemoteHosts.js');
+  const { LIST_FALLBACK_MS, noteListSignals, notifyListsChanged, resetListSignals } = await import('@orchardworks/agent-client');
+  function Harness() { useRemoteHosts(service, true, false, 'host-1'); return null; }
+  try {
+    await render(<Harness />);
+    expect(hosts).toHaveBeenCalledTimes(1);
+    // The feed offers signals: the list is read once, then only when it changed or at the fallback, never every 5 s for the away Host.
+    await act(async () => { noteListSignals(true); await vi.advanceTimersByTimeAsync(0); });
+    expect(hosts).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(hosts).toHaveBeenCalledTimes(2);
+    await act(async () => { notifyListsChanged(['hosts']); await vi.advanceTimersByTimeAsync(0); });
+    expect(hosts).toHaveBeenCalledTimes(3);
+    await act(async () => { notifyListsChanged(['teams']); await vi.advanceTimersByTimeAsync(0); });
+    expect(hosts).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(LIST_FALLBACK_MS));
+    expect(hosts).toHaveBeenCalledTimes(4);
+    resetListSignals();
+  } finally { vi.useRealTimers(); }
+});

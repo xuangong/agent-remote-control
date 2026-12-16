@@ -3,7 +3,9 @@ import { PROTOCOL_VERSION } from '@orchardworks/agent-remote-protocol';
 import { stubBrowserPage } from '../testing/page.js';
 import type { WebSocketLike } from './http-websocket-transport.js';
 import type { ChannelLink } from './relay-link.js';
-import { SessionChannelPool } from './session-channel-transport.js';
+import { FEED_REOPEN_SPREAD_MS, SessionChannelPool } from './session-channel-transport.js';
+import { listSignalsLive, resetListSignals, watchListChanges } from './list-signals.js';
+import { watchFeedReopen } from './feed-reopen.js';
 
 stubBrowserPage();
 
@@ -195,5 +197,45 @@ describe('a Relay that does not know negotiate.preparing', () => {
     sockets[1]!.open(); sockets[1]!.ready();
     expect(subscribed(sockets[1]!)).toEqual([negotiate]);
     channels.dispose();
+  });
+});
+
+describe('change signals on the activity channel (item 128)', () => {
+  beforeEach(() => { vi.useFakeTimers(); resetListSignals(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  const frame = (socket: FakeSocket, value: object) => socket.onmessage?.({ data: JSON.stringify({ protocolVersion: PROTOCOL_VERSION, ...value }) });
+
+  it('relies on change signals when the ready frame offers them, passes each signal on, and keeps them through a lost feed', () => {
+    const { channels, sockets } = pool();
+    const changed: string[] = [];
+    const stop = watchListChanges('teams', () => { changed.push('teams'); }, false);
+    channels.watchStates();
+    sockets[0]!.open(); frame(sockets[0]!, { type: 'ready', lists: 1 });
+    expect(listSignalsLive()).toBe(true);
+    frame(sockets[0]!, { type: 'lists_changed', lists: [{ list: 'teams', version: 2 }, { list: 'hosts', version: 3 }] });
+    expect(changed).toEqual(['teams']);
+    // Lost, the feed's signals are still relied on: the page does not read faster while the Relay is away.
+    sockets[0]!.drop();
+    expect(listSignalsLive()).toBe(true);
+    vi.advanceTimersByTime(10);
+    // A Relay that comes back without the offer (an older one) returns the page to polling.
+    sockets[1]!.open(); sockets[1]!.ready();
+    expect(listSignalsLive()).toBe(false);
+    stop(); channels.dispose();
+  });
+
+  it('spreads the lists\' refresh after a lost feed reopened over three seconds', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { channels, sockets } = pool();
+    const reopened = vi.fn(), stop = watchFeedReopen(reopened);
+    channels.watchStates();
+    sockets[0]!.open(); sockets[0]!.ready();
+    sockets[0]!.drop(); vi.advanceTimersByTime(10);
+    sockets[1]!.open(); sockets[1]!.ready();
+    vi.advanceTimersByTime(FEED_REOPEN_SPREAD_MS / 2 - 1);
+    expect(reopened).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(reopened).toHaveBeenCalledTimes(1);
+    stop(); channels.dispose();
   });
 });

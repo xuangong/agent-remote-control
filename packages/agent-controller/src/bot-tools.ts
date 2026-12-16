@@ -5,7 +5,7 @@ import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 import type { AgentInteractionResponse, MemoryTier, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { READ_HELP, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage, type ReadQuery } from './session-reading.js';
-import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { CODEX_ONLY_INSTRUCTIONS, codexOnly, FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { WorkInFlight } from './session-core/work-in-flight.js';
 import type { CutReplies } from './session-core/cut-reply.js';
@@ -268,13 +268,14 @@ export class BotTools {
     return this.tasksTaken;
   }
   private tasksTaken = false;
+  providerInstructions(): string { return codexOnly(this.share) ? '\n' + CODEX_ONLY_INSTRUCTIONS : ''; }
   /**
    * The standing instructions a bot's session runtime opens with: the core (base instructions, role, mission, style, personality); undefined for a
    * session that is no bot. Memory, About you and skills reach the session as input and notes, so they are not part of its contract.
    */
   standing(ref: NativeSessionRef): string | undefined {
     const bot = this.bots.get(nativeSessionRefKey(ref));
-    return bot === undefined ? undefined : coreInstructions(bot.mission || undefined, bot, accountContext(this.share, ref.providerId).style);
+    return bot === undefined ? undefined : coreInstructions(bot.mission || undefined, bot, accountContext(this.share, ref.providerId).style) + this.providerInstructions();
   }
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   /**
@@ -517,7 +518,7 @@ export class BotTools {
       tool('read_page', 'Read a page: with page_id its title and contents, without it the list of pages (id, title, version, updated). bot: the pages of another bot of this account (default: yours); every page is readable, only its bot writes it.',
         object({ page_id: { type: 'string', pattern: '^pg_[0-9a-f]{12}$' }, bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'read_page', owner: caller(), ...(args.page_id ? { pageId: args.page_id } : {}), ...(args.bot ? { bot: args.bot } : {}) })),
-      tool('set_routine', 'Set a named routine of yours (replacing the one of that name): a prompt you get on a schedule, or after quiet. Give exactly one of: quiet_minutes (reminds you after that many minutes of quiet; every message that reaches you pushes it back, so it only fires when nothing happens; use it to look after work that waits on others, and while you have open board items a default one reminds you of them), every_minutes (5 to 1440), daily_at ("HH:MM" in the person\'s time zone), weekdays with at (days 1 Monday to 7 Sunday and "HH:MM"), or in_minutes (once). prompt is what to do when it fires. model names the model its runs use, if not yours: one of the models your provider offers, and another is refused with the list. until_minutes ends the routine by itself after that many minutes from now. max_runs_per_day caps its runs; max_usd_per_day caps what it spends a day in ≈$ (default 5), after which its due times are skipped until the next day. A routine that names a model runs in a sub-session of its own: it ends [SILENT] when nothing needs you, and its next run is given what this one found and reads only what changed since. It takes effect at once and the person sees it in your details. You cannot set routines from a run of a routine; there you may pause or delete them.',
+      tool('set_routine', 'Set a named routine of yours (replacing the one of that name): a prompt you get on a schedule, or after quiet. Give exactly one of: quiet_minutes (reminds you after that many minutes of quiet; every message that reaches you pushes it back, so it only fires when nothing happens; use it to look after work that waits on others, and while you have open board items a default one reminds you of them), every_minutes (5 to 1440), daily_at ("HH:MM" in the person\'s time zone), weekdays with at (days 1 Monday to 7 Sunday and "HH:MM"), or in_minutes (once). prompt is what to do when it fires. New Codex routines default to gpt-6-luna when available. Omitting model on a Codex edit keeps the previous choice. To override, model must be one of the models your provider offers, and another is refused with the list. until_minutes ends the routine by itself after that many minutes from now. max_runs_per_day caps its runs; max_usd_per_day caps what it spends a day in ≈$ (default 5), after which its due times are skipped until the next day. A routine that names a model runs in a sub-session of its own: it ends [SILENT] when nothing needs you, and its next run is given what this one found and reads only what changed since. It takes effect at once and the person sees it in your details. You cannot set routines from a run of a routine; there you may pause or delete them.',
         object({ name: { type: 'string', minLength: 1, maxLength: 60 }, quiet_minutes: { type: 'integer', minimum: 1, maximum: 10080 }, every_minutes: { type: 'integer', minimum: 5, maximum: 1440 },
           daily_at: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }, weekdays: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, minItems: 1, maxItems: 7 }, at: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
           in_minutes: { type: 'integer', minimum: 1, maximum: 525600 }, prompt: { type: 'string', minLength: 1, maxLength: ROUTINE_PROMPT_LIMIT }, model: { type: 'string', minLength: 1, maxLength: 256 },
@@ -531,6 +532,21 @@ export class BotTools {
       tool('pause_routine', 'Pause one of your routines (paused true) or resume it (paused false).', object({ name: { type: 'string', minLength: 1, maxLength: 60 }, paused: { type: 'boolean' } }, ['name', 'paused']),
         args => taskRequest({ action: 'pause_routine', owner: caller(), name: args.name, paused: args.paused })),
       tool('delete_routine', 'Delete one of your routines by name.', object({ name: { type: 'string', minLength: 1, maxLength: 60 } }, ['name']), args => taskRequest({ action: 'delete_routine', owner: caller(), name: args.name })),
+      tool('run_work', 'Run a build, test, development task or investigation. Execution automatically goes to one visible Codex sub-session here. Give its goal, only the context needed (including constraints and what already ran), acceptance evidence and a stable work_id. Retry an uncertain request only with the same work_id and inputs. Answer the person immediately. Use board, read_bot, read_sub_session and read_page directly for quick checks.',
+        object({ work_id: id, kind: { type: 'string', enum: ['build', 'test', 'development', 'investigation'] },
+          goal: { type: 'string', minLength: 1, maxLength: 1000 }, context: { type: 'string', minLength: 1, maxLength: 5000 },
+          acceptance: { type: 'string', minLength: 1, maxLength: 1000 } }, ['work_id', 'kind', 'goal', 'context', 'acceptance']),
+        async args => {
+          const ref = worker();
+          if (!this.mainBot(ref) || this.ports.answering?.(ref)) fail('Only a standing main session can hand off work.');
+          const readOnly = args.kind === 'investigation';
+          if (readOnly && !this.ports.readOnly?.('codex')) fail('This Host cannot run a read-only Codex investigation.');
+          const operationId = createHash('sha256').update(JSON.stringify(['run_work', nativeSessionRefKey(ref), args.work_id])).digest('hex');
+          const prompt = [`Goal: ${args.goal}`, `Context and limits: ${args.context}`, `Acceptance: ${args.acceptance}`,
+            'Report evidence and any remaining work. Do not repeat completed actions or delegate again. Do not assume approvals.'].join('\n');
+          return taskRequest({ action: 'create_sub_session', owner: caller(), operationId, name: `${args.kind}: ${args.goal}`.replace(/\s+/g, ' ').slice(0, SUB_SESSION_NAME_LIMIT),
+            prompt, provider: 'codex', ...cause(), ...(readOnly ? { workspace: 'read_only' as const } : {}) });
+        }),
       tool('open_room', 'Open a room: a conversation of you and other assistants of this account (by name) about a topic, for a set number of minutes. The topic is your first message; the room then asks one member at a time to speak, with the messages it has not seen, and you are asked again when there is something new. The person sees the room and may write in it.',
         object({ name: { type: 'string', minLength: 1, maxLength: 120 }, topic: { type: 'string', minLength: 1, maxLength: ASSISTANT_MESSAGE_LIMIT },
           members: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 300 }, minItems: 1, maxItems: 7 }, minutes: { type: 'integer', minimum: 1, maximum: ROOM_MINUTES_LIMIT }, operationId: id }, ['name', 'topic', 'members', 'minutes']),

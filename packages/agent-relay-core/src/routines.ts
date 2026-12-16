@@ -10,7 +10,7 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { COMMUNICATION_REPORT, isCommunicationReport as isReport, defaultRoutineModel, firstReplySummary, WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -35,7 +35,7 @@ export const SUB_RETRY_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** What a person or a bot asks of a routine: the fields `set_routine` carries. */
-export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; timeZone?: string; paused?: boolean; workspace?: 'same' }
+export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string | null; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; timeZone?: string; paused?: boolean; workspace?: 'same' }
 /** What a bot's self-review needs of the Relay: whether its provider can run one, whether the account has them on, the models to choose from, and the prompt. */
 export interface ReviewOptions {
   available(hostId: string, providerId: string): boolean;
@@ -186,9 +186,18 @@ export class BotRoutines {
    * Sets a routine by name, replacing the one of that name (its runs stay). A bot sets its own; an event routine is the person's alone,
    * and a bot working in an unattended chain sets none, so unattended work cannot enlarge itself.
    */
-  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false): Promise<{ routines: Routine[]; hook?: { token: string }; warning?: string }> {
+  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false, fallback?: string): Promise<{ routines: Routine[]; hook?: { token: string }; warning?: string }> {
     if (by === 'bot' && unattended) fail('A routine or event cannot set routines; it can pause or delete them.');
     if (by === 'bot' && spec.schedule.kind === 'event') fail('Only the person sets a routine that an event starts.');
+    if (spec.name === COMMUNICATION_REPORT && this.list(bot.key).some(isReport)) {
+      if (by !== 'person') fail('Only the person can change the communication report model.');
+      return this.change(bot, inbox => {
+        const report = inbox.inbox!.routines!.find(isReport) ?? fail('The report is no longer scheduled.');
+        if (spec.model) report.model = spec.model;
+        if (spec.maxUsdPerDay !== undefined) report.maxUsdPerDay = spec.maxUsdPerDay;
+        return { routines: inbox.inbox!.routines! };
+      });
+    }
     if (spec.name === 'work') {
       // The person sets the work routine's daily ≈$ cap; its schedule follows the board.
       if (by === 'bot') fail('The work routine follows your open board items; name your routine otherwise.');
@@ -214,8 +223,10 @@ export class BotRoutines {
       if (spec.schedule.kind === 'once' && spec.schedule.at <= now) fail('A once routine needs a time in the future.');
       if (others.length >= ROUTINES_PER_BOT) fail(`A bot keeps at most ${ROUTINES_PER_BOT} routines.`);
       const dueAt = nextRun(spec.schedule, now, zone, now);
+      // Resolve only on creation. An omitted Codex model on a replacement keeps the original choice.
+      const model = spec.model === undefined ? (previous && bot.providerId === 'codex' ? previous.model : fallback) : spec.model;
       const routine: Routine = { id: previous?.id ?? randomUUID().slice(0, 8), name: spec.name, schedule: spec.schedule, by: previous?.by === 'person' && by === 'bot' ? 'person' : by, anchor: now,
-        ...(spec.prompt !== undefined ? { prompt: spec.prompt } : {}), ...(spec.model !== undefined ? { model: spec.model } : {}), ...(spec.timeZone !== undefined ? { timeZone: spec.timeZone } : {}),
+        ...(spec.prompt !== undefined ? { prompt: spec.prompt } : {}), ...(model ? { model } : {}), ...(spec.timeZone !== undefined ? { timeZone: spec.timeZone } : {}),
         ...(spec.paused ? { paused: true as const } : {}), ...(dueAt !== undefined ? { dueAt } : {}),
         ...(spec.untilMinutes !== undefined ? { endsAt: now + spec.untilMinutes * 60_000 } : {}), ...(spec.maxRunsPerDay !== undefined ? { maxRunsPerDay: spec.maxRunsPerDay } : {}),
         ...(spec.maxUsdPerDay !== undefined ? { maxUsdPerDay: spec.maxUsdPerDay } : {}), ...(previous?.usage ? { usage: previous.usage } : {}),
@@ -296,6 +307,7 @@ export class BotRoutines {
     return this.change(bot, inbox => {
       const box = inbox.inbox!, routine = box.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
       if (routine.work) fail('The work routine follows your open board items.');
+      if (isReport(routine)) fail('Switch communication reports off by pausing them.');
       if (routine.review) fail('Self-review is switched off by pausing it.');
       box.routines = box.routines!.filter(item => item !== routine);
       return { routines: box.routines };
@@ -343,7 +355,7 @@ export class BotRoutines {
         // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
         if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
         // A run in a sub-session of its own that finished carries what it found, and the time it read up to, to the next run (design E).
-        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now, run.trigger === 'test'); }
+        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!isReport(routine) && !routineSilent(reason)) batchResult(teams, team, chainId, now, run.trigger === 'test'); }
         if (used && own) {
           routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
           run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags;
@@ -369,12 +381,24 @@ export class BotRoutines {
   /** A turn of the bot's main session ended in a chain the person or another bot started: it counts toward the next review, and the review routine is kept for the bot. */
   async countTurn(bot: Assistant): Promise<void> {
     if (!this.options.review) return;
+    const needsReport = this.options.startSub && this.options.review.available(bot.hostId, 'codex') &&
+      !this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.routines?.some(item => item.name === COMMUNICATION_REPORT);
+    const offered = needsReport && bot.providerId === 'codex' ? await this.options.review.models(bot).catch(() => undefined) : undefined;
+    const reportModel = defaultRoutineModel('codex', offered);
     await this.broker.change(teams => {
       const now = this.broker.ports.now(), inbox = this.inboxes.open(teams, bot, now);
       if (!inbox) return;
       const box = inbox.inbox!;
       box.review = { turns: (box.review?.turns ?? 0) + 1, ...(box.review?.at !== undefined ? { at: box.review.at } : {}) };
       this.syncReview(inbox, now);
+      // Only active bots need reports. Reserve room for the work routine and respect the existing account gates.
+      if (needsReport && reportModel &&
+        (box.routines?.length ?? 0) < ROUTINES_PER_BOT - 1 && !box.routines?.some(item => item.name === COMMUNICATION_REPORT)) {
+        (box.routines ??= []).push({ id: 'communication', name: COMMUNICATION_REPORT, schedule: { kind: 'every', minutes: 1440 },
+          by: 'system', model: reportModel, anchor: now, runCount: 0, runs: [] });
+      }
+      const report = box.routines?.find(isReport);
+      if (report && !report.paused) report.dueAt ??= nextRun(report.schedule, now, this.zone(report), report.anchor)!;
       const routine = box.routines?.find(item => item.review);
       if (routine && !routine.paused && routine.dueAt === undefined && box.review.turns >= 6) routine.dueAt = now + REVIEW_QUIET_MINUTES * 60_000;
       inbox.revision++; inbox.updatedAt = now;
@@ -454,6 +478,15 @@ export class BotRoutines {
   }
   /** The text a run delivers, written from the record. */
   private frame(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, run: RoutineRun, now: number): string {
+    if (isReport(routine)) {
+      const seat = inbox.members[0]!, box = inbox.inbox!;
+      const delegated = ownerTasks([...teams], this.broker.ports.resolveSession, seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' })
+        .filter(team => team.task!.startedBy !== 'person' && !routineRunChain(team) && team.createdAt > now - DAY_MS);
+      const violations = (box.busyViolations ?? []).filter(at => at > now - DAY_MS);
+      run.reportFacts ??= JSON.stringify({ firstReplyRollingMs: firstReplySummary(box.firstReplies) ?? null, delegatedLastDay: delegated.length,
+        delegatedWithResult: delegated.filter(team => team.task?.result).length, occupancyViolationsLastDay: violations.length });
+      return 'Summarize this assistant’s response latency (latest 50 measurements, null means unknown), delegation and occupancy violations (last 24 hours, retained records only, at most 50 violations). Each main turn over 120 seconds is one occupancy violation. Zero means none. Report facts only. No decisions or actions.\n' + run.reportFacts;
+    }
     if (routine.review && this.options.review) return this.options.review.prompt(inbox, this.lastReview.get(inbox.id));
     if (routine.work) {
       const signal = run.signal ?? 'started by hand';
@@ -472,6 +505,7 @@ export class BotRoutines {
   }
   /** Queues a run of a routine for its bot; inside a change. */
   private queue(inbox: SavedTeam, teams: readonly SavedTeam[], routine: Routine, dueAt: number, now: number, trigger: RoutineRun['trigger'], missed: number, started: Array<{ id: string; bot: string }>, event?: { events: string[]; dropped: number }, signals?: readonly WorkSignal[]): RoutineRun {
+    if (isReport(routine) && !this.options.startSub) fail('Communication reports require a dedicated sub-session.');
     const seat = inbox.members[0]!, chain = routineChainId(inbox.id, routine.id, now, routine.runCount + 1);
     // A check of the work routine goes through a triage when the provider can run one and a signal started it; the person's test wakes the bot directly.
     const triage = routine.work === true && trigger !== 'test' && this.triageOn(inbox);
@@ -522,7 +556,7 @@ export class BotRoutines {
   }
   private subStart(inbox: SavedTeam, routine: Routine, run: RoutineRun, text: string): SubStart {
     const seat = inbox.members[0]!;
-    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
+    return { chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: isReport(routine) || routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(isReport(routine) || routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
   }
   /**
    * A due time past the routine's own daily limit is skipped, and the bot is told once, at the first skip after a run: a short message in its
@@ -567,12 +601,12 @@ export class BotRoutines {
           operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}), ...(item.quiet ? { quiet: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
-        await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; run.state = 'running'; run.startedAt = now; });
+        await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'running'; run.startedAt = now; });
       } catch (error) {
         const reason = (error instanceof Error ? error.message : 'could not start').slice(0, 100);
         // A Host that is away keeps the run waiting: it is tried again, and the due times that pass meanwhile count as missed.
         const away = /offline|unavailable|not connected/i.test(reason);
-        await this.changeRun(item.chain, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
+        await this.changeRun(item.chain, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
       }
     }
   }
@@ -727,7 +761,7 @@ export class BotRoutines {
           }
           const dueAt = routine.dueAt, quiet = routine.schedule.kind === 'quiet';
           // The next due time is counted from this one (quiet: from now); a once routine is finished.
-          const next = nextRun(routine.schedule, quiet ? now : dueAt, zone(routine), routine.anchor);
+          const next = isReport(routine) ? undefined : nextRun(routine.schedule, quiet ? now : dueAt, zone(routine), routine.anchor);
           if (next === undefined) { delete routine.dueAt; if (routine.schedule.kind === 'once') routine.finished = true; } else routine.dueAt = Math.max(next, now + 1);
           // Something already on its way wakes a quiet routine's bot anyway; it only waits again.
           if (quiet && !settled(inbox)) continue;
@@ -768,6 +802,6 @@ function troubleFix(cause: string, routine: Routine): string {
   if (cause === 'no result') return `The run gave no result within ${ROUTINE_RUN_TIMEOUT_MS / 3_600_000} hours. Make its prompt one piece of work that ends with a result; read its sub-session (read_sub_session) when it worked in one.`;
   if (cause === 'interrupted') return 'Its turn was interrupted, by a restart of its computer\'s Controller or a stop. Nothing is needed if the next due time runs; tell the person if it keeps happening.';
   if (/offline|unavailable|not connected/i.test(cause)) return 'The computer the routine runs on was away. Nothing is needed once it is back; tell the person if it stays away.';
-  if (routine.model && /model/i.test(cause)) return `The model "${routine.model}" did not run. Set a model your provider offers with set_routine (model), or leave the model out so the routine runs in your own session.`;
+  if (routine.model && /model/i.test(cause)) return `The model "${routine.model}" did not run. Set a model your provider offers with set_routine (model), or ask the person to choose the bot’s own model in the routine settings.`;
   return 'Change the routine with set_routine, pause it with pause_routine, or tell the person when only they can fix it.';
 }

@@ -524,3 +524,41 @@ it('gives a session only the core of a bot\'s standing text, so memory, About yo
   await f.tools.refresh('controller');
   expect(f.tools.standing(ref('chief'))).toBe(before);
 });
+
+it('routes structured work once by stable identity after a lost response and never offers recursive execution', async () => {
+  const requests: TeamHostCall[] = [];
+  const tools = new BotTools({ tasks: () => true, readOnly: () => true, request: async call => {
+    if (call.action === 'bot_enablement') return { bots: [{ providerId: 'codex', nativeSessionId: 'main' }] };
+    requests.push(call);
+    if (requests.length === 1) throw new Error('response lost');
+    return { sub_session_id: 's' };
+  } });
+  await tools.refresh('controller');
+  const caller = () => ref('main');
+  const run = tools.namespace(caller, false).tools.find(item => item.name === 'run_work')!;
+  const args = { work_id: 'incident-42', kind: 'investigation', goal: 'Find cause', context: 'No writes', acceptance: 'Supply logs' };
+  await expect(run.execute(args)).rejects.toThrow('response lost');
+  await run.execute(args);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[1]).toMatchObject({ action: 'create_sub_session', provider: 'codex', workspace: 'read_only',
+    prompt: expect.stringMatching(/Find cause.*No writes.*Supply logs/s) });
+  expect(tools.namespace(caller, false, 'sub').tools.some(t => t.name === 'run_work')).toBe(false);
+});
+
+it('carries the shared provider rule across existing, new and missionless bots only for that account', async () => {
+  const bots = [{ providerId: 'codex', nativeSessionId: 'chief', mission: 'Review.' }];
+  const about: { id: string; text: string; via?: 'review' }[] = [];
+  const tools = new BotTools({ tasks: () => true, takesTools: () => true, request: async () => ({ bots, library: { about, skills: [] } }) });
+  await tools.refresh('controller');
+  expect(tools.providerInstructions()).toBe('');
+  about.push({ id: 'f00000001', text: '[codex-only] Default provider.' });
+  await tools.refresh('controller');
+  expect(tools.standing(ref('chief'))).toContain('including nested scripts');
+  bots.push({ providerId: 'codex', nativeSessionId: 'new', mission: '' });
+  await tools.refresh('controller');
+  expect(tools.standing(ref('new'))).toContain('Never launch Claude Code without explicit permission');
+  expect(tools.standing(ref('ordinary'))).toBeUndefined();
+  about[0]!.via = 'review';
+  await tools.refresh('controller');
+  expect(tools.providerInstructions()).toBe('');
+});

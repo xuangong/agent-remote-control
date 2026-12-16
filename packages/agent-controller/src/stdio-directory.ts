@@ -370,6 +370,7 @@ export function createManagedStdioDirectory(
     if (new Set(toolNamespaces.map(namespace => namespace.name)).size !== toolNamespaces.length) throw new Error('Duplicate session tool namespaces.');
     return { ...(base.systemPrompt !== undefined || additional.systemPrompt !== undefined ? { systemPrompt: base.systemPrompt ?? additional.systemPrompt } : {}),
       ...(instructions ? { instructions } : {}), ...(tools.length ? { tools } : {}), ...(toolNamespaces.length ? { toolNamespaces } : {}),
+      ...(base.execution ?? additional.execution ? { execution: base.execution ?? additional.execution } : {}),
       ...(base.access ?? additional.access ? { access: base.access ?? additional.access } : {}) };
   }
   /** A prompt-edit branch holds no grant of its own; it reads as the reader that holds one, so cursors and routing carry over. */

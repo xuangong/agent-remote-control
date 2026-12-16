@@ -4,6 +4,7 @@ import { nativePrefixSegmentAncestors, nativeSessionRefKey, type NativePrefixSel
 import { serializeAgentInputMaterialization, type AgentNativeValidityToken, type AgentProviderAdapter, type AgentSession, type AgentSessionExtensions } from '@orchardworks/agent-provider-sdk';
 import { type RemoteHostSessionLease } from '@orchardworks/agent-session-runtime';
 
+import { executionInstructions } from '../bot-instructions.js';
 import { workerToolsIn } from '../bot-tools.js';
 import { directoryOperationId } from '../directory-mutation.js';
 import { admitNativeOwnerTransfer } from '../native-owner-admission.js';
@@ -201,7 +202,7 @@ export function createSuccessionWiring(ctx: SessionCoreContext) {
     const tools = holder ? workerSupport.tools(holder) : 'none';
     // A bot's main session gets its standing instructions when its runtime opens; a mission changed since then applies at the next open.
     const standing = holder && providers.require(providerId).adapter.descriptor.sessionExtensions?.instructions ? workerSupport.standing(holder) : undefined;
-    const instructions = standing ? { instructions: standing } : {};
+    const instructions = standing ? { instructions: `${standing}\n${executionInstructions}`, execution: 'coordinate' as const } : {};
     // Tools fixed at creation include the task tools, deferred unless the session is a bot's, so a session that becomes a bot later finds them.
     if (capability === 'creation') return { ...instructions, toolNamespaces: [workerSupport.namespace(actual, tools === 'none')] };
     // Without tool search, a session gets the namespace while enabled; an 'attachment' adapter receives an enablement change on its next attachment.

@@ -1,5 +1,5 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { assistantMessageText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
+import { assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
@@ -140,6 +140,7 @@ describe('the final text of a turn', () => {
     const at = <T extends ProviderObservation>(observation: T, occurredAt: number): T => ({ ...observation, occurredAt });
     session.push(at(input('Why is the build red?', 'u1'), 10_000));
     session.push(at(tool(), 11_000));
+    session.push(at(input(busyNoteText({ turnMs: 30_000, stepMs: 100 })), 11_100));
     session.push(at(said(''), 11_500));
     session.push(at(said('Checking the CI log.'), 13_400));
     session.push(at(said('It is a flaky test.'), 30_000));
@@ -401,17 +402,25 @@ describe('the person\'s message and an automatic turn (controller-session-core C
   const started = () => event({ type: 'turn_started', provider: 'fake', turnId: 'n' });
   const restart = restartedText({ since: '2026-12-14T02:45Z', turn: true, background: 0 });
   /** A session that stops a turn as Claude Code does: the stop ends it canceled, unless `stuck`. */
-  function stoppable(stuck = false) {
+  function stoppable(stuck = false, steer = false) {
     const session = new ScriptedSession('fake', 'native', [boundary()]), log: string[] = [];
-    Object.assign(session, { capabilities: { ...session.capabilities, cancel: true }, cancel: async () => { log.push('stop'); if (!stuck) session.push(event({ type: 'turn_canceled', provider: 'fake', turnId: 'n', reason: 'stopped' })); } });
+    Object.assign(session, { capabilities: { ...session.capabilities, cancel: true, steer }, cancel: async () => { log.push('stop'); if (!stuck) session.push(event({ type: 'turn_canceled', provider: 'fake', turnId: 'n', reason: 'stopped' })); } });
     session.sendMessage = async (text: string) => { log.push(`send ${text}`); };
     Object.assign(session, { sendMessageContent: async (parts: Array<{ type: string; text?: string }>) => { log.push(`content ${parts.map(part => part.text ?? part.type).join(' ')}`); } });
     const causes = new TurnCauses(), turns: TurnReport[] = [];
-    const watchedSession = watchChainTurns(session, ref, causes, turn => turns.push(turn));
+    const watchedSession = watchChainTurns(session, ref, causes, turn => turns.push(turn), undefined, undefined, undefined, { prioritizeInput: true, ended() {} });
     void (async () => { for await (const _ of watchedSession.observe()) { /* drained */ } })();
     const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
     return { session, watchedSession, log, turns, settle };
   }
+
+  it('passes the person through at once without canceling a steering main session', async () => {
+    const { session, watchedSession, log, settle } = stoppable(true, true);
+    session.push(started()); session.push(input(restart)); session.push(tool());
+    await settle();
+    await watchedSession.sendMessage('Progress?');
+    expect(log).toEqual(['send Progress?']);
+  });
 
   it('stops the bot\'s own turn after a restart, then sends the person\'s message, which starts its own turn', async () => {
     const { session, watchedSession, log, turns, settle } = stoppable();

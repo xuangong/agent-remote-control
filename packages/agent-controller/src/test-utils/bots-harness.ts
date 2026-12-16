@@ -72,11 +72,13 @@ export async function botsHarness(options: { /** The timeline entries the main s
   const bots = new BotTools({ request: call => broker.hostCall('host', call), tasks: () => options.tasks === true,
     title: async () => 'Chief', files: botFiles(async () => directory, join(directory, '.downloads')), readOnly: providerId => ['codex', 'claude'].includes(providerId), patch: ref => runtime.patchFor(ref) });
   const access: TeamRuntimeAccess = {
+    providerInstructions: () => bots.providerInstructions(),
     botTools: (actual, kind) => bots.namespace(actual, false, kind),
     controllerId: 'controller', available: () => true, supportedProviders: () => ['codex', 'claude', 'copilot'], readOnlyProviders: () => ['codex', 'claude'],
     tasks: () => options.tasks === true, toolNamespaces: () => options.toolNamespaces === true, genericSuccession: () => true,
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
     async create(provider, creation, extensions) { if (options.failCreate?.(creation)) throw new Error('The native session could not start.'); const id = `native-${created.length}`; created.push({ id, provider, creation, extensions }); session(id, provider); return id; },
+    liveSnapshot: (_, id) => sessions.get(id)?.payload,
     async acquire(_provider, id) { if (!sessions.has(id)) throw new Error('Session is unavailable.'); acquired.push(id); return { agent: agent(id), release() { released.push(id); } }; },
     async releaseNow(_provider, id) { ended.push(id); },
     execute: createOperationExecutor(cache, 'bots-test'),
@@ -86,7 +88,7 @@ export async function botsHarness(options: { /** The timeline entries the main s
   const start = () => new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
   runtime = start();
   return {
-    directory, commit, git, broker, get runtime() { return runtime; }, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
+    directory, commit, git, broker, bots, get runtime() { return runtime; }, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,

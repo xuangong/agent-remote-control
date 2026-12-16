@@ -171,6 +171,20 @@ describe('a bot\'s routines in its details', () => {
 });
 
 describe('a bot\'s model and pause in the routines', () => {
+  it('preselects Luna only for a new Codex routine and submits the person’s choice', async () => {
+    const c = choice([routine()], { providerId: 'codex', models: ['gpt-6', 'gpt-6-luna'].map(value => ({ value, label: value })) });
+    const container = await render(<RoutinesList choice={c.value} />);
+    await click(button(container, 'New routine'));
+    const form = container.querySelector('form')!;
+    const model = control(form, 'Model');
+    expect(model.value).toBe('gpt-6-luna');
+    await type(control(form, 'Name'), 'Progress');
+    await type(model, 'gpt-6');
+    await click(button(form, 'Save'));
+    expect(c.saved[0]?.model).toBe('gpt-6');
+    await choose(container.querySelector('li[data-routine]')!, 'Edit');
+    expect(control(container.querySelector('form')!, 'Model').value).toBe('');
+  });
   it('offers the models the provider lists in the form, keeps one the list no longer has, and saves the chosen one', async () => {
     const c = choice([routine({ model: 'retired-model' })], { models: [{ value: 'default', label: 'Default' }, { value: 'haiku', label: 'Haiku' }] });
     const container = await render(<RoutinesList choice={c.value} />);
@@ -284,4 +298,18 @@ describe('the form\'s schedule', () => {
     expect(specOf(draft({ kind: 'once', at: '2026-12-04T09:00' }), 'Asia/Tokyo')).toEqual({ name: 'A', schedule: { kind: 'once', at: Date.parse('2026-12-04T00:00:00Z') } });
     expect(specOf(draft({ kind: 'once', at: '' }), 'UTC')).toBeUndefined();
   });
+});
+
+it('shows the communication summary and allows a model change without giving the report a prompt', async () => {
+  const report = routine({ id: 'communication', name: 'Communication report', by: 'system', model: 'gpt-6-luna',
+    schedule: { kind: 'every', minutes: 1440 }, carry: { run: 1, at: T, summary: 'Three delegations.' } });
+  const c = choice([report], { providerId: 'codex', models: [{ value: 'gpt-6', label: 'GPT-6' }] });
+  const container = await render(<RoutinesList choice={c.value} />);
+  expect(container.textContent).toContain('Three delegations.');
+  await choose(container.querySelector('li[data-routine]')!, 'Edit');
+  const form = container.querySelector('form')!;
+  expect(form.querySelector('textarea')).toBeNull();
+  await type(form.querySelector('select')!, 'gpt-6');
+  await click(button(form, 'Save'));
+  expect(c.saved[0]).toMatchObject({ model: 'gpt-6', schedule: report.schedule });
 });

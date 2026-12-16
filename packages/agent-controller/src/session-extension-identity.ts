@@ -12,10 +12,11 @@ function canonical(value: unknown): unknown {
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex').slice(0, 16);
 
-interface ExtensionParts { instructions: string | null; systemPrompt: string | null; tools: Record<string, string> }
+interface ExtensionParts { execution?: AgentSessionExtensions['execution']; instructions: string | null; systemPrompt: string | null; tools: Record<string, string> }
 
 function extensionParts(extensions: AgentSessionExtensions = {}): ExtensionParts {
   return {
+    ...(extensions.execution ? { execution: extensions.execution } : {}),
     instructions: extensions.instructions === undefined ? null : digest(extensions.instructions),
     systemPrompt: extensions.systemPrompt === undefined ? null : digest(extensions.systemPrompt),
     tools: Object.fromEntries((extensions.tools ?? []).map(({ name, description, inputSchema }) => [name, digest({ description, inputSchema })])),
@@ -36,6 +37,7 @@ export function describeExtensionChange(identity: string | undefined, requested:
   try { before = JSON.parse(identity ?? '') as ExtensionParts; } catch { return 'previous contract unknown'; }
   const after = extensionParts(requested);
   const parts: string[] = [];
+  if (before.execution !== after.execution) parts.push('execution');
   if (before.instructions !== after.instructions) parts.push('instructions');
   if (before.systemPrompt !== after.systemPrompt) parts.push('systemPrompt');
   const added = Object.keys(after.tools).filter(name => !(name in before.tools));
@@ -55,7 +57,7 @@ export function extensionChangeByName(identity: string | undefined, requested: A
   return {
     added: Object.keys(after.tools).filter(name => !(name in before.tools)),
     removed: Object.keys(before.tools).filter(name => !(name in after.tools)),
-    changed: [...(before.instructions !== after.instructions ? ['instructions'] : []), ...(before.systemPrompt !== after.systemPrompt ? ['systemPrompt'] : []),
+    changed: [...(before.execution !== after.execution ? ['execution'] : []), ...(before.instructions !== after.instructions ? ['instructions'] : []), ...(before.systemPrompt !== after.systemPrompt ? ['systemPrompt'] : []),
       ...Object.keys(after.tools).filter(name => name in before.tools && before.tools[name] !== after.tools[name])],
   };
 }

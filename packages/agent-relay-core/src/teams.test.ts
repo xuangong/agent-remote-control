@@ -34,9 +34,14 @@ it('restricts Host calls to the exact registered Host and member', async () => {
 it('keeps unknown native delivery unresolved after the claim', async () => {
   const f = fixture(), id = f.enqueue();
   const claim = { teamId: f.team.id, memberId: f.worker.id, messageId: id };
-  await f.broker.hostCall('win', { action: 'claim', ...claim });
-  await expect(f.broker.hostCall('win', { action: 'claim', ...claim })).rejects.toThrow('claimed');
+  const first = await f.broker.hostCall('win', { action: 'claim', ...claim });
+  // A claim sent again (its answer was lost) is answered with the same claim and changes nothing; one that names another session is refused.
+  const before = structuredClone(f.snapshot());
+  expect(await f.broker.hostCall('win', { action: 'claim', ...claim })).toEqual(first);
+  expect(f.snapshot()).toEqual(before);
+  await expect(f.broker.hostCall('win', { action: 'claim', ...claim, expectedNativeSessionId: 'another' })).rejects.toThrow('does not match');
   await f.broker.hostCall('win', { action: 'settle', ...claim, outcome: 'unknown' });
+  await expect(f.broker.hostCall('win', { action: 'claim', ...claim })).rejects.toThrow('claimed');
   expect(f.snapshot()[0]!.messages[0]).toMatchObject({ id, status: 'unknown' });
   expect(f.broker.hasUnsettledRecipient({ controllerId: 'win', providerId: 'claude', nativeSessionId: f.worker.nativeSessionId! })).toBe(true);
 });

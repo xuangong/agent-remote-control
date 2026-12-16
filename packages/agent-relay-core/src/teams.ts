@@ -1,7 +1,8 @@
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
 import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
-import { plain } from './drafts.js';
+import { freeze } from 'immer';
+import { committed, plain } from './drafts.js';
 export { teamMessageBudgetBytes } from './team-delivery.js';
 import type { AttachmentStore } from './attachments.js';
 import { accountDirectory, AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -77,6 +78,15 @@ export const RETIRED_CHECK_MS = 60_000;
 const SLOW_HOST_CALL_MS = 500;
 /** Queued input that never ran can still be reported undelivered when its recipient is stopped. */
 const withdrawable = (message: TeamMessage, outcome: string) => message.status === 'accepted' && message.acceptance === 'queued' && outcome === 'rejected';
+/** What a seat reports of its session (busy or idle, a pending interaction, how long its step and turn ran), applied to its Team. */
+function applyPresence(team: SavedTeam, self: TeamMember, call: Extract<TeamHostCall, { action: 'presence' }>, now: number): Team['status'] {
+  const before = self.activity;
+  if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
+  // A bot's session waits on the person while an interaction is pending; the other bots read it.
+  if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
+  recordActivity(team, self, call.activity, now, call.stepForMs, call.turnForMs);
+  if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
+}
 /** Membership authority and durable mailboxes; provider execution stays on Controllers. */
 export class TeamBroker {
   private creating = new Map<string, Promise<Team>>();
@@ -154,22 +164,43 @@ export class TeamBroker {
       return result;
     });
   }
+  /**
+   * A Team as clients and Hosts read it. What depends on the Team alone is computed once per committed Team (committed Teams are frozen,
+   * so one identity is one content) and shared, frozen; the members' current sessions, which handoffs change outside the Team, are
+   * resolved on every read.
+   */
   private project(source: SavedTeam): Team {
     const saved = plain(source);
-    const team: Team = structuredClone(stripPrivateTeamEvidence(saved));
-    if (team.task) team.task.subSessionId = subSessionId(team.id);
-    const unresolved = (saved.deliveryReceipts ?? []).flatMap(receipt => {
-      if (receipt.status !== 'accepted' || receipt.acceptance !== undefined) return [];
-      const { fingerprint: _hash, settledAt: _time, acceptance: _disposition, ...evidence } = receipt;
-      return [{ ...evidence, status: receipt.status }];
-    });
-    if (unresolved.length) team.unresolvedReceipts = structuredClone(unresolved);
-    for (const [index, anchor] of saved.members.entries()) if (anchor.nativeSessionId) {
-      const recipient = team.members[index]!;
-      try { const current = this.resolveRecipientFromAnchor(anchor); recipient.providerId = current.providerId; recipient.nativeSessionId = current.nativeSessionId; }
-      catch { delete recipient.nativeSessionId; }
+    let base = Object.isFrozen(saved) ? this.projections.get(saved) : undefined;
+    if (!base) {
+      const team: Team = structuredClone(stripPrivateTeamEvidence(saved));
+      if (team.task) team.task.subSessionId = subSessionId(team.id);
+      const unresolved = (saved.deliveryReceipts ?? []).flatMap(receipt => {
+        if (receipt.status !== 'accepted' || receipt.acceptance !== undefined) return [];
+        const { fingerprint: _hash, settledAt: _time, acceptance: _disposition, ...evidence } = receipt;
+        return [{ ...evidence, status: receipt.status }];
+      });
+      if (unresolved.length) team.unresolvedReceipts = structuredClone(unresolved);
+      base = freeze(team, true);
+      if (Object.isFrozen(saved)) this.projections.set(saved, base);
     }
-    return team;
+    const members = base.members.map((recipient, index) => {
+      const anchor = saved.members[index]!;
+      if (!anchor.nativeSessionId) return recipient;
+      try { const current = this.resolveRecipientFromAnchor(anchor); return current.providerId === recipient.providerId && current.nativeSessionId === recipient.nativeSessionId ? recipient : { ...recipient, providerId: current.providerId, nativeSessionId: current.nativeSessionId }; }
+      catch { const { nativeSessionId: _gone, ...rest } = recipient; return rest; }
+    });
+    return { ...base, members };
+  }
+  /** The part of each committed Team's projection that depends on the Team alone (`project`). */
+  private readonly projections = new WeakMap<SavedTeam, Team>();
+  /** A Host's view of a committed Team (`hostView`), kept with the Team so its projection is shared too. */
+  private readonly hostViews = new WeakMap<SavedTeam, SavedTeam>();
+  private hostViewOf(team: SavedTeam): SavedTeam {
+    if (!Object.isFrozen(team)) return hostView(team);
+    let view = this.hostViews.get(team);
+    if (!view) { view = freeze(hostView(team), true); this.hostViews.set(team, view); }
+    return view;
   }
   /** The session that holds the member's role now, which a handoff may have moved to another provider. */
   private resolveRecipientFromAnchor(anchor: StoredRecipientAnchor): NativeSessionRef {
@@ -190,6 +221,20 @@ export class TeamBroker {
     }));
   }
   readForClient(teamId: string): Team { return this.project(find(this.ports.read(), teamId)); }
+  /**
+   * `{ teams }` as JSON, for pages that read the list every few seconds. The text is kept and given again while the shown Teams are the same
+   * committed Teams and their members' current sessions are the same; any change to either writes it anew.
+   */
+  clientTeamsBody(shown: (team: SavedTeam) => boolean): string {
+    const saved = this.ports.read().filter(shown), views = saved.map(team => this.project(team));
+    const sessions = views.map(view => view.members.map(item => `${item.providerId}\n${item.nativeSessionId ?? ''}`).join('\t'));
+    const kept = this.clientBody;
+    if (kept && kept.teams.length === saved.length && kept.teams.every((team, index) => team === saved[index] && kept.sessions[index] === sessions[index])) return kept.body;
+    const body = JSON.stringify({ teams: views });
+    if (saved.every(team => Object.isFrozen(team))) this.clientBody = { teams: saved, sessions, body };
+    return body;
+  }
+  private clientBody?: { teams: SavedTeam[]; sessions: string[]; body: string };
   assertReplacementSupported(target: NativeSessionRef, hostId: string, generic = false): void {
     for (const team of this.ports.read()) for (const seat of team.members) {
       if (seat.hostId === hostId && seat.creation === 'ready' && nativeSessionRefKey(this.resolveRecipientFromAnchor(seat)) === nativeSessionRefKey(target)) this.ports.assertRecipientSupport?.(seat.hostId, generic);
@@ -417,7 +462,7 @@ export class TeamBroker {
       // A held input goes with the next input of its session, whichever team that input comes from.
       const sessionOf = (team: SavedTeam, memberId: string) => { const seat = team.members.find(item => item.id === memberId); return seat?.nativeSessionId ? `${seat.hostId}\n${seat.providerId}\n${seat.nativeSessionId}` : undefined; };
       const given = new Set(shown.flatMap(team => team.messages.filter(message => message.status === 'queued' && !heldInput(message, now)).map(message => sessionOf(team, message.to)).filter(key => key !== undefined)));
-      return shown.map(team => this.project(hostView(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
+      return shown.map(team => this.project(this.hostViewOf(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
     }
     // The Host's sessions that are bots: they get the bots' tools and standing instructions. Bots another bot created join their group here.
     if (call.action === 'bot_enablement') {
@@ -528,20 +573,14 @@ export class TeamBroker {
     if (call.action === 'room_say' || call.action === 'room_pass') return (this.rooms ?? fail(unavailableAssistants)).speak(hostId, call);
     if (call.action === 'list_assistants') return (this.assistants ?? fail(unavailableAssistants)).list(hostId, call);
     if (call.action === 'message_assistant') return (this.assistants ?? fail(unavailableAssistants)).message(hostId, call);
+    if (call.action === 'presence') { const status = this.unchangedPresence(hostId, call, visible); if (status) return status; }
     return this.change(teams => {
       assertCurrent();
       const team = find(teams, call.teamId), self = member(team, call.memberId), now = this.ports.now();
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
       if (!visible(team)) fail(tasksUpgrade);
       if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
-      if (call.action === 'presence') {
-        const before = self.activity;
-        if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
-        // A bot's session waits on the person while an interaction is pending; the other bots read it.
-        if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
-        recordActivity(team, self, call.activity, now, call.stepForMs, call.turnForMs);
-        if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
-      }
+      if (call.action === 'presence') return applyPresence(team, self, call, now);
       if (call.action === 'settle' || call.action === 'claim') {
         const message = team.messages.find(item => item.id === call.messageId && item.to === self.id);
         if (!message) {
@@ -570,6 +609,18 @@ export class TeamBroker {
       active(team);
       return fail('This Host call is not available.');
     });
+  }
+  /**
+   * A Host reports each seat's presence every few seconds, and nearly always nothing changed. Such a report is answered from the committed
+   * Team without a commit: the report is applied to a copy-on-write draft of that one Team, and a result that is the committed Team itself
+   * changed nothing. A report that changes something, or arrives while the Team is due for compaction, takes the ordinary change.
+   */
+  private unchangedPresence(hostId: string, call: Extract<TeamHostCall, { action: 'presence' }>, visible: (team: SavedTeam) => boolean): Team['status'] | undefined {
+    const team = this.ports.read().find(item => item.id === call.teamId), self = team?.members.find(item => item.id === call.memberId), now = this.ports.now();
+    if (!team || !self || self.hostId !== hostId || self.creation !== 'ready' || !visible(team) || !Object.isFrozen(team) || teamNeedsCompaction(team, now)) return undefined;
+    let status: Team['status'] | undefined;
+    const next = committed.produce(team, draft => { status = applyPresence(draft as SavedTeam, member(draft as SavedTeam, call.memberId), call, now); });
+    return next === team ? status : undefined;
   }
   private provision(teamId: string, memberId: string): Promise<Team> {
     const key = `${teamId}:${memberId}`, pending = this.creating.get(key); if (pending) return pending;

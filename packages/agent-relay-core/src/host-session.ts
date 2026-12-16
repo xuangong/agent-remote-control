@@ -10,7 +10,7 @@ import { createJournalConnection, isJournalHostMessage } from './journal-uplink.
 import { createRequestLegs } from './request-legs.js';
 import { diagnosticOperation, diagnosticCloseReason } from './host-diagnostics.js';
 import { BrokerError, type DeviceCredential, type Host, type HostBrokerOptions, type RpcResponse } from './broker-types.js';
-import { type BrokerState } from './broker-state.js';
+import { persistedHost, type BrokerState } from './broker-state.js';
 import { type RelayIds } from './relay-ids.js';
 import { type HostViews } from './host-views.js';
 import { type Expiry } from './credential-expiry.js';
@@ -324,6 +324,7 @@ export function createHostSession(ports: HostSessionPorts) {
         if (credential.requiresRotation && !message.credentialRotation) return closeConnection(1008, 'Update Agent Host to enroll this device');
         registration = brokerState.commit(draft => {
           if (brokerState.keys.get(credentialHash) !== credential || credential.claimedAt !== undefined || credential.expires <= now() || (credential.installationId && credential.installationId !== message.installationId)) throw new BrokerError(401, 'device_revoked', 'Registration is not authorized');
+          const keysBefore = JSON.stringify(draft.keys), pairingsBefore = JSON.stringify(draft.pairings ?? []);
           const savedCredential = draft.keys.find(([hash]) => hash === credentialHash)![1];
           savedCredential.installationId = message.installationId;
           if (accountBacked && invitation) savedCredential.claimedAt = now();
@@ -368,7 +369,10 @@ export function createHostSession(ports: HostSessionPorts) {
           if (recovery) for (const item of draft.pairings ?? []) {
             if (item.recovery?.hostId === recovery.hostId && item.usedAt === undefined) item.revokedAt ??= now();
           }
-          return { value: undefined, publish() {
+          // A Host that registers again with what it registered before (a reconnect after a dropped socket or a Relay restart) changes
+          // nothing the Relay keeps: its connection is attached without a write.
+          const unchanged = !!existing && isDeepStrictEqual(persistedHost(existing), persistedHost(next)) && JSON.stringify(draft.keys) === keysBefore && JSON.stringify(draft.pairings ?? []) === pairingsBefore;
+          const publish = () => {
             Object.assign(credential, savedCredential);
             brokerState.pairings = draft.pairings ?? [];
             for (const hash of brokerState.keys.keys()) if (!draft.keys.some(([saved]) => saved === hash)) brokerState.keys.delete(hash);
@@ -383,7 +387,9 @@ export function createHostSession(ports: HostSessionPorts) {
                 registered();
               }
             }
-          } };
+          };
+          if (unchanged) { publish(); return { value: undefined, unchanged: true as const, publish() {} }; }
+          return { value: undefined, publish };
         });
         try { await registration; } finally { registration = undefined; }
         if (accountBacked && message.credentialRotation && credential.kind !== 'device') await issueCredential(invitation);

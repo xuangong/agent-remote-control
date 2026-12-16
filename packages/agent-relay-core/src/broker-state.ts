@@ -144,10 +144,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
         ...(state.journalDeletions.length > 0 ? { journalDeletions: [...state.journalDeletions] } : {}), ...(options.keepsAssociations ? { associations: state.associations } : {}),
         pairings: structuredClone(state.pairings), previews: structuredClone(state.previews?.snapshot() ?? []), ...(options.keepsSharing ? { sharing: state.sharing.snapshot() } : {}),
         keys: [...keys].map(([key, value]) => [key, structuredClone(value)]),
-        hosts: structuredClone([...hosts.values()].map(({ id, installationId, name, providers, legacyDsh, credentialRotation, gatewayKeyRequested, environment, pairingPurpose, controller, providerManagement, providerExecutables, teamManagement, outbox, smartReading, warmLimit, residentCap, customName, note, uninstalledAt }) => ({
-          ...(outbox ? { outbox } : {}), ...(uninstalledAt !== undefined ? { uninstalledAt } : {}), ...(smartReading ? { smartReading: [...smartReading] } : {}), ...(warmLimit !== undefined ? { warmLimit } : {}), ...(residentCap !== undefined ? { residentCap } : {}), ...(customName ? { customName } : {}), ...(note ? { note } : {}), ...(teamManagement ? { teamManagement } : {}),
-          ...(providerManagement ? { providerManagement } : {}), ...(providerExecutables ? { providerExecutables } : {}), ...(controller ? { controller } : {}), ...(pairingPurpose ? { pairingPurpose } : {}), ...(environment ? { environment } : {}),
-          id, installationId, name, providers, legacyDsh, ...(credentialRotation ? { credentialRotation } : {}), ...(gatewayKeyRequested ? { gatewayKeyRequested } : {}) }))),
+        hosts: structuredClone([...hosts.values()].map(persistedHost)),
         bindings: structuredClone([...bindings.values()].map(({ generation: _generation, recovery: _recovery, ...binding }) => binding)),
         creations: structuredClone([...completedCreations]) };
     },
@@ -183,6 +180,14 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   return state;
 }
 
+
+/** What the Relay keeps of a Host: the fields of its stored record, without the connection's runtime state. */
+export function persistedHost({ id, installationId, name, providers, legacyDsh, credentialRotation, gatewayKeyRequested, environment, pairingPurpose, controller, providerManagement, providerExecutables, teamManagement, outbox, smartReading, warmLimit, residentCap, customName, note, uninstalledAt }: RemoteHostBrokerState['hosts'][number]): RemoteHostBrokerState['hosts'][number] {
+  return {
+    ...(outbox ? { outbox } : {}), ...(uninstalledAt !== undefined ? { uninstalledAt } : {}), ...(smartReading ? { smartReading: [...smartReading] } : {}), ...(warmLimit !== undefined ? { warmLimit } : {}), ...(residentCap !== undefined ? { residentCap } : {}), ...(customName ? { customName } : {}), ...(note ? { note } : {}), ...(teamManagement ? { teamManagement } : {}),
+    ...(providerManagement ? { providerManagement } : {}), ...(providerExecutables ? { providerExecutables } : {}), ...(controller ? { controller } : {}), ...(pairingPurpose ? { pairingPurpose } : {}), ...(environment ? { environment } : {}),
+    id, installationId, name, providers, legacyDsh, ...(credentialRotation ? { credentialRotation } : {}), ...(gatewayKeyRequested ? { gatewayKeyRequested } : {}) };
+}
 
 /**
  * The broker state a commit hands to the Relay. Equal entries are the previously committed objects, so they keep their

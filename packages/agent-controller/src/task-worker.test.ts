@@ -698,11 +698,13 @@ it('observes a direct main turn without inbox traffic and steers once per thresh
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     const h = await harness();
+    delete h.sessions.get('worker')!.payload.runtimeInfo.cwd;
     await h.host({ action: 'bot_told', owner: { providerId: 'codex', nativeSessionId: 'worker' }, text: 'Start', cause: { kind: 'person', messageId: 'first' } });
     await h.host({ action: 'bot_enablement' });
     await h.runtime.tick();
     h.busy('worker', true);
     await h.runtime.tick();
+    expect(h.acquired).not.toContain('worker');
     const notes = () => h.sessions.get('worker')!.deliveries.filter(d => d.text.includes('[Busy in main session'));
     for (const seconds of [30, 30, 61]) {
       vi.setSystemTime(Date.now() + seconds * 1000);

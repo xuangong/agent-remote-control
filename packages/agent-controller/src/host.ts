@@ -578,7 +578,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     available: () => !admission.stopped,
     supportedProviders: () => providers.all().filter(({ adapter }) => options.providerEnabled?.(adapter.descriptor.providerId) !== false
       && adapter.descriptor.sessionExtensions?.instructions && adapter.descriptor.sessionExtensions?.tools).map(({ adapter }) => adapter.descriptor.providerId),
-    activeTurn: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return !!binding && !!liveAgent(binding.agentId)?.snapshot().payload.activeTurn; },
+    liveSnapshot: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return binding ? liveAgent(binding.agentId)?.snapshot().payload : undefined; },
     resident: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return !!binding && !!liveAgent(binding.agentId); },
     // The directory carries the Host's execution policy, so a workspace outside it is refused here as an open would be.
     async workspace(providerId, nativeSessionId) {
@@ -635,7 +635,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
     write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
   const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}),
-    running: ref => automationAccess.activeTurn!(ref.providerId, ref.nativeSessionId), ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
+    running: ref => !!automationAccess.liveSnapshot!(ref.providerId, ref.nativeSessionId)?.activeTurn, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

@@ -11,7 +11,7 @@ import { botInstructions, executionInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -34,7 +34,7 @@ export interface TeamRuntimeAccess {
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** A turn the person started outside Team delivery, observable without waking the session. */
-  activeTurn?(provider: string, sessionId: string): boolean;
+  liveSnapshot?(provider: string, sessionId: string): AgentSnapshotPayload | undefined;
   /** Whether this Host holds the session's runtime open now. */
   resident?(provider: string, sessionId: string): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
@@ -89,8 +89,8 @@ function operationId(value: string) {
   const hex = createHash('sha256').update(value).digest('hex'); return `${hex.slice(0,8)}-${hex.slice(8,12)}-8${hex.slice(13,16)}-a${hex.slice(17,20)}-${hex.slice(20,32)}`;
 }
 /** A pending native interaction in a session, in a few words, or undefined. */
-function pendingInteraction(lease: RemoteHostSessionLease): string | undefined {
-  const request = lease.agent.snapshot().payload.pendingInteractions[0] as { summary?: string; title?: string; message?: string; detail?: { command?: string; filePath?: string } } | undefined;
+function pendingInteraction(state: AgentSnapshotPayload): string | undefined {
+  const request = state.pendingInteractions[0] as { summary?: string; title?: string; message?: string; detail?: { command?: string; filePath?: string } } | undefined;
   if (!request) return undefined;
   const what = request.detail?.command ?? request.detail?.filePath;
   const words = [request.summary || request.title || request.message || 'It waits for the person to answer a request.', what].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
@@ -333,12 +333,14 @@ export class TeamRuntime implements SessionRole {
     if (!seat.link && !seat.room && !seat.inbox && (seat.member.providerId !== seat.source.providerId || seat.member.nativeSessionId !== seat.source.nativeSessionId)) throw new Error('The worker seat must name the worker session.');
     const current = this.access.sessionRouting.resolve(this.anchor(seat)).target;
     // Binding wakes no runtime: one this Host does not hold (asleep, never opened) is described by its provider's records.
-    seat.member.cwd = this.access.resident?.(current.providerId, current.nativeSessionId) === false ? await this.access.workspace?.(current.providerId, current.nativeSessionId) : undefined;
-    if (!seat.member.cwd) {
+    seat.member.cwd = this.access.liveSnapshot?.(current.providerId, current.nativeSessionId)?.runtimeInfo.cwd
+      ?? (this.access.resident?.(current.providerId, current.nativeSessionId) === false ? await this.access.workspace?.(current.providerId, current.nativeSessionId) : undefined);
+    // An inbox only routes messages. A provider without a recorded directory must still bind without a wake.
+    if (!seat.inbox && !seat.member.cwd) {
       const worker = await this.access.acquire(current.providerId, current.nativeSessionId);
       try { seat.member.cwd = worker.agent.snapshot().payload.runtimeInfo.cwd; } finally { worker.release(); }
     }
-    if (!seat.member.cwd) throw new Error('The worker\'s working directory is unavailable.');
+    if (!seat.inbox && !seat.member.cwd) throw new Error('The worker\'s working directory is unavailable.');
     seat.member.creation = 'ready'; seat.member.activity = 'unknown';
     this.records.push({ seat, creation: 'ready', receipts: Object.create(null) }); await this.save();
     return seat.member;
@@ -472,14 +474,25 @@ export class TeamRuntime implements SessionRole {
         if (member.stopAll && member.stopAll.at !== record.stoppedAll) await this.stopAll(record, team.id, member.id, member.stopAll).catch(() => undefined);
         // A runtime of a task, link, room or inbox is held while something must reach it and until it reports idle; otherwise the Host
         // releases it when idle and the next delivery resumes the same session.
-        const pending = team.messages.some(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')));
+        const deliveries = team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')));
+        const pending = deliveries.length > 0;
         const leaseKey = `${team.id}:${member.id}`, current = this.leases.get(leaseKey);
         // The live session decides for a held runtime: reported presence can lag a delivery that just started a turn.
         // A live sub-session's session stays held, so its ended turns, pending interactions and the person's input to it are seen.
         const working = !!record.seat.task && member.role === 'leader' && team.task?.state !== 'ended';
-        // A person can start a turn directly, without anything queued on the inbox.
-        const direct = record.seat.inbox && this.access.activeTurn?.(member.providerId, member.nativeSessionId);
-        if (!direct && !working && !pending && member.activity === 'idle' && !(current && !idle(current.lease))) continue;
+        // Observing a direct turn must never acquire a lease or reopen a session the owner put to sleep.
+        if (record.seat.inbox && !current && this.access.liveSnapshot) {
+          const state = this.access.liveSnapshot(member.providerId, member.nativeSessionId);
+          const active = !!state?.activeTurn || !!state?.pendingInteractions.length;
+          const delivery = deliveries.some(item => active || item.status !== 'queued' || !parseTaskInputs(item.text)?.every(input => input.kind === 'busy'));
+          if (!delivery) {
+            const interaction = state && pendingInteraction(state);
+            if (active || member.activity !== 'idle' || pending) await this.request({ action: 'presence', teamId: team.id, memberId: member.id,
+              activity: active ? 'busy' : 'idle', ...(interaction ? { interaction } : {}) }).catch(() => undefined);
+            continue;
+          }
+        }
+        if (!working && !pending && member.activity === 'idle' && !(current && !idle(current.lease))) continue;
         // The busy it last reported belonged to a runtime this Host no longer holds (let sleep, released when idle, a restart): no turn runs
         // without one, so it is idle now, and nothing opens it again until a message comes.
         if (!working && !pending && !current && this.access.resident?.(member.providerId, member.nativeSessionId) === false) {
@@ -505,7 +518,7 @@ export class TeamRuntime implements SessionRole {
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
-          for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? ''))).sort(byRank)) {
+          for (const message of deliveries.sort(byRank)) {
             const receipt = record.receipts[message.id];
             if (receipt && receipt.status !== 'dispatching') { await this.settle(team.id, member.id, message.id, receipt); continue; }
             if (message.status === 'dispatching' && !receipt) {
@@ -521,7 +534,7 @@ export class TeamRuntime implements SessionRole {
             } else { await this.dispatch([{ record, team, message }], lease, target); dispatched = !!record.seat.task; }
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
-          const interaction = working || record.seat.inbox ? pendingInteraction(lease) : undefined;
+          const interaction = working || record.seat.inbox ? pendingInteraction(lease.agent.snapshot().payload) : undefined;
           const busy = !idle(lease), stepForMs = busy && record.seat.inbox ? Math.max(0, Date.now() - (held.stepAt ?? Date.now())) : undefined;
           if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }) });
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }

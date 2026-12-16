@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto';
 import type { Team, TeamInbox, TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { spanText } from './peer-status.js';
 
+export const RECENT_KEEP = 64;
+
 type RecentEntry = NonNullable<TeamInbox['recent']>[number];
 
 /** The id of the inbox message that carries the bot's message `messageId`. */

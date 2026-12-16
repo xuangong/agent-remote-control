@@ -13,7 +13,7 @@ import type { BotInboxes } from './inboxes.js';
 import { pushBackQuietRoutines } from './routines.js';
 import { saidOf } from './bot-thread.js';
 import type { BotMessageStatus } from '@orchardworks/agent-remote-protocol';
-import { inboxMessageId } from './message-receipts.js';
+import { inboxMessageId, RECENT_KEEP } from './message-receipts.js';
 const HOUR_MS = 60 * 60_000;
 
 /** What the Team broker lends assistant messages. */
@@ -54,7 +54,6 @@ type MessageCall = Extract<TeamHostCall, { action: 'message_assistant' }>;
 export interface MissionChange { mission?: string; guidance?: string | null }
 export interface Assistant { key: string; groupId: string; viewId: string; name: string; label?: string; mission?: string; guidance?: string; personality?: string; memory?: BotFact[]; chief?: string; primary?: true; hidden: boolean; hostId: string; providerId: string; nativeSessionId: string }
 
-const RECENT_KEEP = 64;
 /** One answer for an assistant that does not exist and one this caller may not reach, so the roster cannot be probed. */
 const NOT_FOUND = 'No assistant of this account answers to that name. List them with list_assistants.';
 const fail = (message: string): never => { throw new Error(message); };
@@ -138,7 +137,15 @@ export class AssistantMessages {
       const now = this.broker.ports.now();
       const inbox = this.inboxes.prepare(teams, to, now) ?? fail('Team capacity reached.');
       const recent = inbox.inbox!.recent ??= [];
-      const existing = recent.find(item => item.operationId === call.operationId && item.from === from.key);
+      const retry = (item: { operationId: string; from: string }) => item.operationId === call.operationId && item.from === from.key;
+      let existing = recent.find(retry);
+      if (!existing) {
+        for (const team of plain(teams)) {
+          if (team.status !== 'archived' || team.inbox?.botId !== to.key) continue;
+          existing = team.inbox.recent?.find(retry);
+          if (existing) break;
+        }
+      }
       if (existing) return { messageId: existing.id, duplicate: true };
       let hop = 1, root: string | undefined;
       if (call.replyTo) {

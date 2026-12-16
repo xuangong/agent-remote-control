@@ -1,8 +1,8 @@
 /** Transfer bot-owned state in the same draft that opens the successor. Claims stay with their original receipt address. */
 import { addWorkUsage, REVIEW_LOG_KEPT, ROUTINE_RUNS_KEPT, BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
-import { inboxMessageId } from './message-receipts.js';
-import { assertTeamQueueCapacity, savedTeamProblem, type SavedTeam } from './team-delivery.js';
+import { inboxMessageId, RECENT_KEEP } from './message-receipts.js';
+import { assertTeamQueueCapacity, pendingTeamMessage, unresolvedTeamDelivery, savedTeamProblem, type SavedTeam } from './team-delivery.js';
 
 function conflict(detail: string): never { throw new Error(`Inbox handoff conflict: ${detail}. Both inboxes were kept.`); }
 
@@ -95,6 +95,24 @@ function transferHistory(before: TeamInbox, after: TeamInbox, retired: TeamInbox
   }
 }
 
+// The thread reads both Teams. Keep settled overflow there, and late receipts and queued inputs on the live seat.
+function splitThread(old: SavedTeam, active: SavedTeam, after: TeamInbox, retired: TeamInbox): void {
+  const entries = after.recent;
+  if (!entries || entries.length < RECENT_KEEP || !old.inbox?.recent?.length) return;
+  const pending = [old, active].map(team => {
+    const ids = new Set(team.messages.filter(pendingTeamMessage).map(item => item.id));
+    for (const receipt of team.deliveryReceipts ?? []) if (unresolvedTeamDelivery(receipt)) ids.add(receipt.id);
+    return (id: string) => ids.has(inboxMessageId(team.id, id));
+  });
+  const live = new Set(entries.filter(item => pending.some(check => check(item.id))));
+  if (live.size > RECENT_KEEP) conflict('too many pending message receipts');
+  // Leave room for the input that can itself have opened this seat, within the two bounded windows.
+  const count = Math.min(RECENT_KEEP, entries.length - live.size, entries.length - RECENT_KEEP + 1);
+  const overflow = entries.filter(entry => !live.has(entry)).slice(0, count);
+  if (overflow.length) retired.recent = overflow;
+  after.recent = entries.filter(entry => !live.has(entry) && !overflow.includes(entry)).concat([...live]);
+}
+
 export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): void {
   const before = structuredClone(plain(old.inbox!)), after = structuredClone(plain(active.inbox!));
   if (before.pending || after.pending) conflict('placement in progress');
@@ -108,6 +126,7 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
     // Only delivery tracking follows the queue. The old settings remain on the retired seat.
     transferHistory({ botId: before.botId, recent: before.recent }, after, retired);
   } else transferHistory(before, after, retired);
+  splitThread(old, active, after, retired);
   active.inbox = after;
   const seat = active.members[0]!.id;
   for (const message of plain(old).messages) {
@@ -127,7 +146,7 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
   old.inbox = { ...retired, ...(before.board?.plan ? { board: { next: before.board.next, items: [], plan: before.board.plan } } : {}) };
   if (previousBoard) {
     delete before.recent;
-    old.inbox = before;
+    old.inbox = { ...before, ...retired };
   }
   // A bounded view keeps the latest samples. Its overflow stays in the retired record.
   if (before.worklog && after.worklog?.length === WORK_LOG_KEEP) old.inbox.worklog = before.worklog;

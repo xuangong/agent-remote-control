@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOT_INSTRUCTIONS_VERSION, isTeam, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { inboxMessageId } from './message-receipts.js';
 import { TeamBroker } from './teams.js';
-import type { SavedTeam } from './team-delivery.js';
+import { savedTeamProblem, type SavedTeam } from './team-delivery.js';
 
 // A bot's inbox is a Team of its main session alone. The groups and the Host are stubs; the broker and its validation are real.
 const botId = 'b_' + 'a'.repeat(32);
@@ -141,7 +141,7 @@ describe('bot inbox handoff', () => {
     expect(active!.inbox).toMatchObject({ review: { turns: 6, at: 10 }, routines: [{ model: 'model-1', dueAt: 29, runCount: 2,
       runs: [{ n: 1, state: 'done' }, { n: 2, state: 'running' }], usage: [{ tokens: 20, runs: 2, usd: 2 }] }],
       reviewLog: [{ run: 1, after: 'note-0' }, { run: 2, after: 'note-1' }] });
-    expect(f.inboxes().every(team => isTeam(team))).toBe(true);
+    expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
   });
 
   it('keeps a live review chain and both full history windows across repeated polls', async () => {
@@ -166,7 +166,30 @@ describe('bot inbox handoff', () => {
     expect(all.sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
     expect(retired!.inbox!.reviewLog).toEqual(old.inbox!.reviewLog);
     expect(active!.inbox!.reviewLog).toEqual(current.inbox!.reviewLog!.map(entry => ({ ...entry, run: 40 })));
-    expect(f.inboxes().every(team => isTeam(team))).toBe(true);
+    expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
+  });
+
+  it.each([false, true])('keeps a full inbound thread and late receipts across handoff (overlapping boards: %s)', async overlap => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = 'archiving';
+    old.members[0]!.nativeSessionId = 'previous';
+    old.inbox!.board = board();
+    if (overlap) current.inbox!.board = board();
+    const entries = Array.from({ length: 78 }, (_, i) => ({ id: 'm' + i.toString(16).padStart(12, '0'), operationId: 'op' + i, from: 'b_' + '3'.repeat(32), hop: 1 }));
+    old.inbox!.recent = entries.slice(0, 64);
+    current.inbox!.recent = entries.slice(64);
+    const memberId = old.members[0]!.id, messageId = inboxMessageId(old.id, entries[0]!.id);
+    old.messages = [{ id: messageId, from: memberId, to: memberId, createdAt: 1, status: 'dispatching', text: 'Already claimed' }];
+    f.seed(old);
+    await f.poll();
+    await f.poll();
+    await f.broker.hostCall('mac', { action: 'settle', teamId: old.id, memberId, messageId, outcome: 'accepted', acceptance: 'handled' });
+    expect(f.inboxes()[1]!.inbox!.recent!.find(item => item.id === entries[0]!.id)).toMatchObject({ seen: 1 });
+    expect(f.inboxes().flatMap(team => team.inbox!.recent!.map(entry => entry.id)).sort()).toEqual(entries.map(entry => entry.id));
+    expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
   });
 
   it('refuses to merge conflicting boards and keeps the current one writable through both clients', async () => {

@@ -135,13 +135,16 @@ export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMem
   // A turn ended after the latest work was sent and nothing waits: the session is idle, though its end was reported before the work's delivery settled.
   if (self.activity === 'idle' && item.state === 'working' && item.result && item.result.at >= (item.lastWork?.at ?? 0) && !inbound(team, self.id)) { item.state = 'idle'; touch(team, item, now); }
 }
-/** A delivery to the session whose outcome is unknown: it may not have that input, so it waits for a decision and the input is never sent again. */
+/**
+ * A delivery to the session whose outcome is unknown, a fault of the system rather than a question for the person: the input is never sent
+ * again, the sub-session keeps the state its session is in, and its bot is told so it can read the sub-session and send the input again.
+ */
 export function taskSettled(team: SavedTeam, message: TeamMessage, now: number): void {
-  const item = team.task;
-  if (!item || message.to !== team.members[0]?.id || message.status !== 'unknown' || !live(item.state) || item.state === 'needs_input') return;
-  wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
-  enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
-    body: 'Whether the sub-session received its last input is unknown, so it is not sent again. Send it again with send_to_sub_session, or stop it.' }), now);
+  const item = team.task, worker = team.members[0];
+  if (!item || !worker || message.to !== worker.id || message.status !== 'unknown' || !live(item.state)) return;
+  if (item.state === 'working' && worker.activity !== 'busy' && !inbound(team, worker.id)) { item.state = 'idle'; touch(team, item, now); }
+  enqueue(team, worker, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'message', label: item.title,
+    body: 'Whether the sub-session received your last input is unknown, so it is not sent again. Read it with read_sub_session, and send the input again with send_to_sub_session if it is missing.' }), now);
 }
 /** The person ends a sub-session; its bot is told, unless the person started it themselves. */
 export function taskAction(team: SavedTeam, now: number, by: 'person' | 'bot' | 'chain' | 'bot_retired' = 'person'): void {
@@ -247,24 +250,32 @@ export class TaskGroups {
       return team;
     });
     const team = await this.provision(created.id);
-    const view = taskView(team);
+    const view = taskView(team), main = owner(team) as TeamMember & { error?: string };
+    // Which seat is not ready, with the Host's reason: the owner's (the bot's own session) binds first.
+    const unready = main.creation !== 'ready' ? `your own session's seat is not ready${main.error ? ` (${main.error})` : ''}` : `its session is not ready${view.worker.error ? ` (${view.worker.error})` : ''}`;
     return { taskId: view.taskId, state: view.state,
       message: view.state === 'needs_input' ? `Sub-session ${view.taskId} is recorded, but whether its session started is unknown${view.worker.error ? ` (${view.worker.error})` : ''}. Tell the person; stop it with stop_sub_session if it should not run.`
-        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but its session is not ready${view.worker.error ? `: ${view.worker.error}` : ''}.`
+        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but ${unready}. It starts by itself once the Host answers; stop it with stop_sub_session if it should not run.`
         : `Sub-session ${view.taskId} started. Its result arrives later as input; keep the person informed meanwhile.` };
   }
-  /** The owner's seat binds first; the session starts in the owner's directory. */
+  /**
+   * The owner's seat binds first; the session starts in the owner's directory. A seat that is not ready is provisioned again later
+   * (`TeamBroker.retrySeats`): the Host never creates a seat's session twice, so asking again is safe.
+   */
   async provision(teamId: string): Promise<Team> {
     const saved = this.broker.ports.read().find(team => team.id === teamId) ?? fail('Sub-session not found.');
-    let team = await this.broker.provision(teamId, owner(saved).id);
+    const team = await this.broker.provision(teamId, owner(saved).id);
     if (owner(team).creation !== 'ready') return team;
-    team = await this.broker.provision(teamId, team.members[0]!.id);
-    if (team.members[0]!.creation !== 'unknown' || team.task?.state !== 'working') return team;
-    // Whether the session exists is unknown, and it is never created twice: the sub-session waits for the person or its bot.
+    return this.broker.provision(teamId, team.members[0]!.id);
+  }
+  /** A sub-session whose session did not start by its deadline waits for its bot or the person, with the Host's reason. */
+  startFailed(teamId: string): Promise<void> {
     return this.broker.change(teams => {
-      const saved = teams.find(item => item.id === teamId) ?? fail('Sub-session not found.'), item = task(saved);
-      if (item.state === 'working' && saved.members[0]!.creation === 'unknown') wait(saved, item, 'input_unknown', 'Whether the sub-session started is unknown.', this.broker.ports.now());
-      return saved;
+      const saved = teams.find(item => item.id === teamId);
+      const item = saved?.task, seat = saved && [owner(saved), saved.members[0]!].find(member => member.creation !== 'ready');
+      if (!saved || !item || !seat || item.state !== 'working' || saved.status !== 'active') return;
+      const reason = (seat as { error?: string }).error;
+      wait(saved, item, 'input_unknown', `The sub-session did not start${reason ? `: ${reason}` : '.'}`, this.broker.ports.now());
     });
   }
   /** The sub-sessions a session started, as the page and the bot read them; a person's own `/side` is not among a bot's. */

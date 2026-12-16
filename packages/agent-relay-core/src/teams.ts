@@ -76,6 +76,11 @@ function touch(team: Team, now: number) { team.revision++; team.updatedAt = now;
 export const RETIRED_CHECK_MS = 60_000;
 /** A Host's Team call slower than this is logged. */
 const SLOW_HOST_CALL_MS = 500;
+/** How long a seat that is not ready is provisioned again after each try: 5 s, then three times longer each time, at most 5 minutes. */
+export const seatRetryMs = (attempts: number) => Math.min(5_000 * 3 ** Math.max(0, attempts - 1), 300_000);
+/** A sub-session whose session has not started this long after it was created stops retrying and waits for its bot or the person. */
+export const SUB_SESSION_START_DEADLINE_MS = 15 * 60_000;
+const unready = (team: SavedTeam) => team.status === 'active' && team.members.some(item => item.creation === 'reserved' || item.creation === 'unknown');
 /** Queued input that never ran can still be reported undelivered when its recipient is stopped. */
 const withdrawable = (message: TeamMessage, outcome: string) => message.status === 'accepted' && message.acceptance === 'queued' && outcome === 'rejected';
 /** What a seat reports of its session (busy or idle, a pending interaction, how long its step and turn ran), applied to its Team. */
@@ -92,6 +97,9 @@ export class TeamBroker {
   private creating = new Map<string, Promise<Team>>();
   /** When a Host's poll last ran the retired-bots check; it starts before any clock so the first poll runs it. */
   private retiredCheckedAt = Number.NEGATIVE_INFINITY;
+  /** Teams with a seat that is not ready, and when each is provisioned again; read from the state at the first poll after a start. */
+  private unreadySeats?: Map<string, { attempts: number; nextAt: number }>;
+  private retryingSeats = false;
   private readonly tasks?: TaskGroups;
   private readonly assistants?: AssistantMessages;
   private readonly rooms?: Rooms;
@@ -455,6 +463,8 @@ export class TeamBroker {
       this.retiredCheckedAt = this.ports.now();
       await this.bots?.endRetired().catch(() => undefined);
     }
+    // A Host that polls is connected and current: the seats on it that are not ready are provisioned again, without holding up its poll.
+    if (call.action === 'poll') void this.retrySeats(hostId).catch(() => undefined);
     if (call.action === 'poll') {
       const now = this.ports.now(), shown = this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.
@@ -631,7 +641,46 @@ export class TeamBroker {
   }
   private provision(teamId: string, memberId: string): Promise<Team> {
     const key = `${teamId}:${memberId}`, pending = this.creating.get(key); if (pending) return pending;
-    const run = this.provisionOnce(teamId, memberId).finally(() => this.creating.delete(key)); this.creating.set(key, run); return run;
+    const run = this.provisionOnce(teamId, memberId).then(team => { this.noteUnready(team); return team; }).finally(() => this.creating.delete(key)); this.creating.set(key, run); return run;
+  }
+  /** A Team whose seat did not become ready is provisioned again after a while; one that is ready leaves the list. */
+  private noteUnready(team: Team): void {
+    if (!this.unreadySeats) return;
+    const saved = this.ports.read().find(item => item.id === team.id);
+    if (!saved || !unready(saved)) { this.unreadySeats.delete(team.id); return; }
+    if (!this.unreadySeats.has(team.id)) this.unreadySeats.set(team.id, { attempts: 1, nextAt: this.ports.now() + seatRetryMs(1) });
+  }
+  /**
+   * Provisions again the seats on this Host that are not ready, each Team with backoff: a seat whose Host refused it or did not answer in
+   * time (an overloaded Relay, a dropped uplink) starts once the Host answers. The Host never creates a seat's session twice, so asking
+   * again is safe. A sub-session that has not started by its deadline waits for its bot or the person with the Host's reason.
+   */
+  private async retrySeats(hostId: string): Promise<void> {
+    if (this.retryingSeats) return;
+    this.retryingSeats = true;
+    try {
+      const now = this.ports.now();
+      if (!this.unreadySeats) this.unreadySeats = new Map(this.ports.read().filter(unready).map(team => [team.id, { attempts: 0, nextAt: now }]));
+      for (const [teamId, entry] of [...this.unreadySeats]) {
+        const team = this.ports.read().find(item => item.id === teamId);
+        if (!team || !unready(team)) { this.unreadySeats.delete(teamId); continue; }
+        // The deadline holds whichever Host polls, so a sub-session whose Host stays away still stops waiting to start.
+        if (team.task && now - team.task.createdAt >= SUB_SESSION_START_DEADLINE_MS) {
+          this.unreadySeats.delete(teamId);
+          await this.tasks?.startFailed(teamId).catch(() => undefined);
+          continue;
+        }
+        if (entry.nextAt > now || !team.members.some(item => item.hostId === hostId && (item.creation === 'reserved' || item.creation === 'unknown'))) continue;
+        entry.attempts++; entry.nextAt = now + seatRetryMs(entry.attempts);
+        if (team.task && this.tasks) { await this.tasks.provision(teamId).catch(() => undefined); continue; }
+        // The requester's seat (a bot's main session) binds before the others.
+        for (const seat of [...team.members].sort((a, b) => Number(b.role === 'requester') - Number(a.role === 'requester'))) {
+          if (seat.creation !== 'reserved' && seat.creation !== 'unknown') continue;
+          const after = await this.provision(teamId, seat.id).catch(() => undefined);
+          if (!after || after.members.find(item => item.id === seat.id)?.creation !== 'ready') break;
+        }
+      }
+    } finally { this.retryingSeats = false; }
   }
   private async provisionOnce(teamId: string, memberId: string): Promise<Team> {
     const team = find(this.ports.read(), teamId), item = member(team, memberId); active(team);

@@ -612,6 +612,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     tasks: () => options.team?.tasks?.() === true,
     toolNamespaces: providerId => !!providers.require(providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,
     readOnlyProviders: () => automationAccess.supportedProviders().filter(providerId => providers.require(providerId).adapter.descriptor.sessionAccess?.readOnly),
+    providerInstructions: () => workerSupport?.providerInstructions() ?? '',
     botTools: (actual, kind): AgentSessionToolNamespace => workerSupport!.namespace(actual, false, kind),
   }, options.team.request, options.team.tickMs) : undefined;
   const roles = new SessionRoles(team ? [team] : []);

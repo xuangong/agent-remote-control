@@ -287,6 +287,11 @@ const memoryText = (memory: readonly BotFact[]) =>
 
 /** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
 export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+// Only an explicit directive at the start of a shared profile entry selects a provider. A review cannot set it.
+export const CODEX_ONLY_INSTRUCTIONS = 'Use Codex for new bots, sessions and delegated work. Check actual providers before running tests, including nested scripts. Never launch Claude Code without explicit permission from the person. If Codex is unavailable or a required check conflicts, report it first. Do not switch providers automatically or change the test.';
+export function codexOnly(account?: Pick<AccountContext, 'about'>): boolean {
+  return account?.about?.some(fact => !fact.via && /^\[codex-only\](?:\s|$)/.test(fact.text.trim())) ?? false;
+}
 const SKILL_LINES = 30;
 const aboutText = (account: AccountContext) => {
   const facts = account.about ?? [];
@@ -312,7 +317,7 @@ function profiled(memory: readonly BotFact[] | undefined, account: AccountContex
 }
 export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
   const { memory, account } = profiled(allMemory, allAccount);
-  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...(codexOnly(allAccount) ? [CODEX_ONLY_INSTRUCTIONS] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
@@ -366,6 +371,7 @@ export function standingDelta(told: StandingTold, allMemory: readonly BotFact[] 
     ...section('Skills:', told.skills, now.skills, new Map((account.skills ?? []).map(skill => [skill.name, skill.description]))),
   ];
   if (!lines.length) return { kind: 'none' };
+  if (codexOnly(allAccount) && lines.some(line => line.includes('[codex-only]'))) lines.push(CODEX_ONLY_INSTRUCTIONS);
   const note = lines.join('\n');
   if (lines.length > STANDING_NOTE_LINES || note.length * 2 > botInstructions(undefined, memory, undefined, account).length) return { kind: 'full' };
   return { kind: 'note', text: standingUpdateText(note) };

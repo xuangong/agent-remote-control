@@ -5,7 +5,7 @@ import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 import type { AgentInteractionResponse, MemoryTier, RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { TASK_WORKER_NAMESPACE } from './sub-session-roles.js';
 import { READ_HELP, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage, type ReadQuery } from './session-reading.js';
-import { FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { CODEX_ONLY_INSTRUCTIONS, codexOnly, FIRST_REPLY_MAX_MS, HOST_PROGRAMS_RULE, MOVE_HANDOFF_LIMIT, MOVE_REASON_LIMIT, accountContext, isSkillFiles, type AccountShare, ROUTINE_PROMPT_LIMIT, ASSISTANT_MESSAGE_LIMIT, FORK_TURNS_LIMIT, ATTACHMENT_CHUNK_BYTES, ATTACHMENTS_PER_MESSAGE, BOT_FACT_LIMIT, BOT_MESSAGE_LIMIT, PAGE_CONTENTS_LIMIT, nativeSessionRefKey, PERSON_WROTE_LIMIT, ROOM_MINUTES_LIMIT, SUB_SESSION_LINE_LIMIT, SUB_SESSION_NAME_LIMIT, SUB_GOAL_OBJECTIVE_LIMIT, SUB_GOAL_REASON_LIMIT, TASK_BRIEF_LIMIT, TASK_SUMMARY_LIMIT, TASK_TITLE_LIMIT, type TaskGoalReport, type BotFact, type NativeSessionRef, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { coreInstructions } from './bot-instructions.js';
 import type { WorkInFlight } from './session-core/work-in-flight.js';
 import type { LibrarySkill } from './skill-library.js';
@@ -257,13 +257,14 @@ export class BotTools {
     return this.tasksTaken;
   }
   private tasksTaken = false;
+  providerInstructions(): string { return codexOnly(this.share) ? '\n' + CODEX_ONLY_INSTRUCTIONS : ''; }
   /**
    * The standing instructions a bot's session runtime opens with: the core (base instructions, role, mission, style, personality); undefined for a
    * session that is no bot. Memory, About you and skills reach the session as input and notes, so they are not part of its contract.
    */
   standing(ref: NativeSessionRef): string | undefined {
     const bot = this.bots.get(nativeSessionRefKey(ref));
-    return bot === undefined ? undefined : coreInstructions(bot.mission || undefined, bot, accountContext(this.share, ref.providerId).style);
+    return bot === undefined ? undefined : coreInstructions(bot.mission || undefined, bot, accountContext(this.share, ref.providerId).style) + this.providerInstructions();
   }
   onChange(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   /**

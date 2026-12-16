@@ -25,7 +25,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { COMMUNICATION_REPORT, botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { codexOnly, COMMUNICATION_REPORT, botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -109,10 +109,10 @@ export class TeamBroker {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
-        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${routine.id === 'communication' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
+        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.codexOnly() || routine.id === 'communication' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.quiet && start.name === COMMUNICATION_REPORT ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(this.codexOnly() || start.quiet && start.name === COMMUNICATION_REPORT ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
@@ -228,11 +228,19 @@ export class TeamBroker {
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
+  private codexOnly(): boolean { return codexOnly(this.library.share(undefined)); }
+  private delegation<T extends { provider?: string; owner: { providerId: string }; fork?: unknown }>(call: T): T {
+    if (!this.codexOnly()) return call;
+    if (call.provider && call.provider !== 'codex') fail('This account requires Codex. Report the conflict to the person before changing providers.');
+    if (call.fork && call.owner.providerId !== 'codex') fail('A fork cannot change providers. Report the conflict and use a separate Codex session.');
+    return { ...call, provider: 'codex' };
+  }
   /** The person starts a sub-session beside a conversation (`/side`, bots design 9): its first work is the text; its result shows beside the conversation and reaches no bot. */
   async startBot(input: TeamCreate): Promise<SavedTeam> {
     const tasks = this.tasks ?? fail(unavailableTasks), bot = input.bot ?? fail('A sub-session needs a name and its first work.');
+    if (this.codexOnly() && input.fork && input.source.providerId !== 'codex') fail('This account requires Codex. A fork cannot change providers.');
     const created = await tasks.create(input.source.hostId, { owner: { providerId: input.source.providerId, nativeSessionId: input.source.nativeSessionId,
-      ...(input.source.title ? { title: input.source.title } : {}) }, operationId: input.operationId, name: bot.name.slice(0, 120), prompt: bot.mission, ...(input.fork ? { fork: input.fork } : {}) }, { startedBy: 'person' });
+      ...(input.source.title ? { title: input.source.title } : {}) }, operationId: input.operationId, ...(this.codexOnly() ? { provider: 'codex' } : {}), name: bot.name.slice(0, 120), prompt: bot.mission, ...(input.fork ? { fork: input.fork } : {}) }, { startedBy: 'person' });
     return this.ports.read().find(team => team.id === created.taskId) ?? fail('The sub-session could not be started.');
   }
   /** The person's decision from the audit: stop a chain or a bot's part of it, pause or resume a standing bot, retire a temporary one. */
@@ -406,7 +414,7 @@ export class TeamBroker {
       await this.inboxes!.ensure(this.assistants.hostBots(hostId));
       return { bots: this.assistants.bots(hostId), library: { ...this.library.share(this.unattended.settings().timeZone) } };
     }
-    if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, call)); }
+    if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, this.delegation(call))); }
     if (call.action === 'send_to_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.sendSub(hostId, call)); }
     if (call.action === 'get_sub_session_status') return (this.bots ?? fail(unavailableAssistants)).subStatus(hostId, call);
     if (call.action === 'stop_sub_session') return (this.bots ?? fail(unavailableAssistants)).stopSub(hostId, call);
@@ -443,7 +451,7 @@ export class TeamBroker {
     if (call.action === 'bot_restarted') return (this.bots ?? fail(unavailableAssistants)).restarted(hostId, call);
     if (call.action === 'sub_background') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).backgroundEnded(hostId, call); }
     if (call.action === 'sub_restarted') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).restarted(hostId, call); }
-    if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, call)); }
+    if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, this.delegation(call))); }
     if (call.action === 'bot_message') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.message(hostId, call), reason => ({ outcome: 'forbidden', reason })); }
     if (call.action === 'attachment_begin' || call.action === 'attachment_chunk' || call.action === 'attachment_finish' || call.action === 'attachment_read') return (this.bots ?? fail(unavailableAssistants)).attachment(hostId, call);
     if (call.action === 'bot_reply') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.reply(hostId, call), reason => ({ outcome: 'forbidden', reason })); }
@@ -560,6 +568,8 @@ export class TeamBroker {
     if (item.creation === 'ready') return this.project(team);
     let result: TeamMember;
     try {
+      if (item.role === 'leader' && item.providerId !== 'codex' && this.codexOnly())
+        fail('This account requires Codex. Report the provider conflict before starting another session.');
       result = await this.ports.createSeat(item.hostId, { teamId, source: team.source, member: item,
         ...(team.task ? { task: { title: team.task.title, ...(team.task.review ? { review: true as const } : {}), ...(team.task.triage ? { triage: true as const } : {}), ...(team.task.quiet ? { quiet: true as const } : {}), ...(routineRunChain(team) ? { routine: true as const } : {}) } } : {}), ...(team.link ? { link: { peer: team.members.find(other => other.id !== item.id)!.name } } : {}), ...(team.room ? { room: { name: team.room.name } } : {}), ...(team.ask ? { ask: this.asks!.seat(team) } : {}), ...(team.inbox ? { inbox: { botId: team.inbox.botId, ...(team.inbox.pending ? { mission: team.inbox.pending.mission } : {}) } } : {}) });
       if (!isTeamMember(result) || result.id !== item.id || result.hostId !== item.hostId || result.providerId !== item.providerId || result.role !== item.role || result.creation !== 'ready' || !result.nativeSessionId) fail('Invalid Host member registration.');

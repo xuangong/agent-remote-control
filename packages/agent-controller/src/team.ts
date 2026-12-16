@@ -17,6 +17,7 @@ import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLeas
 
 export interface TeamRuntimeAccess {
   /** Every bot's tools, bound to the session that calls them: what a temporary bot (a task's worker) uses to report and message. */
+  providerInstructions?(): string;
   botTools?(actual: () => NativeSessionRef | undefined, kind?: 'sub' | 'routine'): AgentSessionToolNamespace;
   controllerId: string;
   /** Role routing: a seat follows every committed succession of its session, including one to another provider. */
@@ -379,7 +380,7 @@ export class TeamRuntime implements SessionRole {
     // A standing bot another bot created: its session starts with its standing instructions and every bot's tools.
     if (seat.inbox) {
       const bots = this.access.botTools?.(actual);
-      const instructions = `${botInstructions(seat.inbox.mission)} ${locationInstructions(seat)}\n${executionInstructions}`;
+      const instructions = `${botInstructions(seat.inbox.mission)} ${locationInstructions(seat)}\n${executionInstructions}${this.access.providerInstructions?.() ?? ''}`;
       return this.access.toolNamespaces?.(member.providerId) ? { instructions, execution: 'coordinate', ...(bots ? { toolNamespaces: [bots] } : {}) } : { instructions, execution: 'coordinate', ...(bots ? { tools: bots.tools } : {}) };
     }
     // A bot's answer session: its bot's mission and memory, and its tools, which the Relay narrows to reading, the board and the memory.
@@ -396,7 +397,7 @@ export class TeamRuntime implements SessionRole {
         return { execution: 'report', access: 'read_only', instructions: 'Summarize the supplied counts only. No decisions, actions, tools or recommendations. Return the summary in final text.' };
       }
       const sub = this.access.botTools?.(actual, seat.task.routine ? 'routine' : 'sub');
-      const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}`;
+      const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}${this.access.providerInstructions?.() ?? ''}`;
       const access = member.access ? { access: member.access } : {};
       const own = bindAgentSessionTools([readSource], assertCurrent);
       // A work triage has one tool: wake the bot's main session. It reads nothing else and reports nothing.

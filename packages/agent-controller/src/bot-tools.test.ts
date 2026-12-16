@@ -544,3 +544,21 @@ it('routes structured work once by stable identity after a lost response and nev
     prompt: expect.stringMatching(/Find cause.*No writes.*Supply logs/s) });
   expect(tools.namespace(caller, false, 'sub').tools.some(t => t.name === 'run_work')).toBe(false);
 });
+
+it('carries the shared provider rule across existing, new and missionless bots only for that account', async () => {
+  const bots = [{ providerId: 'codex', nativeSessionId: 'chief', mission: 'Review.' }];
+  const about: { id: string; text: string; via?: 'review' }[] = [];
+  const tools = new BotTools({ tasks: () => true, takesTools: () => true, request: async () => ({ bots, library: { about, skills: [] } }) });
+  await tools.refresh('controller');
+  expect(tools.providerInstructions()).toBe('');
+  about.push({ id: 'f00000001', text: '[codex-only] Default provider.' });
+  await tools.refresh('controller');
+  expect(tools.standing(ref('chief'))).toContain('including nested scripts');
+  bots.push({ providerId: 'codex', nativeSessionId: 'new', mission: '' });
+  await tools.refresh('controller');
+  expect(tools.standing(ref('new'))).toContain('Never launch Claude Code without explicit permission');
+  expect(tools.standing(ref('ordinary'))).toBeUndefined();
+  about[0]!.via = 'review';
+  await tools.refresh('controller');
+  expect(tools.providerInstructions()).toBe('');
+});

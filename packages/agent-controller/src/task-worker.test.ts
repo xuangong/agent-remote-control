@@ -733,3 +733,13 @@ it('a reply lost after the Relay committed the handoff cannot start a second wor
   expect(h.created).toHaveLength(1);
   expect(h.sessions.get(h.created[0]!.id)!.deliveries).toHaveLength(1);
 });
+
+it('gives both a newly recruited assistant and its delegated worker the account launch rule at creation', async () => {
+  const h = await harness();
+  await h.broker.chainAction({ action: 'about_set', about: [{ text: '[codex-only] Use Codex.' }] });
+  await h.bots.refresh('controller');
+  await h.host({ action: 'create_bot', owner, name: 'Scribe', mission: 'Keep notes.', operationId: 'recruit' });
+  await h.host({ ...createSub, owner: { providerId: 'codex', nativeSessionId: h.created[0]!.id } });
+  expect(h.created.map(item => item.provider)).toEqual(['codex', 'codex']);
+  for (const item of h.created) expect(item.extensions.instructions).toContain('including nested scripts');
+});

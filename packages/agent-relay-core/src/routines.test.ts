@@ -11,9 +11,9 @@ const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revis
   binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false, providerId = 'claude', reports = false) {
+function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = []) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
-  let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
+  let state: SavedTeam[] = initial, now = 1_000_000, workers = 0;
   const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
@@ -891,4 +891,83 @@ it('runs a daily aggregate-only report on read-only Codex without switching the 
   expect(f.broker.routines(ids.chief).find(item => item.id === 'communication')).toMatchObject({ model: 'gpt-6', by: 'system', schedule: { kind: 'every', minutes: 1440 } });
   expect(f.routineInputs()).toEqual([]);
   expect(f.state().every(isTeam)).toBe(true);
+});
+
+it.each(['offline', 'acknowledgement lost', 'enablement only'])('recovers a report across seat upgrade and restart once (%s)', async scenario => {
+  const persisted = scenario === 'acknowledgement lost';
+  const f = fixture(false, 'codex', true);
+  const turn = { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'm' }, tokens: 4, firstReplyMs: 70 } as const;
+  await f.broker.hostCall('mac', turn);
+  f.host.offline = !persisted;
+  f.advance(86_400_000);
+  await f.fire();
+  const state = structuredClone(f.state()), old = state.find(team => team.inbox?.botId === ids.chief)!;
+  const report = old.inbox!.routines!.find(row => row.id === 'communication')!, run = report.runs[0]!;
+  expect(run.state).toBe(persisted ? 'running' : 'waiting');
+  // A crash between persisting the worker and recording its acknowledgement leaves a waiting run.
+  if (persisted) {
+    run.state = 'waiting'; run.tried = 87_400_000;
+    delete run.startedAt;
+    run.reportFacts = state.find(team => team.task)!.task!.brief.split('\n').at(-1);
+  }
+  old.status = 'archiving';
+  old.members[0]!.nativeSessionId = 'previous';
+  old.source.nativeSessionId = 'previous';
+  const task = state.find(team => team.task);
+  if (task) {
+    task.source.nativeSessionId = 'previous';
+    task.members[1]!.nativeSessionId = 'previous';
+  }
+  const current = structuredClone(old);
+  current.id = 'successor'; current.status = 'active';
+  current.members[0]!.nativeSessionId = 'chief'; current.source.nativeSessionId = 'chief';
+  current.messages = [];
+  // A pre-upgrade successor has no communication routine.
+  delete current.inbox!.routines;
+  state.push(current);
+  const restored = fixture(false, 'codex', true, state);
+  restored.advance(86_400_000);
+  const enableOnly = scenario === 'enablement only';
+  if (enableOnly) await restored.broker.hostCall('mac', { action: 'bot_enablement' });
+  else await restored.broker.hostCall('mac', { ...turn, cause: { kind: 'person', messageId: 'new' } });
+  const reboot = enableOnly ? restored : fixture(false, 'codex', true, structuredClone(restored.state()));
+  reboot.advance(enableOnly ? 60_000 : 86_460_000); await reboot.fire();
+  reboot.advance(60_000); await reboot.fire();
+  const reports = reboot.broker.routines(ids.chief).filter(row => row.id === 'communication');
+  expect(reports).toHaveLength(1);
+  expect(reports[0]).toMatchObject({ runCount: 1, runs: [{ chain: run.chain, state: 'running' }], usage: [{ runs: 1 }] });
+  const workers = reboot.state().filter(team => team.task);
+  expect(workers).toHaveLength(1);
+  expect(workers[0]!.task!.brief).toContain(run.reportFacts!);
+  expect(reboot.seats.filter(seat => seat.task && seat.member.role === 'leader')).toHaveLength(persisted ? 0 : 1);
+});
+
+it('retries each inherited waiting chain at its own deadline and keeps an older worker through a full window', async () => {
+  const f = fixture(false, 'codex', true);
+  await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'm' }, tokens: 1 });
+  const state = structuredClone(f.state()), box = state.find(team => team.inbox?.botId === ids.chief)!.inbox!;
+  const report = box.routines!.find(item => item.id === 'communication')!;
+  delete report.dueAt;
+  report.runCount = 2;
+  report.runs = [1, 2].map(n => ({ n, trigger: 'schedule', state: 'waiting', chain: 'c_' + String(n).repeat(16),
+    dueAt: 900_000, model: report.model, tried: n === 1 ? 1_000_000 : 941_000, reportFacts: JSON.stringify({ delegatedLastDay: n }) }));
+  const restored = fixture(false, 'codex', true, state);
+  const tasks = () => restored.state().filter(team => team.task);
+  restored.advance(1000); await restored.fire();
+  expect(tasks().map(team => team.task!.brief)).toEqual([expect.stringContaining('"delegatedLastDay":2')]);
+  restored.advance(59_000); await restored.fire();
+  expect(tasks()).toHaveLength(2);
+  restored.edit(teams => {
+    const live = teams.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines!.find(item => item.id === 'communication')!;
+    while (live.runs.length < 20) live.runs.push({ n: ++live.runCount, state: 'done', dueAt: 900_000, trigger: 'schedule' });
+    live.dueAt = 1_061_000;
+  });
+  const next = fixture(false, 'codex', true, structuredClone(restored.state()));
+  next.advance(61_000); await next.fire();
+  const runs = next.broker.routines(ids.chief).find(item => item.id === 'communication')!.runs;
+  expect(runs).toHaveLength(20);
+  expect(runs.slice(0, 2).map(run => [run.n, run.state])).toEqual([[1, 'running'], [2, 'running']]);
+  expect(runs.at(-1)).toMatchObject({ state: 'skipped', reason: 'overlap' });
+  expect(next.state().filter(team => team.task?.state === 'working')).toHaveLength(2);
+  expect(next.seats).toEqual([]);
 });

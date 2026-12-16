@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_INSTRUCTIONS_VERSION, isTeam, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { BOT_INSTRUCTIONS_VERSION, busyNoteText, isTeam, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { inboxMessageId } from './message-receipts.js';
 import { TeamBroker } from './teams.js';
 import { savedTeamProblem, type SavedTeam } from './team-delivery.js';
@@ -182,6 +182,59 @@ describe('bot inbox handoff', () => {
     expect(work.runs.at(-1)).toEqual({ ...current.inbox!.routines![0]!.runs[19], n: 40 });
     expect([...archive.runs, ...work.runs].map(row => row.n).sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
     expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
+  });
+
+  it.each(['communication', 'future-system'])('joins %s beside work and review once across restarts', async id => {
+    const f = fixture('Check messages.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.members[0]!.nativeSessionId = 'previous';
+    old.messages = [{ ...old.messages[0]!, id: 'obsolete', steer: true, text: busyNoteText({ turnMs: 60_000, stepMs: 0 }) }];
+    const name = id === 'communication' ? 'Communication report' : 'Another system routine';
+    for (const [i, team] of [old, current].entries()) {
+      const base = { by: 'system' as const, anchor: i, schedule: { kind: 'quiet' as const, minutes: 15 }, runCount: 1, runs: [] };
+      team.inbox!.routines = [
+        { ...base, id: 'work', name: 'work', work: true },
+        { ...base, id: 'review', name: 'review', review: true },
+        { ...base, id, name, schedule: { kind: 'every', minutes: 1440 }, model: i ? 'gpt-6' : 'gpt-6-luna', dueAt: i ? 0 : 50,
+          usage: [{ day: '2026-12-16', runs: 1, usd: 1, tokens: 10 }],
+          runs: [{ n: 1, chain: 'c_' + String(i).repeat(16), trigger: 'schedule', dueAt: i,
+            ...(i ? { state: 'running' as const, startedAt: 1 } : { state: 'waiting' as const, tried: 1, reportFacts: '{"delegatedLastDay":1}' }) }] },
+      ];
+      team.inbox!.firstReplies = [i + 10];
+      team.inbox!.busyViolations = Array.from({ length: 30 }, (_, n) => i * 30 + n);
+    }
+    f.seed(old);
+    await f.poll();
+    const restored = fixture('Check messages.');
+    for (const team of structuredClone(f.inboxes()).reverse()) restored.seed(team);
+    await restored.poll();
+    await restored.poll();
+    const [retired, active] = restored.inboxes();
+    expect(active!.inbox!.routines!.map(row => [row.id, row.runCount])).toEqual([['work', 2], ['review', 2], [id, 2]]);
+    expect(active!.inbox!.routines![2]).toMatchObject({ model: 'gpt-6', dueAt: 50, usage: [{ runs: 2, usd: 2, tokens: 20 }],
+      runs: [old.inbox!.routines![2]!.runs[0], { ...current.inbox!.routines![2]!.runs[0], n: 2 }] });
+    expect(active!.inbox!.firstReplies).toEqual([10, 11]);
+    expect(active!.inbox!.busyViolations).toHaveLength(50);
+    expect([...retired!.inbox!.busyViolations!, ...active!.inbox!.busyViolations!]).toEqual(Array.from({ length: 60 }, (_, n) => n));
+    expect(active!.messages.some(message => message.id === 'obsolete')).toBe(false);
+    expect(restored.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
+  });
+
+  it.each(['person', 'bot'] as const)('protects a %s routine with the report name during upgrade', async by => {
+    const f = fixture('Check messages.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.members[0]!.nativeSessionId = 'previous';
+    const report = { id: 'communication', name: 'Communication report', by: 'system' as const, schedule: { kind: 'every' as const, minutes: 1440 }, anchor: 1, runCount: 0, runs: [] };
+    current.inbox!.routines = [report];
+    old.inbox!.routines = [{ ...report, id: 'custom', by, prompt: 'Keep this prompt.' }];
+    f.seed(old);
+    const before = structuredClone(f.inboxes());
+    await expect(f.poll()).rejects.toThrow('Inbox handoff conflict: routine name Communication report');
+    expect(f.inboxes()).toEqual(before);
   });
 
   it.each(['person', 'bot'] as const)('refuses to fold a %s routine into system work', async by => {

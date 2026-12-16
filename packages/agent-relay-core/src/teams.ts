@@ -107,7 +107,7 @@ export class TeamBroker {
     if (ports.tasks) this.tasks = new TaskGroups({ ports, change: update => this.change(update), provision: (teamId, memberId) => this.provision(teamId, memberId) }, ports.tasks);
     if (ports.assistants) {
       const lent = { ports, change: <T>(update: (teams: SavedTeam[]) => T) => this.change(update), provision: (teamId: string, memberId: string) => this.provision(teamId, memberId) };
-      this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone)); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
+      this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone), () => this.work?.arm()); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(), nameOf: key => accountDirectory(ports.assistants!.groups()).find(item => item.key === key)?.name,
         review: { available: (hostId, providerId) => ports.tasks?.readOnly?.(hostId, providerId) === true, on: () => this.unattended.settings().reflection !== false,
           models: seat => ports.assistants!.models?.(seat.hostId, seat.providerId, seat.nativeSessionId ?? '') ?? Promise.resolve(undefined), prices: () => this.unattended.settings(),

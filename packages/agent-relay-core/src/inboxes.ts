@@ -22,7 +22,7 @@ export interface MissionSet { setBy: MissionSetter }
 
 export class BotInboxes {
   /** account: what the account shares with a bot of a provider (facts about the person, the time zone, skills its CLI cannot load); part of the standing instructions. */
-  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports?: Pick<AssistantPorts, 'placeBot'>, private readonly account: (providerId: string) => AccountContext = () => ({})) {}
+  constructor(private readonly broker: AssistantBrokerPorts, private readonly ports?: Pick<AssistantPorts, 'placeBot'>, private readonly account: (providerId: string) => AccountContext = () => ({}), private readonly onPrepared?: () => void) {}
   /** The account's Style, which every bot's standing text starts with. */
   style(): string | undefined { return this.account('').style; }
   private sessionKey(hostId: string, providerId: string, nativeSessionId: string): string | undefined {
@@ -188,7 +188,11 @@ export class BotInboxes {
       // The time zone alone wakes no bot: a deployment sends nothing until the account shares facts or skills with it.
       return sent ? sent !== instructionsHash(standingMission(bot.mission, bot.guidance), bot, account.style, account.launchPolicy) : !!bot.mission || !!bot.guidance || !!account.style || !!account.launchPolicy || !!bot.personality || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;
     });
-    if (pending(this.broker.ports.read()).length) await this.broker.change(teams => { const now = this.broker.ports.now(); for (const bot of pending(plain(teams))) this.prepare(teams, bot, now); });
+    if (pending(this.broker.ports.read()).length) {
+      await this.broker.change(teams => { const now = this.broker.ports.now(); for (const bot of pending(plain(teams))) this.prepare(teams, bot, now); });
+      // An archiving predecessor had no active timer. Recompute deadlines after committing the transfer.
+      this.onPrepared?.();
+    }
     // Binding a main session where it is never creates anything, so a Host that was offline is asked again at its next poll.
     for (const bot of bots) await this.bind(bot);
   }

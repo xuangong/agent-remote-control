@@ -122,10 +122,13 @@ function syncWorkRoutine(inbox: SavedTeam, now: number): void {
 }
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
 const stirsAt = (routine: Routine): number => {
-  const running = routine.runs.find(run => run.state === 'running'), overdue = running ? (running.startedAt ?? running.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1 : Infinity;
-  if (routine.paused || routine.finished) return overdue;
-  const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined);
-  return Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity, retry ? retry.tried! + SUB_RETRY_MS : Infinity, overdue);
+  // A handoff can leave several pending runs, numbered by seat rather than by deadline.
+  let due = routine.paused || routine.finished ? Infinity : Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity);
+  for (const run of routine.runs) {
+    if (run.state === 'running') due = Math.min(due, (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1);
+    if (!routine.paused && !routine.finished && run.state === 'waiting' && run.tried !== undefined) due = Math.min(due, run.tried + SUB_RETRY_MS);
+  }
+  return due;
 };
 const settled = (inbox: SavedTeam) => !inbox.messages.some(pendingTeamMessage);
 const clockText = (instant: number, zone: string) => { const local = localTime(instant, zone), pad = (value: number) => String(value).padStart(2, '0'); return `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][local.weekday - 1]} ${pad(local.hour)}:${pad(local.minute)}`; };
@@ -573,7 +576,13 @@ export class BotRoutines {
     try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the skip stays recorded. */ }
   }
   private skip(routine: Routine, dueAt: number, now: number, reason: string, trigger: RoutineRun['trigger'] = 'schedule'): void {
-    routine.runs = [...routine.runs, { n: ++routine.runCount, trigger, dueAt, state: 'skipped' as const, endedAt: now, reason, ...(routine.work ? { outcome: 'skipped' as const } : {}) }].slice(-ROUTINE_RUNS_KEPT);
+    // The oldest retained run can still own a worker after a handoff. Evict only settled history.
+    if (routine.runs.length >= ROUTINE_RUNS_KEPT) {
+      const settled = routine.runs.findIndex(run => run.state !== 'waiting' && run.state !== 'running');
+      if (settled < 0) return;
+      routine.runs.splice(settled, 1);
+    }
+    routine.runs.push({ n: ++routine.runCount, trigger, dueAt, state: 'skipped', endedAt: now, reason, ...(routine.work ? { outcome: 'skipped' as const } : {}) });
   }
   /**
    * A run of a routine failed, or a due time was skipped because the run before it was still at work: the bot is told once for that cause, with what
@@ -732,14 +741,24 @@ export class BotRoutines {
           routine.runs = settledRuns(inbox, routine, now);
           for (const run of routine.runs) if (run.state === 'failed' && before.get(run.n) !== 'failed' && run.reason !== 'withdrawn') this.trouble(inbox, routine, run, now);
           // A run that could not start in its sub-session is tried again, with the due times that passed since counted in it.
-          const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined && run.tried + SUB_RETRY_MS <= now);
-          if (retry && routine.review && now - retry.dueAt > REVIEW_HOST_AWAY_MS) {
-            // The computer stayed away too long for the review to be worth running: it ends, and the counters stay so the next quiet window reviews.
-            retry.state = 'failed'; delete retry.tried; retry.endedAt = now; retry.reason = 'host away';
-            box.review = { turns: Math.max(box.review?.turns ?? 0, 6) };
-            continue;
+          if (routine.paused || routine.finished) continue;
+          for (const retry of routine.runs) {
+            if (retry.state !== 'waiting' || retry.tried === undefined || retry.tried + SUB_RETRY_MS > now) continue;
+            // A worker can commit before its acknowledgement. Its chain survives a change of owner session.
+            const saved = retry.chain && plain(teams).find(team => team.task && routineRunChain(team) === retry.chain);
+            if (saved && saved.members[0]?.creation === 'ready') {
+              delete retry.tried; delete retry.payloads; delete retry.reportFacts;
+              retry.state = 'running'; retry.startedAt = saved.createdAt;
+              continue;
+            }
+            if (routine.review && now - retry.dueAt > REVIEW_HOST_AWAY_MS) {
+              retry.state = 'failed'; delete retry.tried; retry.endedAt = now; retry.reason = 'host away';
+              box.review = { turns: Math.max(box.review?.turns ?? 0, 6) };
+              continue;
+            }
+            retry.tried = now;
+            this.subs.push(this.subStart(inbox, routine, retry, this.frame(inbox, teams, routine, retry, now)));
           }
-          if (retry) { retry.tried = now; this.subs.push(this.subStart(inbox, routine, retry, this.frame(inbox, teams, routine, retry, now))); }
           if (routine.dueAt === undefined || routine.dueAt > now) continue;
           if (routine.review) { this.reviewDue(inbox, teams, routine, now, started); continue; }
           if (routine.work) { this.workDue(inbox, teams, routine, now, started); continue; }

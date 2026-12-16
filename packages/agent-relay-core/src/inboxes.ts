@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { coreInstructions, standingMission, type MissionSetter, firstReplySummary, keepFirstReply, type FirstReplySummary, standingDelta, toldOf, type AccountContext, type BotFact, nativeSessionRefKey, standingInstructionsText, workLogLine, workLogText, WORK_LOG_ANSWER_LIMIT, WORK_LOG_KEEP, WORK_LOG_QUESTION_LIMIT, type TeamMember, type WorkLogEntry } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
+import { handoffInbox } from './inbox-handoff.js';
 import { plain } from './drafts.js';
 import { assistantSeat, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
 import { pruneCoordination } from './coordination-retention.js';
@@ -31,6 +32,11 @@ export class BotInboxes {
   current(teams: readonly SavedTeam[], bot: Assistant): SavedTeam | undefined {
     const key = this.sessionKey(bot.hostId, bot.providerId, bot.nativeSessionId);
     const mine = teams.filter(team => team.inbox?.botId === bot.key && team.status === 'active');
+    const exact = mine.find(team => {
+      const seat = team.members[0]!;
+      return seat.hostId === bot.hostId && seat.providerId === bot.providerId && seat.nativeSessionId === bot.nativeSessionId;
+    });
+    if (exact || key === undefined) return exact;
     return mine.find(team => this.sessionKey(team.members[0]!.hostId, team.members[0]!.providerId, team.members[0]!.nativeSessionId!) === key)
       // A move gives the inbox its new seat just before the bot's view is bound to it: in between, the inbox is found by the session it moved from.
       ?? mine.find(team => { const from = team.inbox!.moves?.at(-1)?.from; return !!from && this.sessionKey(from.hostId, from.providerId, from.nativeSessionId) === key; });
@@ -50,7 +56,6 @@ export class BotInboxes {
   open(teams: SavedTeam[], bot: Assistant, now: number): SavedTeam | undefined {
     let inbox = this.current(teams, bot);
     if (!inbox) {
-      for (const stale of teams) if (stale.inbox?.botId === bot.key && stale.status === 'active') { stale.status = 'archiving'; stale.revision++; stale.updatedAt = now; }
       pruneCoordination(teams, 1);
       if (plain(teams).length >= ACCOUNT_TEAM_LIMIT) return undefined;
       inbox = { id: randomUUID(), operationId: digest(['inbox', bot.key, now]), revision: 1, title: `${bot.name}'s inbox`, status: 'active',
@@ -58,6 +63,8 @@ export class BotInboxes {
         members: [assistantSeat(bot, now)], messages: [], inbox: { botId: bot.key }, createdAt: now, updatedAt: now };
       teams.push(inbox);
     }
+    const predecessors = teams.filter(team => team.id !== inbox.id && team.inbox?.botId === bot.key && team.status !== 'archived');
+    for (const stale of predecessors.sort((a, b) => b.createdAt - a.createdAt)) handoffInbox(stale, inbox, now);
     return inbox;
   }
   /** A turn the person started in the bot's main session ended: how long they waited for its first word joins the latest (`first-reply.ts`). */
@@ -173,7 +180,9 @@ export class BotInboxes {
     // Only a standing bot, one with a bot id, has an inbox; a view without one is not told anything.
     const bots = directory.filter(bot => bot.key.startsWith('b_'));
     const pending = (teams: readonly SavedTeam[]) => bots.filter(bot => {
-      const sent = this.current(teams, bot)?.inbox?.instructions;
+      const current = this.current(teams, bot);
+      if (teams.some(team => team.inbox?.botId === bot.key && team.id !== current?.id && team.status !== 'archived' && !team.inbox.pending)) return true;
+      const sent = current?.inbox?.instructions;
       const account = this.account(bot.providerId);
       // The time zone alone wakes no bot: a deployment sends nothing until the account shares facts or skills with it.
       return sent ? sent !== instructionsHash(standingMission(bot.mission, bot.guidance), bot, account.style) : !!bot.mission || !!bot.guidance || !!account.style || !!bot.personality || !!bot.memory?.length || !!bot.primary || !!account.about?.length || !!account.skills?.length;

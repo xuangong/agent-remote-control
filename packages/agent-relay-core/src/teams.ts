@@ -230,7 +230,7 @@ export class TeamBroker {
     for (const team of this.ports.read()) if (team.inbox && team.status === 'active' && team.inbox.routines?.length) routines[team.inbox.botId] = this.work?.list(team.inbox.botId) ?? [];
     for (const team of this.ports.read()) if (team.inbox?.reviewLog?.length && team.status === 'active') reviews[team.inbox.botId] = structuredClone(team.inbox.reviewLog);
     void this.unattended.touch()?.catch(() => undefined);
-    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.inbox?.paused).map(team => team.inbox!.botId), routines };
+    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.status === 'active' && team.inbox?.paused).map(team => team.inbox!.botId), routines };
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
@@ -411,7 +411,7 @@ export class TeamBroker {
       await this.bots?.endRetired().catch(() => undefined);
     }
     if (call.action === 'poll') {
-      const now = this.ports.now(), shown = this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
+      const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.
         .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now));
       // A held input goes with the next input of its session, whichever team that input comes from.
@@ -564,7 +564,10 @@ export class TeamBroker {
           if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
-        if (call.action === 'settle') { taskSettled(team, message, now); recordReceipt(team, message, now); }
+        if (call.action === 'settle') { taskSettled(team, message, now);
+          // A late receipt names the original Team even after the bot's thread moved.
+          const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
+          recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now); }
         return message;
       }
       active(team);

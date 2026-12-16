@@ -534,7 +534,9 @@ export class TeamRuntime implements SessionRole {
       || message.status === 'accepted' && !['started', 'handled'].includes(message.acceptance ?? '')));
     const forgotten = new Set<LocalSeat>(), cancelled = new Set<LocalSeat>(), now = Date.now();
     for (const record of this.records) {
-      if (!(record.seat.task || record.seat.ask) || record.creation === 'dispatching' || Object.values(record.receipts).some(receipt => receipt.status === 'dispatching' || receipt.status === 'unknown')) continue;
+      // A retired inbox disappears from polls after the last claim settles. Keep its evidence until then.
+      if (record.seat.inbox && Object.values(record.receipts).some(receipt => receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? ''))) continue;
+      if (!(record.seat.task || record.seat.ask || record.seat.inbox) || record.creation === 'dispatching' || Object.values(record.receipts).some(receipt => receipt.status === 'dispatching' || receipt.status === 'unknown')) continue;
       const team = listed.find(item => item.id === record.seat.teamId);
       if (team) {
         this.missingTasks.delete(team.id);

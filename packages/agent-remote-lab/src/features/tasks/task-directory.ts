@@ -54,7 +54,7 @@ export const bringBackText = (card: SideCard, t: Translate): string => `${t('tim
 /** The sub-sessions and the bots' inboxes, as the Relay lists them. A sub-session's card opens its session the way the page opens any session. */
 export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker: TaskWorker) => void, act: TaskDirectory['act'] = async () => {}, groups: readonly WindowGroup[] = [], setChief?: TaskDirectory['setChief'], ask?: TaskDirectory['ask'], writeBoard?: TaskDirectory['writeBoard'], bringBack?: TaskDirectory['bringBack'], setPrimary?: TaskDirectory['setPrimary']): TaskDirectory {
   const standing = () => groups.flatMap(group => Object.entries(group.bots?.members ?? {}).flatMap(([viewId, item]) => item.botId ? [{ botId: item.botId, viewId, ...(item.picture ? { picture: item.picture } : {}), name: item.name ?? item.botId, ...(item.chief ? { chief: item.chief } : {}), ...(item.primary ? { primary: true } : {}) }] : []));
-  const inbox = (botId: string) => (tasks ?? []).find(team => team.inbox?.botId === botId);
+  const inbox = (botId: string) => (tasks ?? []).find(team => team.status === 'active' && team.inbox?.botId === botId);
   const subSession = (id: string) => (tasks ?? []).find(team => team.task?.subSessionId === id);
   /** Every page a standing bot keeps, newest write first, with the bot that holds it. */
   const pagesOf = (botId: string): PageView[] => {
@@ -87,7 +87,7 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     pagesOf,
     // The team pages of the bot whose main session this is and of its staff, which show as cards in the conversation.
     pages: from => {
-      const mine = (tasks ?? []).find(team => team.inbox && team.members[0]?.providerId === from.providerId && team.members[0].nativeSessionId === from.nativeSessionId)?.inbox?.botId;
+      const mine = (tasks ?? []).find(team => team.status === 'active' && team.inbox && team.members[0]?.providerId === from.providerId && team.members[0].nativeSessionId === from.nativeSessionId)?.inbox?.botId;
       if (!mine) return [];
       return [mine, ...standing().filter(bot => bot.chief === mine).map(bot => bot.botId)].flatMap(botId => pagesOf(botId).filter(page => page.team));
     },
@@ -128,7 +128,7 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     openBot: botId => { const worker = sessionOf(botId); if (worker) open(worker); },
     ...(writeBoard ? { writeBoard } : {}),
     // A standing bot's inbox is bound to its session; its board travels on it.
-    board: bot => [...(tasks ?? []).find(team => team.inbox && team.members[0]?.providerId === bot.providerId && team.members[0].nativeSessionId === bot.nativeSessionId)?.inbox?.board?.items ?? []]
+    board: bot => [...(tasks ?? []).find(team => team.status === 'active' && team.inbox && team.members[0]?.providerId === bot.providerId && team.members[0].nativeSessionId === bot.nativeSessionId)?.inbox?.board?.items ?? []]
       .sort((a: BoardItem, b: BoardItem) => b.updatedAt - a.updatedAt),
   };
 }

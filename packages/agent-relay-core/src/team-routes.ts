@@ -39,7 +39,7 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
     if (url.pathname === '/v1/remote/teams' || url.pathname === '/v1/remote/teams/create' || url.pathname === '/v1/remote/teams/ask' || url.pathname === '/v1/remote/teams/action') {
       requireOwner(subject);
       if (url.pathname === '/v1/remote/teams' && request.method === 'GET') {
-        try { return json(200, { teams: brokerState.teams.filter(team => hostAllowed(team.source.hostId, subject)).map(team => teams.readForClient(team.id)) }); }
+        try { return json(200, { teams: brokerState.teams.filter(team => (!team.inbox || team.status === 'active') && hostAllowed(team.source.hostId, subject)).map(team => teams.readForClient(team.id)) }); }
         catch (error) { return json(409, { error: error instanceof Error ? error.message : 'Team request failed.' }); }
       }
       if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });

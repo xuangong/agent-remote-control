@@ -67,9 +67,17 @@ export function joinBoardArchives(state: unknown, stored: unknown): unknown {
   return { ...state, tenants: state.tenants.map((tenant: any) => {
     const archives = record(tenant) ? byAccount.get(tenant.namespace) : undefined;
     if (!archives || !Array.isArray(tenant.broker?.teams)) return tenant;
+    // A legacy split may have two boards. Attach the bot's single archive once, to the board furthest through its keys.
+    const owners = new Map<string, SavedTeam>();
+    for (const team of tenant.broker.teams) {
+      const box = team?.inbox;
+      if (!box?.board || team.status === 'archived') continue;
+      const owner = owners.get(box.botId);
+      if (!owner || owner.inbox!.board!.next < box.board.next) owners.set(box.botId, team);
+    }
     return { ...tenant, broker: { ...tenant.broker, teams: tenant.broker.teams.map((team: any) => {
       const items = archives.get(team?.inbox?.botId), board = team?.inbox?.board;
-      if (!items || !record(board) || !Array.isArray(board.items)) return team;
+      if (!items || owners.get(team?.inbox?.botId) !== team || !record(board) || !Array.isArray(board.items)) return team;
       const live = new Set(board.items.map((item: { key: number }) => item.key)), archive = items.filter(item => !live.has(item.key));
       return archive.length ? { ...team, inbox: { ...team.inbox, board: { ...board, archive } } } : team;
     }) } };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOT_INSTRUCTIONS_VERSION, isTeam, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { inboxMessageId } from './message-receipts.js';
 import { TeamBroker } from './teams.js';
 import type { SavedTeam } from './team-delivery.js';
 
@@ -20,7 +21,9 @@ function fixture(mission?: string) {
   });
   const inboxes = () => state.filter(team => team.inbox);
   const poll = () => broker.hostCall('mac', { action: 'bot_enablement' });
-  return { broker, details, inboxes, poll };
+  const binding = groups[0]!.window.views[0]!.binding!;
+  const call = (action: Record<string, unknown>) => broker.hostCall('mac', { ...action, owner: { providerId: binding.providerId, nativeSessionId: binding.nativeSessionId } } as never);
+  return { broker, details, inboxes, poll, binding, call, seed: (team: SavedTeam) => state.unshift(team) };
 }
 
 describe('bot inboxes', () => {
@@ -55,5 +58,68 @@ describe('bot inboxes', () => {
     const f = fixture();
     await f.broker.hostCall('linux', { action: 'bot_enablement' });
     expect(f.inboxes()).toEqual([]);
+  });
+});
+
+describe('bot inbox handoff', () => {
+  const item = (key: number) => ({ key, title: `Item ${key}`, status: 'open' as const, assignee: 'self', links: [], version: 4, changedAt: {}, updatedBy: botId, updatedAt: 1 });
+  const board = () => ({ next: 130, items: [6, 72, 105, 124, 126, 128, 129].map(item),
+    archive: [{ key: 1, title: 'Finished', status: 'done' as const, closedAt: 1 }], plan: { version: 43, text: 'Previous plan', changes: [] } });
+
+  it('moves queued input once, waits for claimed input on its original seat and records its late receipt on the new thread', async () => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const old = f.inboxes()[0]!, memberId = old.members[0]!.id;
+    const recent = ['m111111111111', 'm222222222222'].map(id => ({ id, operationId: id, from: 'b_' + '3'.repeat(32), hop: 1 }));
+    old.inbox!.recent = recent;
+    old.inbox!.board = board();
+    old.messages = recent.map(({ id }) => ({ from: memberId, to: memberId, text: id, createdAt: 1, id: inboxMessageId(old.id, id), status: 'queued' }));
+    const address = { teamId: old.id, memberId, messageId: old.messages[0]!.id };
+    await f.broker.hostCall('mac', { action: 'claim', ...address });
+    Object.assign(f.binding, { providerId: 'fixture', nativeSessionId: 'next' });
+    await f.poll();
+    await f.poll();
+    const active = f.inboxes().filter(team => team.status === 'active');
+    expect(active).toHaveLength(1);
+    const current = active[0]!;
+    expect(current.inbox!.board).toEqual(board());
+    expect(current.messages.filter(message => message.text.startsWith('m'))).toEqual([expect.objectContaining({
+      text: recent[1]!.id, id: inboxMessageId(current.id, recent[1]!.id), to: current.members[0]!.id, from: current.members[0]!.id })]);
+    expect(f.inboxes()[0]).toMatchObject({ status: 'archived', messages: [{ status: 'dispatching' }] });
+    await f.broker.hostCall('mac', { action: 'settle', ...address, outcome: 'accepted', acceptance: 'handled' });
+    expect(f.inboxes()[1]!.inbox!.recent![0]).toMatchObject({ seen: 1, steered: true });
+    expect(await f.broker.hostCall('mac', { action: 'poll' })).toMatchObject([{ id: current.id }]);
+  });
+
+  it.each(['archiving', 'active'] as const)('repairs a legacy %s predecessor even if the current seat already has instructions', async status => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = status;
+    old.members[0]!.nativeSessionId = 'previous';
+    old.inbox!.board = board();
+    const plan = { version: 2, text: 'Current plan', changes: [{ at: 2, by: botId, why: 'Updated' }] };
+    current.inbox!.board = { next: 1, items: [], plan };
+    f.seed(old);
+    await f.poll();
+    await f.poll();
+    expect(f.inboxes()[0]).toMatchObject({ status: 'archived', inbox: { board: { plan: board().plan } } });
+    expect(await f.call({ action: 'board' })).toMatchObject({ plan, items: board().items.map(({ key }) => ({ key })), archived: 1 });
+    expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 130 }] });
+  });
+
+  it('refuses a key conflict without changing either inbox', async () => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = 'archiving';
+    old.inbox!.board = board();
+    current.inbox!.board = { next: 7, items: [{ ...item(6), title: 'Other' }] };
+    f.seed(old);
+    const saved = structuredClone(f.inboxes());
+    await expect(f.poll()).rejects.toThrow('Inbox handoff conflict: board item 6');
+    expect(f.inboxes()).toEqual(saved);
   });
 });

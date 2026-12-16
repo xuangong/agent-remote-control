@@ -1,5 +1,5 @@
 /** Transfer bot-owned state in the same draft that opens the successor. Claims stay with their original receipt address. */
-import { BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type TeamInbox } from '@orchardworks/agent-remote-protocol';
+import { BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { inboxMessageId } from './message-receipts.js';
 import { assertTeamQueueCapacity, savedTeamProblem, type SavedTeam } from './team-delivery.js';
@@ -27,11 +27,26 @@ function transferBoard(before: Board, after: Board): Board {
   return { next, items, ...(archive.length ? { archive } : {}), ...(plan ? { plan } : {}) };
 }
 
+// Counting a turn creates a review schedule even on a new, otherwise empty inbox. Its anchor is local to that seat.
+function schedules(before: Routine[], after: Routine[]): Routine[] {
+  const inherited = before.find(item => item.review);
+  const fresh = after.find(item => item.review);
+  if (inherited && fresh && inherited.by === 'system' && fresh.by === 'system' && fresh.runCount === 0 && !fresh.runs.length && !fresh.paused && !fresh.usage && !fresh.carry) {
+    const { anchor: _anchor, dueAt, runCount: _count, runs: _runs, ...config } = fresh;
+    if (Object.entries(config).every(([key, value]) => JSON.stringify(inherited[key as keyof Routine]) === JSON.stringify(value))) {
+      if (!inherited.paused && dueAt !== undefined) inherited.dueAt = Math.min(inherited.dueAt ?? Infinity, dueAt);
+      after = after.filter(item => item !== fresh);
+    }
+  }
+  const all = combine(before, after, item => item.id, 'routine');
+  return combine([], all, item => item.name, 'routine name');
+}
+
 function transferHistory(before: TeamInbox, after: TeamInbox): void {
   if (before.board) after.board = transferBoard(before.board, after.board ?? { next: 1, items: [] });
   if (before.paused) after.paused = true;
   if (before.pages) after.pages = combine(before.pages, after.pages ?? [], page => page.pageId, 'page');
-  if (before.routines) after.routines = combine(before.routines, after.routines ?? [], routine => routine.id, 'routine');
+  if (before.routines) after.routines = schedules(before.routines, after.routines ?? []);
   if (before.memory) {
     if (after.memory && JSON.stringify(after.memory) !== JSON.stringify(before.memory)) conflict('memory');
     after.memory = before.memory;
@@ -74,6 +89,9 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
   if (problem) conflict(problem);
   old.messages = old.messages.filter(message => message.status !== 'queued');
   old.inbox = { botId: before.botId, ...(before.board?.plan ? { board: { next: before.board.next, items: [], plan: before.board.plan } } : {}) };
+  // A bounded view keeps the latest samples. Its overflow stays in the retired record.
+  if (before.worklog && after.worklog?.length === WORK_LOG_KEEP) old.inbox.worklog = before.worklog;
+  if (before.firstReplies && (after.firstReplies?.length ?? 0) === FIRST_REPLY_KEPT) old.inbox.firstReplies = before.firstReplies;
   old.status = 'archived';
   old.revision++; old.updatedAt = now;
   active.revision++; active.updatedAt = now;

@@ -535,6 +535,7 @@ export class TeamBroker {
       if (!visible(team)) fail(tasksUpgrade);
       if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
       if (call.action === 'presence') {
+        if (team.inbox && team.status !== 'active') return team.status;
         const before = self.activity;
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
         // A bot's session waits on the person while an interaction is pending; the other bots read it.
@@ -564,10 +565,12 @@ export class TeamBroker {
           if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
-        if (call.action === 'settle') { taskSettled(team, message, now);
+        if (call.action === 'settle') {
+          taskSettled(team, message, now);
           // A late receipt names the original Team even after the bot's thread moved.
           const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
-          recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now); }
+          recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);
+        }
         return message;
       }
       active(team);

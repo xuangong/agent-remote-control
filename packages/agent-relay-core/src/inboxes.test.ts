@@ -99,12 +99,16 @@ describe('bot inbox handoff', () => {
     old.status = status;
     old.members[0]!.nativeSessionId = 'previous';
     old.inbox!.board = board();
+    const review = { id: 'review', name: 'review', review: true as const, by: 'system' as const, schedule: { kind: 'quiet' as const, minutes: 15 }, anchor: 1, runs: [], runCount: 0 };
+    old.inbox!.routines = [{ ...review, runCount: 3 }];
+    current.inbox!.routines = [{ ...review, anchor: 2 }];
     const plan = { version: 2, text: 'Current plan', changes: [{ at: 2, by: botId, why: 'Updated' }] };
     current.inbox!.board = { next: 1, items: [], plan };
     f.seed(old);
     await f.poll();
     await f.poll();
     expect(f.inboxes()[0]).toMatchObject({ status: 'archived', inbox: { board: { plan: board().plan } } });
+    expect(f.inboxes()[1]!.inbox!.routines).toEqual([{ ...review, runCount: 3 }]);
     expect(await f.call({ action: 'board' })).toMatchObject({ plan, items: board().items.map(({ key }) => ({ key })), archived: 1 });
     expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 130 }] });
   });

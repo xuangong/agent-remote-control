@@ -54,7 +54,7 @@ import { initializeCodexTransport } from './initialize.js';
 import { CodexSessionRuntime, historyOverlapsNotifications, type CodexRawNotification } from './runtime.js';
 import type { CodexSharedRecoveryPlan } from './shared-recovery.js';
 import { bridgeableNamespace, declaredToolNamespaces, type CodexToolBridge, type CodexToolBridgeRegistration } from './tool-bridge.js';
-import { codexHostAccess, sandboxParams } from './host-access.js';
+import { codexHostAccess, executionConfig, sandboxParams } from './host-access.js';
 import { CODEX_GOAL_COMMAND, codexGoalOf, describeGoal, MAX_GOAL_OBJECTIVE, parseGoalRequest } from './goal.js';
 import { codexLimitResetsAt, mergeCodexRateLimits, type CodexRateLimits } from './usage-limit.js';
 
@@ -495,6 +495,7 @@ export class CodexAppServerSession implements AgentSession {
     prepare?: (transport: CodexAppServerTransport) => Promise<void>,
   ): Promise<CodexAppServerSession> {
     const stored = toStoredConfig(config, collaborationMode);
+    if (config.execution) stored.access = 'read_only';
     const session = new CodexAppServerSession(transport, stored, codexHome, undefined, restrictedNative, recoveryPlan);
     session.tools = bindAgentSessionTools(config.tools, () => session.assertOpen());
     session.bindNamespaces(config.toolNamespaces);
@@ -502,7 +503,7 @@ export class CodexAppServerSession implements AgentSession {
     await prepare?.(transport);
     const response = await transport.request('thread/start', {
       ...(session.tools.length || session.toolNamespaces.length ? { dynamicTools: codexDynamicTools(session.tools, session.toolNamespaces) } : {}),
-      config: { 'features.default_mode_request_user_input': true, ...host.config },
+      config: { 'features.default_mode_request_user_input': true, ...host.config, ...executionConfig(config.execution) },
       ...host.params,
       ...(stored.model ? { model: stored.model } : {}),
       ...(stored.cwd ? { cwd: stored.cwd } : {}),
@@ -559,7 +560,7 @@ export class CodexAppServerSession implements AgentSession {
     candidateKnown?: (handle: AgentPersistenceHandle) => Promise<void>,
   ): Promise<CodexAppServerSession> {
     const session = new CodexAppServerSession(transport, { systemPrompt: extensions.systemPrompt, instructions: extensions.instructions,
-      ...(extensions.access ? { access: extensions.access } : {}) }, codexHome, undefined, restrictedNative, recoveryPlan);
+      ...(extensions.execution ? { access: 'read_only' as const } : extensions.access ? { access: extensions.access } : {}) }, codexHome, undefined, restrictedNative, recoveryPlan);
     session.tools = bindAgentSessionTools(extensions.tools, () => session.assertOpen());
     session.bindNamespaces(extensions.toolNamespaces);
     await session.initialize();
@@ -570,8 +571,8 @@ export class CodexAppServerSession implements AgentSession {
       // Native forks inherit declarations from source metadata; only thread/start registers tools.
       ...(!boundary.beforeTurnId && (session.tools.length || session.toolNamespaces.length) ? { dynamicTools: codexDynamicTools(session.tools, session.toolNamespaces) } : {}),
       ...(sessionInstructions(session.config) ? { developerInstructions: sessionInstructions(session.config) } : {}),
-      config: { 'features.default_mode_request_user_input': true },
-      ...sandboxParams(extensions.access, restrictedNative),
+      config: { 'features.default_mode_request_user_input': true, ...executionConfig(extensions.execution) },
+      ...sandboxParams(session.config.access, restrictedNative),
     });
     session.setThreadFromResponse(response, boundary.beforeTurnId ? 'thread/fork' : 'thread/start');
     if (session.threadId === target.nativeSessionId) throw new Error('Codex did not create an independent prompt-edit branch.');
@@ -639,7 +640,7 @@ export class CodexAppServerSession implements AgentSession {
     }
     const stored = { ...parseStoredConfig(handle.opaque), ...(extensions.systemPrompt ? { systemPrompt: extensions.systemPrompt } : {}),
       ...(extensions.instructions !== undefined ? { instructions: extensions.instructions } : {}), ...(collaborationMode ? { collaborationMode } : {}),
-      ...(extensions.access ? { access: extensions.access } : {}) };
+      ...(extensions.execution ? { access: 'read_only' as const } : extensions.access ? { access: extensions.access } : {}) };
     const session = new CodexAppServerSession(transport, stored, codexHome, undefined, restrictedNative, recoveryPlan);
     session.tools = bindAgentSessionTools(extensions.tools, () => session.assertOpen());
     session.bindNamespaces(extensions.toolNamespaces);
@@ -672,7 +673,7 @@ export class CodexAppServerSession implements AgentSession {
     const resumeThread = (servers?: Record<string, unknown>) => transport.request('thread/resume', {
       threadId: handle.sessionId,
       excludeTurns: !hydrateEmpty,
-      config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config },
+      config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) },
       ...host.params,
       ...(stored.cwd ? { cwd: stored.cwd } : {}),
       ...(!expectedNativeSettings && stored.model ? { model: stored.model } : {}),

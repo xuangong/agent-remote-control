@@ -93,7 +93,7 @@ export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
 export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
-  background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
+  background?: { prioritizeInput?: boolean; ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
@@ -194,6 +194,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
    * person's own turn, input queued for the next turn, a session that cannot stop a turn and framed input change nothing.
    */
   const yieldFor = async (text: string, options: AgentMessageOptions | undefined): Promise<void> => {
+    // A steering adapter can deliver the person's input without canceling work in flight.
+    if (background?.prioritizeInput && session.capabilities.steer) return;
     if (!turnRunning || options?.delivery === 'next_turn' || !session.cancel || session.capabilities.cancel === false) return;
     if (causeOfTurn()?.kind !== 'framed' || inputCause({ text }).kind !== 'person') return;
     const ended = new Promise<void>(resolve => turnEnded.push(resolve));

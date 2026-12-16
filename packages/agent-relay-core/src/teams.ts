@@ -25,7 +25,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { COMMUNICATION_REPORT, botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -109,10 +109,10 @@ export class TeamBroker {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
-        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
+        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${routine.id === 'communication' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.quiet && start.name === COMMUNICATION_REPORT ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {

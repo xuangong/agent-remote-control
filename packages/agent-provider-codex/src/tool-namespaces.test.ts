@@ -21,7 +21,7 @@ function rollout(declared: string[] | undefined): string {
   return path;
 }
 
-async function harness(resume: boolean, namespaces: AgentSessionToolNamespace[], options: { declared?: string[]; failFirstResume?: string } = { declared: ['agent_remote'] }) {
+async function harness(resume: boolean, namespaces: AgentSessionToolNamespace[], options: { declared?: string[]; execution?: 'coordinate' | 'report'; failFirstResume?: string } = { declared: ['agent_remote'] }) {
   const path = rollout(options.declared);
   let resumes = 0;
   const native = createScriptedAppServer({
@@ -31,8 +31,8 @@ async function harness(resume: boolean, namespaces: AgentSessionToolNamespace[],
   });
   const provider = new CodexAppServerProvider({ spawn: () => native.child });
   const session = resume
-    ? await provider.resumeSession({ providerId: 'codex', sessionId: 'worker', opaque: '{}' }, { toolNamespaces: namespaces })
-    : await provider.createSession({ sessionId: 'local', toolNamespaces: namespaces });
+    ? await provider.resumeSession({ providerId: 'codex', sessionId: 'worker', opaque: '{}' }, { toolNamespaces: namespaces, ...(options.execution ? { execution: options.execution } : {}) })
+    : await provider.createSession({ sessionId: 'local', toolNamespaces: namespaces, ...(options.execution ? { execution: options.execution } : {}) });
   const lines = createInterface({ input: native.child.stdin });
   let next = 0;
   const call = (params: Record<string, unknown>) => {
@@ -114,5 +114,15 @@ it('opens the session without the MCP server when the user\'s Codex config alrea
   try {
     expect(h.native.requests.filter(request => request.method === 'thread/resume')).toHaveLength(2);
     expect(Object.keys(resumeConfig(h))).toEqual(['features.default_mode_request_user_input']);
+  } finally { await h.close(); }
+});
+
+it.each([false, true])('keeps role tools but removes shell and native writes for coordination (resume %s)', async resume => {
+  const h = await harness(resume, [namespace('ok')], { declared: ['agent_remote'], execution: 'coordinate' });
+  try {
+    expect(h.native.requests.find(r => r.method === (resume ? 'thread/resume' : 'thread/start'))?.params).toMatchObject({
+      config: { 'features.shell_tool': false, 'features.multi_agent': false }, sandbox: 'read-only', approvalPolicy: 'never',
+    });
+    expect(await h.call({ namespace: 'agent_remote', tool: 'call_for_support', arguments: { role: 'worker' } })).toMatchObject({ success: true });
   } finally { await h.close(); }
 });

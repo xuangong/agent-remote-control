@@ -509,6 +509,21 @@ export class BotTools {
       tool('pause_routine', 'Pause one of your routines (paused true) or resume it (paused false).', object({ name: { type: 'string', minLength: 1, maxLength: 60 }, paused: { type: 'boolean' } }, ['name', 'paused']),
         args => taskRequest({ action: 'pause_routine', owner: caller(), name: args.name, paused: args.paused })),
       tool('delete_routine', 'Delete one of your routines by name.', object({ name: { type: 'string', minLength: 1, maxLength: 60 } }, ['name']), args => taskRequest({ action: 'delete_routine', owner: caller(), name: args.name })),
+      tool('run_work', 'Run a build, test, development task or investigation. Execution automatically goes to one visible Codex sub-session here. Give its goal, only the context needed (including constraints and what already ran), acceptance evidence and a stable work_id. Retry an uncertain request only with the same work_id and inputs. Answer the person immediately. Use board, read_bot, read_sub_session and read_page directly for quick checks.',
+        object({ work_id: id, kind: { type: 'string', enum: ['build', 'test', 'development', 'investigation'] },
+          goal: { type: 'string', minLength: 1, maxLength: 1000 }, context: { type: 'string', minLength: 1, maxLength: 5000 },
+          acceptance: { type: 'string', minLength: 1, maxLength: 1000 } }, ['work_id', 'kind', 'goal', 'context', 'acceptance']),
+        async args => {
+          const ref = worker();
+          if (!this.mainBot(ref) || this.ports.answering?.(ref)) fail('Only a standing main session can hand off work.');
+          const readOnly = args.kind === 'investigation';
+          if (readOnly && !this.ports.readOnly?.('codex')) fail('This Host cannot run a read-only Codex investigation.');
+          const operationId = createHash('sha256').update(JSON.stringify(['run_work', nativeSessionRefKey(ref), args.work_id])).digest('hex');
+          const prompt = [`Goal: ${args.goal}`, `Context and limits: ${args.context}`, `Acceptance: ${args.acceptance}`,
+            'Report evidence and any remaining work. Do not repeat completed actions or delegate again. Do not assume approvals.'].join('\n');
+          return taskRequest({ action: 'create_sub_session', owner: caller(), operationId, name: `${args.kind}: ${args.goal}`.replace(/\s+/g, ' ').slice(0, SUB_SESSION_NAME_LIMIT),
+            prompt, provider: 'codex', ...cause(), ...(readOnly ? { workspace: 'read_only' as const } : {}) });
+        }),
       tool('open_room', 'Open a room: a conversation of you and other assistants of this account (by name) about a topic, for a set number of minutes. The topic is your first message; the room then asks one member at a time to speak, with the messages it has not seen, and you are asked again when there is something new. The person sees the room and may write in it.',
         object({ name: { type: 'string', minLength: 1, maxLength: 120 }, topic: { type: 'string', minLength: 1, maxLength: ASSISTANT_MESSAGE_LIMIT },
           members: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 300 }, minItems: 1, maxItems: 7 }, minutes: { type: 'integer', minimum: 1, maximum: ROOM_MINUTES_LIMIT }, operationId: id }, ['name', 'topic', 'members', 'minutes']),

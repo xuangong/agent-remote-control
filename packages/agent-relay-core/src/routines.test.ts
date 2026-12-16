@@ -11,7 +11,7 @@ const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revis
   binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false, providerId = 'claude') {
+function fixture(brokenSeats = false, providerId = 'claude', reports = false) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const seats: TeamSeat[] = [];
@@ -25,7 +25,7 @@ function fixture(brokenSeats = false, providerId = 'claude') {
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => (seats.push(seat), { ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
-    tasks: { capable: () => true, assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
+    tasks: { capable: () => true, readOnly: (_, provider) => reports && provider === 'codex', assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
   });
   const as = (nativeSessionId: string) => ({ providerId, nativeSessionId });
@@ -875,4 +875,17 @@ describe('a routine that runs in a sub-session of its own', () => {
     const f = fixture();
     await expect(f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'routine:mine', name: 'Sneaky', prompt: 'Work.' })).rejects.toThrow('Only a routine\'s run has a routine operation id.');
   });
+});
+
+it('runs a daily aggregate-only report on read-only Codex without switching the main session', async () => {
+  const f = fixture(false, 'claude', true);
+  await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'm' }, tokens: 4, firstReplyMs: 70 });
+  f.advance(86_400_000);
+  await f.fire();
+  const report = f.state().find(team => team.task?.title === 'Communication report');
+  expect(report?.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna', access: 'read_only' });
+  expect(report?.task).toMatchObject({ quiet: true, brief: expect.stringContaining('"medianMs":70') });
+  expect(report?.task?.brief).toContain('"delegatedLastDay":0');
+  expect(f.routineInputs()).toEqual([]);
+  expect(f.state().every(isTeam)).toBe(true);
 });

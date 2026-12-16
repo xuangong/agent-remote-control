@@ -32,7 +32,9 @@ export function mainSessionBusy(facts: MainSessionBusyFacts): MainSessionBusy | 
   return { turnMs, stepMs, over: turn && step ? 'both' : turn ? 'turn' : 'step' };
 }
 
-const minutes = (ms: number) => Math.max(1, Math.floor(ms / 60_000));
+const minutes = (ms: number) => Math.floor(ms / 60_000);
+export const BUSY_REMINDER = 'Your main turn has reached 30 seconds. Answer the person first and consider delegating any remaining execution.';
+export const BUSY_REQUIRED = 'Your main turn has reached 60 seconds. Hand unfinished heavy work to a visible sub-session now. Do not stop or replay operations already in progress. Continue answering the person.';
 
 /** The line that follows the frame of the note. */
 export const BUSY_GUIDANCE = 'Your main session should be free to answer. Move this work to a sub-session (create_sub_session) or run it in the background, then answer what waits.';
@@ -40,6 +42,6 @@ export const BUSY_GUIDANCE = 'Your main session should be free to answer. Move t
 export const busyFrame = /^\[Busy in main session · (\d+) min in this turn · (\d+) min in this step\]$/;
 
 /** The note a bot reads, once per turn, when its own main session has been busy too long. */
-export function busyNoteText(busy: MainSessionBusy): string {
-  return `[Busy in main session · ${minutes(busy.turnMs)} min in this turn · ${minutes(busy.stepMs)} min in this step]\n${BUSY_GUIDANCE}`;
+export function busyNoteText(busy: Pick<MainSessionBusy, 'turnMs' | 'stepMs'> & Partial<Pick<MainSessionBusy, 'over'>>): string {
+  return `[Busy in main session · ${minutes(busy.turnMs)} min in this turn · ${minutes(busy.stepMs)} min in this step]\n${busy.turnMs >= 60_000 ? BUSY_REQUIRED : BUSY_REMINDER}`;
 }

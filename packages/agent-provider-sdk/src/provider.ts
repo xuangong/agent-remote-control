@@ -138,6 +138,8 @@ export interface AgentSessionToolNamespace {
   deferred?: boolean;
 }
 export interface AgentSessionExtensions {
+  /** Restrict local execution while retaining the Host's role tools. Applied per attachment by supporting adapters. */
+  execution?: 'coordinate' | 'report';
   tools?: readonly AgentSessionTool[];
   /** Additional role instructions. Preserve the provider's native base prompt and policy. */
   instructions?: string;

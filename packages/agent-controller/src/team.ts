@@ -11,7 +11,7 @@ import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -376,7 +376,7 @@ export class TeamRuntime implements SessionRole {
     if (seat.inbox) {
       const bots = this.access.botTools?.(actual);
       const instructions = `${botInstructions(seat.inbox.mission)} ${locationInstructions(seat)}`;
-      return this.access.toolNamespaces?.(member.providerId) ? { instructions, ...(bots ? { toolNamespaces: [bots] } : {}) } : { instructions, ...(bots ? { tools: bots.tools } : {}) };
+      return this.access.toolNamespaces?.(member.providerId) ? { instructions, execution: 'coordinate', ...(bots ? { toolNamespaces: [bots] } : {}) } : { instructions, execution: 'coordinate', ...(bots ? { tools: bots.tools } : {}) };
     }
     // A bot's answer session: its bot's mission and memory, and its tools, which the Relay narrows to reading, the board and the memory.
     if (seat.ask) {
@@ -387,6 +387,10 @@ export class TeamRuntime implements SessionRole {
     }
     if (seat.task) {
       // A sub-session is no bot: it has its own few tools (report, read its bot's conversation, the board items it owns) and no bot instructions.
+      if (seat.task.routine && seat.task.quiet && seat.task.title === COMMUNICATION_REPORT) {
+        if (member.providerId !== 'codex' || member.access !== 'read_only') throw new Error('Communication reports need read-only Codex.');
+        return { execution: 'report', access: 'read_only', instructions: 'Summarize the supplied counts only. No decisions, actions, tools or recommendations. Return the summary in final text.' };
+      }
       const sub = this.access.botTools?.(actual, seat.task.routine ? 'routine' : 'sub');
       const instructions = `${subSessionInstructions(seat)} ${locationInstructions(seat)}`;
       const access = member.access ? { access: member.access } : {};
@@ -512,7 +516,7 @@ export class TeamRuntime implements SessionRole {
             } else { await this.dispatch([{ record, team, message }], lease, target); dispatched = !!record.seat.task; }
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
-          const interaction = working ? pendingInteraction(lease) : undefined;
+          const interaction = working || record.seat.inbox ? pendingInteraction(lease) : undefined;
           const busy = !idle(lease), stepForMs = busy && record.seat.inbox ? Math.max(0, Date.now() - (held.stepAt ?? Date.now())) : undefined;
           if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }) });
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }

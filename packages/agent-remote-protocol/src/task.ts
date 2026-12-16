@@ -3,7 +3,7 @@ import { Value } from '@sinclair/typebox/value';
 import { BotId, SubSessionId } from './bots.js';
 import type { Team } from './team.js';
 import { FORK_CONTEXT_LIMIT, FORK_TURNS_LIMIT } from './session-context.js';
-import { BUSY_GUIDANCE, busyFrame } from './main-session-busy.js';
+import { BUSY_GUIDANCE, BUSY_REMINDER, BUSY_REQUIRED, busyFrame } from './main-session-busy.js';
 import { withFallback } from './tolerant-read.js';
 
 /**
@@ -513,7 +513,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
   const chief = chiefChangedFrame.exec(lines[0] ?? '');
   if (chief) return lines.length === 1 ? { kind: 'chief_changed', body: chief[1]! } : undefined;
   const busy = busyFrame.exec(lines[0] ?? '');
-  if (busy) return lines.length === 2 && lines[1] === BUSY_GUIDANCE ? { kind: 'busy', turnMinutes: Number(busy[1]), stepMinutes: Number(busy[2]) } : undefined;
+  if (busy) return lines.length === 2 && [BUSY_GUIDANCE, BUSY_REMINDER, BUSY_REQUIRED].includes(lines[1]!) ? { kind: 'busy', turnMinutes: Number(busy[1]), stepMinutes: Number(busy[2]) } : undefined;
   const stopped = stoppedFrame.exec(lines[0] ?? '');
   if (stopped) return lines.length === 1 ? { kind: 'stopped', by: stopped[1]!, body: stopped[2]! } : undefined;
   const restarted = restartedFrame.exec(lines[0] ?? '');

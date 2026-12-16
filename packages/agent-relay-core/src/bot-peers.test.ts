@@ -93,17 +93,35 @@ describe('peer status in list_bots', () => {
     expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working', for: '1 min', queued_input: 2 });
   });
 
-  it('shows a main session busy too long, one step over 2 min or one turn over 10 min, and tells the bot once in that turn (operating model 2.5)', async () => {
+  it('reminds once at 30s, requires handoff at 60s and records one violation strictly after 120s, excluding approvals', async () => {
+    const f = fixture();
+    await f.say('Tracker');
+    const poll = async (ms: number, waiting?: string) => { f.advance(ms); await f.presence(ids.tracker, 'busy', waiting, 0); };
+    const notes = () => f.inbox(ids.tracker).messages.filter(m => m.text.startsWith('[Busy in main session'));
+    const violations = () => f.inbox(ids.tracker).inbox!.busyViolations ?? [];
+    await poll(0, 'Approve?'); await poll(150_000, 'Approve?');
+    await poll(0); await poll(29_999);
+    expect(notes()).toHaveLength(0);
+    await poll(1); await poll(29_999);
+    expect(notes().map(m => m.text)).toEqual([expect.stringContaining('30 seconds')]);
+    await poll(1); await poll(60_000);
+    expect(notes().map(m => m.text)).toEqual([expect.stringContaining('30 seconds'), expect.stringContaining('60 seconds')]);
+    expect(violations()).toEqual([]);
+    await poll(1); await poll(5000);
+    expect(violations()).toHaveLength(1);
+  });
+
+  it('shows a main session busy too long, one step over 2 min or one turn over 10 min, and escalates in that turn (operating model 2.5)', async () => {
     const f = fixture();
     const notes = () => f.inbox(ids.tracker).messages.filter(message => message.text.startsWith('[Busy in main session'));
     await f.say('Tracker'); await f.presence(ids.tracker, 'busy', undefined, 0);
     // Steps that keep moving: the turn is long only after 10 min.
     for (let minute = 1; minute <= 9; minute++) { f.advance(60_000); await f.presence(ids.tracker, 'busy', undefined, 30_000); }
     expect(await f.peer(ids.tracker)).toMatchObject({ status: 'working' });
-    expect(notes()).toEqual([]);
+    expect(notes()).toHaveLength(1);
     f.advance(61_000); await f.presence(ids.tracker, 'busy', undefined, 30_000);
     expect(await f.peer(ids.tracker)).toMatchObject({ status: 'busy in main session', for: '10 min', step: '30 s' });
-    expect(notes()).toEqual([expect.objectContaining({ steer: true, text: expect.stringContaining('[Busy in main session · 10 min in this turn · 1 min in this step]') })]);
+    expect(notes()).toEqual([expect.objectContaining({ steer: true, text: expect.stringContaining('60 seconds') })]);
     // Once per turn: the next report says nothing again; a new turn may be told again.
     f.advance(60_000); await f.presence(ids.tracker, 'busy', undefined, 90_000);
     expect(notes()).toHaveLength(1);

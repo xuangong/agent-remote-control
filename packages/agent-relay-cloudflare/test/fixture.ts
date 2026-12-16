@@ -42,6 +42,7 @@ async function buildBundles(options: { actualEntry?: true; completeCodec?: true;
       import { createHash } from 'node:crypto';
       import worker, { RelayObject } from './src/worker.ts';
       import { SqliteRelayStore } from './src/storage.ts';
+      import { readInboxRecovery } from './src/inbox-recovery.ts';
       import { createHostedRelay } from '@orchardworks/agent-relay-core';
       import { WorkerRelaySocket } from './src/socket.ts';
       ${options.conformance ? "import { runRelayStateStoreCase } from './test/relay-state-store-case.ts';" : ''}
@@ -59,6 +60,14 @@ async function buildBundles(options: { actualEntry?: true; completeCodec?: true;
         async fetch(request) {
           await this.fixtureReady;
           const path = new URL(request.url).pathname;
+          if (this.completeCodec && path === '/_fixture/codec/recovery') {
+            const { current, next } = await request.json();
+            await this.fixtureCodec.protectInboxHandoffs(current, next);
+            const sql = this.fixtureContext.storage.sql;
+            const rows = sql.exec('SELECT digest FROM relay_inbox_recovery').toArray();
+            const { receipt, backup } = readInboxRecovery(sql, rows[0].digest);
+            return Response.json({ count: rows.length, bookmark: !!receipt.bookmark, digest: receipt.digest, groups: backup.groups.length });
+          }
           if (this.completeCodec && path === '/_fixture/codec/seed') {
             try { await this.fixtureCodec.commit(await request.json()); await this.fixtureCore.close(); this.reopenCodec(); return new Response('ok'); }
             catch (error) { return new Response(String(error), { status: 500 }); }

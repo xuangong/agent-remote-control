@@ -1,3 +1,4 @@
+import { protectInboxHandoffs } from './inbox-recovery.js';
 import { createHmac } from 'node:crypto';
 import { SQL_READABLE_SNAPSHOT_FORMATS, SQL_SNAPSHOT_FORMAT, decodeSqlSnapshot, encodeSqlSnapshot, type SqlManifest, type SqlChunk, type SqlEncodedRecord, type SqlSnapshotFormat } from './storage-codec.js';
 import { emptyRelayState, hostedAuthStateConfig, hostedAuthStorageIdentity, HostedRecordCache, resolveHostedAuth, validateRelayState, type HostedAuthOptions, type HostedRecordCacheOptions, type HostedRelayState, type RelayStateCommitStats, type RelayStateStore, type StoredBoardArchives } from '@orchardworks/agent-relay-core';
@@ -102,6 +103,9 @@ export class SqliteRelayStore implements RelayStateStore {
     }
     this.boardArchives = archiveRows.length ? { initial: { version: 1, accounts: [...accounts.values()] } } : {};
     this.loaded = { records: manifests.length + legacyRows.length, bytes: manifests.reduce((total, row) => total + row.byte_length, 0), durationMs: performance.now() - started };
+  }
+  protectInboxHandoffs(current: HostedRelayState, next: HostedRelayState): Promise<void> {
+    return protectInboxHandoffs(this.storage, current, next, this.archiveRows);
   }
   async commit(state: HostedRelayState, boardArchives?: StoredBoardArchives): Promise<RelayStateCommitStats> {
     if (this.durabilityUnknown) throw new Error('Relay SQL durability is unknown.');

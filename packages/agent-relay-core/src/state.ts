@@ -96,6 +96,8 @@ export interface RelayStateStore {
    * Its commits then get the state without the archives, and the archives as their second argument.
    */
   boardArchives?: { initial?: unknown };
+  /** A refused inbox transfer leaves the current state available. The storage commit has not started yet. */
+  protectInboxHandoffs?(current: HostedRelayState, next: HostedRelayState): Promise<void>;
   /** Resolve only after the entire snapshot is durably and atomically committed. The state is frozen; never change it. */
   commit(state: HostedRelayState, boardArchives?: StoredBoardArchives): Promise<void | RelayStateCommitStats>;
   close?(): void | Promise<void>;
@@ -399,6 +401,8 @@ export function createRelayState(auth: HostedAuthOptions, storage: RelayStateSto
         if (next.successionAccounting) requireSuccessionEncodingCosts(successionEncodingCosts);
         if (successionEncodingCosts) assertSuccessionCapacity(next, successionEncodingCosts);
         const measured = performance.now();
+        // The mutation queue holds the old version stable until its recovery point is durable.
+        if (storage?.protectInboxHandoffs && current.tenants !== next.tenants) await storage.protectInboxHandoffs(current, next);
         let stats: void | RelayStateCommitStats;
         try {
           if (storage?.boardArchives) { const parts = splitBoardArchives(next); stats = await storage.commit(parts.state, parts.archives); }

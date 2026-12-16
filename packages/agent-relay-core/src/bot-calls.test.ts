@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { attachmentLines, isBotMessageResult, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import { committed, detached } from './drafts.js';
-import type { SavedTeam } from './team-delivery.js';
+import { invalidTeamError, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { subSessionId } from './chain-scope.js';
 import { memoryAttachmentStorage, PortableAttachmentStore } from './attachments.js';
 import { instructionsHash } from './inboxes.js';
@@ -23,7 +23,7 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = false) {
   let state: SavedTeam[] = [], now = 100, workers = 0, offline = false;
   const groups = [...leading, group()], placed: Array<{ groupId: string; viewId: string; details: Record<string, unknown> }> = [];
-  const seats: Array<{ hostId: string; cwd?: string }> = [];
+  const seats: Array<{ hostId: string; cwd?: string; model?: string }> = [];
   const noteState = createBrokerState({ initialState: undefined, now: () => 7000, keepsAssociations: false, keepsSharing: false });
   noteState.hosts.set('studio', { id: 'studio', installationId: 'i', name: 'Studio', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
   noteState.hosts.set('mac', { id: 'mac', installationId: 'm', name: 'Mac', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
@@ -33,9 +33,13 @@ function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = f
     ...(withNotes ? { hostNotes: botHostNotes(hostNotes, () => noteState.hosts.values()) } : {}),
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => ++now, assertHost: () => {},
-    // Drafts as the Relay's state makes them.
-    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
-    createSeat: async (hostId, seat) => { seats.push({ hostId, ...(seat.member.cwd ? { cwd: seat.member.cwd } : {}) }); return offline ? Promise.reject(new Error('Host offline.')) : ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: seat.member.cwd ?? '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }); },
+    // Drafts as the Relay's state makes them, and refused as it refuses them: a change that leaves a Team invalid is not committed.
+    change: async update => {
+      let result: unknown; const next = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
+      const invalid = next.find(team => !validSavedTeam(team)); if (invalid) throw invalidTeamError(invalid);
+      state = next; return result as never;
+    },
+    createSeat: async (hostId, seat) => { seats.push({ hostId, ...(seat.member.cwd ? { cwd: seat.member.cwd } : {}), ...(seat.member.model ? { model: seat.member.model } : {}) }); return offline ? Promise.reject(new Error('Host offline.')) : ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: seat.member.cwd ?? '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }); },
     attachments: new PortableAttachmentStore(memoryAttachmentStorage()),
     tasks: { capable: () => true, assertHost: () => {} },
     assistants: { groups: () => groups, capable: () => true,
@@ -156,6 +160,29 @@ describe('bots on another Host', () => {
     expect(created).toMatchObject({ host: 'Studio', folder: '/Users/x/projects/docs' });
     expect(f.seats).toEqual([{ hostId: 'studio', cwd: '/Users/x/projects/docs' }]);
     expect(f.state().find(team => team.inbox?.botId)!.members[0]).toMatchObject({ hostId: 'studio', cwd: '/Users/x/projects/docs' });
+  });
+
+  it('creates a standing bot with a model on another Host: its session gets the model, its inbox seat keeps none, and a retry after a failed creation reuses the bot', async () => {
+    const f = fixture(hostPlaces([studio]).places);
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Keep the docs', brief: 'Docs.' }] });
+    const call = { action: 'create_bot' as const, owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Keep the docs.', host: 'studio', cwd: '/Users/x/projects/shop', model: 'gpt-5.5', item: 1 };
+    f.goOffline();
+    const first = await f.broker.hostCall('mac', call) as { botId: string; status: string };
+    expect(first.status).toBe('waiting');
+    // The same call again, and once more without the item: one bot, whose seat is created with the model when its Host can.
+    expect(await f.broker.hostCall('mac', call)).toMatchObject({ botId: first.botId });
+    expect(await f.broker.hostCall('mac', { ...call, item: undefined })).toMatchObject({ botId: first.botId });
+    expect(f.seats.every(seat => seat.model === 'gpt-5.5' && seat.hostId === 'studio')).toBe(true);
+    const inboxes = f.state().filter(team => team.inbox?.botId === first.botId);
+    expect(inboxes).toHaveLength(1);
+    expect(inboxes[0]!.members[0]!.model).toBeUndefined();
+    expect(f.state().every(team => validSavedTeam(team))).toBe(true);
+    // Online, the seat its Host created with the model joins the inbox without it.
+    const online = fixture(hostPlaces([studio]).places);
+    expect(await online.broker.hostCall('mac', { ...call, owner: online.as('chief'), item: undefined })).toMatchObject({ status: 'ready' });
+    expect(online.seats).toEqual([{ hostId: 'studio', cwd: '/Users/x/projects/shop', model: 'gpt-5.5' }]);
+    expect(online.state().find(team => team.inbox?.botId)!.members[0]).toMatchObject({ creation: 'ready', hostId: 'studio' });
+    expect(online.state().find(team => team.inbox?.botId)!.members[0]!.model).toBeUndefined();
   });
 
   it('links a bot created for an item by its name; its Host and folder stay the bot\'s own, and the next assignee\'s place replaces them', async () => {

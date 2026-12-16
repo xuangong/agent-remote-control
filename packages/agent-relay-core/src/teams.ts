@@ -560,9 +560,12 @@ export class TeamBroker {
     if (item.creation === 'ready') return this.project(team);
     let result: TeamMember;
     try {
-      result = await this.ports.createSeat(item.hostId, { teamId, source: team.source, member: item,
+      // A pending bot's session is created with the model its chief chose; the inbox seat keeps none of it.
+      const model = team.inbox?.pending?.model;
+      result = await this.ports.createSeat(item.hostId, { teamId, source: team.source, member: model ? { ...item, model } : item,
         ...(team.task ? { task: { title: team.task.title, ...(team.task.review ? { review: true as const } : {}), ...(team.task.triage ? { triage: true as const } : {}), ...(team.task.quiet ? { quiet: true as const } : {}), ...(routineRunChain(team) ? { routine: true as const } : {}) } } : {}), ...(team.link ? { link: { peer: team.members.find(other => other.id !== item.id)!.name } } : {}), ...(team.room ? { room: { name: team.room.name } } : {}), ...(team.ask ? { ask: this.asks!.seat(team) } : {}), ...(team.inbox ? { inbox: { botId: team.inbox.botId, ...(team.inbox.pending ? { mission: team.inbox.pending.mission } : {}) } } : {}) });
       if (!isTeamMember(result) || result.id !== item.id || result.hostId !== item.hostId || result.providerId !== item.providerId || result.role !== item.role || result.creation !== 'ready' || !result.nativeSessionId) fail('Invalid Host member registration.');
+      if (team.inbox && result.model !== undefined) { const { model: _created, ...seat } = result; result = seat; }
     } catch (error) { result = { ...item, creation: 'unknown', error: error instanceof Error ? error.message.slice(0, 2048) : 'Member creation is uncertain.' }; }
     return this.change(teams => {
       const current = find(teams, teamId), slot = member(current, memberId);

@@ -171,6 +171,20 @@ describe('a bot\'s routines in its details', () => {
 });
 
 describe('a bot\'s model and pause in the routines', () => {
+  it('preselects Luna only for a new Codex routine and submits the person’s choice', async () => {
+    const c = choice([routine()], { providerId: 'codex', models: ['gpt-6', 'gpt-6-luna'].map(value => ({ value, label: value })) });
+    const container = await render(<RoutinesList choice={c.value} />);
+    await click(button(container, 'New routine'));
+    const form = container.querySelector('form')!;
+    const model = control(form, 'Model');
+    expect(model.value).toBe('gpt-6-luna');
+    await type(control(form, 'Name'), 'Progress');
+    await type(model, 'gpt-6');
+    await click(button(form, 'Save'));
+    expect(c.saved[0]?.model).toBe('gpt-6');
+    await choose(container.querySelector('li[data-routine]')!, 'Edit');
+    expect(control(container.querySelector('form')!, 'Model').value).toBe('');
+  });
   it('offers the models the provider lists in the form, keeps one the list no longer has, and saves the chosen one', async () => {
     const c = choice([routine({ model: 'retired-model' })], { models: [{ value: 'default', label: 'Default' }, { value: 'haiku', label: 'Haiku' }] });
     const container = await render(<RoutinesList choice={c.value} />);

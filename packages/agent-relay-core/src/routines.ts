@@ -35,7 +35,7 @@ export const SUB_RETRY_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** What a person or a bot asks of a routine: the fields `set_routine` carries. */
-export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; timeZone?: string; paused?: boolean; workspace?: 'same' }
+export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string | null; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; timeZone?: string; paused?: boolean; workspace?: 'same' }
 /** What a bot's self-review needs of the Relay: whether its provider can run one, whether the account has them on, the models to choose from, and the prompt. */
 export interface ReviewOptions {
   available(hostId: string, providerId: string): boolean;
@@ -186,7 +186,7 @@ export class BotRoutines {
    * Sets a routine by name, replacing the one of that name (its runs stay). A bot sets its own; an event routine is the person's alone,
    * and a bot working in an unattended chain sets none, so unattended work cannot enlarge itself.
    */
-  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false): Promise<{ routines: Routine[]; hook?: { token: string }; warning?: string }> {
+  setRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false, fallback?: string): Promise<{ routines: Routine[]; hook?: { token: string }; warning?: string }> {
     if (by === 'bot' && unattended) fail('A routine or event cannot set routines; it can pause or delete them.');
     if (by === 'bot' && spec.schedule.kind === 'event') fail('Only the person sets a routine that an event starts.');
     if (spec.name === 'work') {
@@ -214,8 +214,10 @@ export class BotRoutines {
       if (spec.schedule.kind === 'once' && spec.schedule.at <= now) fail('A once routine needs a time in the future.');
       if (others.length >= ROUTINES_PER_BOT) fail(`A bot keeps at most ${ROUTINES_PER_BOT} routines.`);
       const dueAt = nextRun(spec.schedule, now, zone, now);
+      // Resolve only on creation. An omitted Codex model on a replacement keeps the original choice.
+      const model = spec.model === undefined ? (previous && bot.providerId === 'codex' ? previous.model : fallback) : spec.model;
       const routine: Routine = { id: previous?.id ?? randomUUID().slice(0, 8), name: spec.name, schedule: spec.schedule, by: previous?.by === 'person' && by === 'bot' ? 'person' : by, anchor: now,
-        ...(spec.prompt !== undefined ? { prompt: spec.prompt } : {}), ...(spec.model !== undefined ? { model: spec.model } : {}), ...(spec.timeZone !== undefined ? { timeZone: spec.timeZone } : {}),
+        ...(spec.prompt !== undefined ? { prompt: spec.prompt } : {}), ...(model ? { model } : {}), ...(spec.timeZone !== undefined ? { timeZone: spec.timeZone } : {}),
         ...(spec.paused ? { paused: true as const } : {}), ...(dueAt !== undefined ? { dueAt } : {}),
         ...(spec.untilMinutes !== undefined ? { endsAt: now + spec.untilMinutes * 60_000 } : {}), ...(spec.maxRunsPerDay !== undefined ? { maxRunsPerDay: spec.maxRunsPerDay } : {}),
         ...(spec.maxUsdPerDay !== undefined ? { maxUsdPerDay: spec.maxUsdPerDay } : {}), ...(previous?.usage ? { usage: previous.usage } : {}),
@@ -768,6 +770,6 @@ function troubleFix(cause: string, routine: Routine): string {
   if (cause === 'no result') return `The run gave no result within ${ROUTINE_RUN_TIMEOUT_MS / 3_600_000} hours. Make its prompt one piece of work that ends with a result; read its sub-session (read_sub_session) when it worked in one.`;
   if (cause === 'interrupted') return 'Its turn was interrupted, by a restart of its computer\'s Controller or a stop. Nothing is needed if the next due time runs; tell the person if it keeps happening.';
   if (/offline|unavailable|not connected/i.test(cause)) return 'The computer the routine runs on was away. Nothing is needed once it is back; tell the person if it stays away.';
-  if (routine.model && /model/i.test(cause)) return `The model "${routine.model}" did not run. Set a model your provider offers with set_routine (model), or leave the model out so the routine runs in your own session.`;
+  if (routine.model && /model/i.test(cause)) return `The model "${routine.model}" did not run. Set a model your provider offers with set_routine (model), or ask the person to choose the bot’s own model in the routine settings.`;
   return 'Change the routine with set_routine, pause it with pause_routine, or tell the person when only they can fix it.';
 }

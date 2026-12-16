@@ -7,6 +7,12 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { RoutineSchedule } from './routine-schedule.js';
 
+// A Host without a model list accepts free text. Respect an explicit list when it has one.
+export function defaultRoutineModel(providerId: string | undefined, offered?: readonly string[]): string | undefined {
+  const model = 'gpt-6-luna';
+  return providerId === 'codex' && (!offered?.length || offered.includes(model)) ? model : undefined;
+}
+
 const strict = { additionalProperties: false } as const;
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });

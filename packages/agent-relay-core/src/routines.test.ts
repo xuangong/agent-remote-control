@@ -7,18 +7,18 @@ import { committed, detached } from './drafts.js';
 
 // A standing bot keeps routines on its inbox; open board items give it a quiet one by default. Groups and Hosts are stubs; the broker and its timers are real.
 const ids = { chief: 'b_' + '1'.repeat(32), tracker: 'b_' + '2'.repeat(32) };
-const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary',
-  binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
+const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1', 'chief'], ['v2', 'tracker']].map(([id, nativeSessionId]) => ({ id, placement: 'primary',
+  binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false) {
+function fixture(brokenSeats = false, providerId = 'claude') {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
-  const groups = [group()];
+  const groups = [group(providerId)];
   const broker = new TeamBroker({ scheduler,
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
@@ -28,7 +28,7 @@ function fixture(brokenSeats = false) {
     tasks: { capable: () => true, assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
   });
-  const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
+  const as = (nativeSessionId: string) => ({ providerId, nativeSessionId });
   const inbox = (botId = ids.chief) => state.find(team => team.inbox?.botId === botId)!;
   const routineInputs = () => inbox().messages.flatMap(message => parseTaskInputs(message.text) ?? []).filter(input => input.kind === 'routine');
   // The bot read everything queued for it.
@@ -53,6 +53,28 @@ function fixture(brokenSeats = false) {
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
+  it('starts a Codex progress summary on Luna and preserves overrides on replacement', async () => {
+    const f = fixture(false, 'codex');
+    f.models.list = ['gpt-6', 'gpt-6-luna'];
+    const set = { action: 'set_routine', owner: f.as('chief'), name: 'Progress', schedule: everyTen } as const;
+    await f.broker.hostCall('mac', set);
+    f.advance(600_000); await f.fire();
+    expect(f.state().find(team => team.task)?.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna' });
+    expect(f.routineInputs()).toHaveLength(0);
+    await f.broker.hostCall('mac', { ...set, model: 'gpt-6' });
+    await f.broker.hostCall('mac', { ...set, prompt: 'Summarize progress.' });
+    expect(f.broker.routines(ids.chief)[0]?.model).toBe('gpt-6');
+  });
+  it('lets the person choose the bot itself and respects a Codex catalog without Luna', async () => {
+    const f = fixture(false, 'codex');
+    const set = { action: 'routine_set', botId: ids.chief, name: 'Summary', schedule: everyTen } as const;
+    await f.broker.chainAction(set);
+    await f.broker.chainAction({ ...set, name: 'Own', model: null });
+    await f.broker.chainAction({ ...set, name: 'Own' });
+    f.models.list = ['gpt-6'];
+    await f.broker.chainAction({ ...set, name: 'Limited' });
+    expect(f.broker.routines(ids.chief).map(item => item.model)).toEqual(['gpt-6-luna', undefined, undefined]);
+  });
   it('ends a routine by itself after until_minutes: it wakes the bot until then, and is dropped without a wake once the end has passed', async () => {
     const f = fixture();
     expect(await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Check in', schedule: { kind: 'quiet', minutes: 10 }, untilMinutes: 25 }))

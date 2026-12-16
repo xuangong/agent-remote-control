@@ -1,5 +1,5 @@
 import { useContext, useState, type FormEvent } from 'react';
-import { dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { defaultRoutineModel, dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
@@ -10,6 +10,7 @@ import { OverflowMenu, type OverflowAction } from '../../ui/OverflowMenu.js';
 export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?: string; model?: string; maxRunsPerDay?: number; maxUsdPerDay?: number; untilMinutes?: number; workspace?: 'same' }
 /** A bot's routines as its details show and change them (routines design 10). */
 export interface RoutinesChoice {
+  readonly providerId?: string;
   readonly routines: readonly Routine[];
   /** The person's time zone, where times are read and shown. */
   readonly zone: string;
@@ -94,7 +95,7 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
     setBusy(true); setFailed(undefined);
     try { await action(); } catch { setFailed(t(message)); } finally { setBusy(false); }
   };
-  const form = (routine?: Routine) => <RoutineForm {...(routine ? { routine } : {})} zone={choice.zone} models={choice.models} hooks={!!choice.hookUrl} busy={busy} cancel={() => setEditing(undefined)}
+  const form = (routine?: Routine) => <RoutineForm {...(routine ? { routine } : {})} zone={choice.zone} providerId={choice.providerId} models={choice.models} hooks={!!choice.hookUrl} busy={busy} cancel={() => setEditing(undefined)}
     save={spec => run(async () => { remember(spec.name, await choice.save(spec)); setEditing(undefined); })} />;
   const actionsOf = (routine: Routine): OverflowAction[] => [
     { label: t(routine.paused ? 'routines.resume' : 'routines.pause'), disabled: busy, onSelect: () => void run(() => choice.pause(routine.name, !routine.paused)) },
@@ -173,9 +174,13 @@ function WorkCost({ routine, zone, cap }: { routine: Routine; zone: string; cap?
   </>;
 }
 
-function RoutineForm({ routine, zone, models, hooks, busy, save, cancel }: { routine?: Routine; zone: string; models: RoutinesChoice['models']; hooks: boolean; busy: boolean; save(spec: RoutineSpec): void; cancel(): void }) {
+function RoutineForm({ routine, zone, providerId, models, hooks, busy, save, cancel }: { routine?: Routine; zone: string; providerId: string | undefined; models: RoutinesChoice['models']; hooks: boolean; busy: boolean; save(spec: RoutineSpec): void; cancel(): void }) {
   const t = useTranslate(), locale = useContext(LocaleContext);
-  const [draft, setDraft] = useState(() => draftOf(routine, zone));
+  const [draft, setDraft] = useState(() => {
+    const initial = draftOf(routine, zone);
+    if (!routine) initial.model = defaultRoutineModel(providerId, models?.map(item => item.value)) ?? '';
+    return initial;
+  });
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }));
   const spec = specOf(draft, zone);
   const submit = (event: FormEvent) => { event.preventDefault(); if (spec) save({ ...spec, ...(routine?.endsAt !== undefined ? { untilMinutes: Math.max(1, Math.round((routine.endsAt - Date.now()) / 60_000)) } : {}) }); };

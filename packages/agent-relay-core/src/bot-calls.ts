@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
+import { defaultRoutineModel, type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -494,12 +494,20 @@ export class BotCalls {
     if (action.action === 'routine_test') return this.work.test(bot, action.name);
     if (action.action === 'routine_rotate_hook') return this.work.rotateHook(bot, action.name);
     // The model is one the bot's provider offers, as for the bot's own tool; a Host that cannot list them leaves the choice standing.
-    if (action.model !== undefined) {
+    if (typeof action.model === 'string') {
       const offered = await this.ports.models?.(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => undefined);
       if (offered?.length && !offered.includes(action.model)) fail(`"${action.model}" is not a model this provider offers. Choose one of: ${offered.join(', ')}.`);
     }
     const { botId: _bot, action: _action, ...spec } = action;
-    return this.work.setRoutine(bot, spec as RoutineSpec, 'person');
+    return this.saveRoutine(bot, spec, 'person');
+  }
+  private async saveRoutine(bot: Assistant, spec: RoutineSpec, by: 'person' | 'bot', unattended = false) {
+    let fallback: string | undefined;
+    if (spec.model === undefined && spec.name !== 'work' && spec.name !== 'review' && defaultRoutineModel(bot.providerId)) {
+      const offered = await this.ports.models?.(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => undefined);
+      fallback = defaultRoutineModel(bot.providerId, offered);
+    }
+    return this.work.setRoutine(bot, spec, by, unattended, fallback);
   }
   routines(botKey: string) { return this.work.list(botKey); }
   /**
@@ -575,7 +583,7 @@ export class BotCalls {
   private routineOwner(hostId: string, owner: { providerId: string; nativeSessionId: string }) { return this.main(hostId, owner).standing ?? fail('Only a standing bot keeps routines.'); }
   async setRoutine(hostId: string, call: Call<'set_routine'>, unattended: boolean) {
     const { name, schedule, prompt, model, maxRunsPerDay, maxUsdPerDay, untilMinutes } = call;
-    return this.work.setRoutine(this.routineOwner(hostId, call.owner), { name, schedule, ...(prompt !== undefined ? { prompt } : {}), ...(model !== undefined ? { model } : {}),
+    return this.saveRoutine(this.routineOwner(hostId, call.owner), { name, schedule, ...(prompt !== undefined ? { prompt } : {}), ...(model !== undefined ? { model } : {}),
       ...(maxRunsPerDay !== undefined ? { maxRunsPerDay } : {}), ...(maxUsdPerDay !== undefined ? { maxUsdPerDay } : {}), ...(untilMinutes !== undefined ? { untilMinutes } : {}) }, 'bot', unattended);
   }
   /** The caller's routines, or another bot's for the primary bot (read only). */

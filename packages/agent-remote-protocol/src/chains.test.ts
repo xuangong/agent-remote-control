@@ -24,6 +24,11 @@ describe('standing approvals of a chain', () => {
 
 describe('the person\'s webhook routine actions', () => {
   const bot = 'b_' + '1'.repeat(32);
+  it('distinguishes the bot’s own session from an omitted routine model', () => {
+    const action = { action: 'routine_set', botId: bot, name: 'Progress', schedule: { kind: 'every', minutes: 60 } };
+    expect(isChainAction({ ...action, model: null })).toBe(true);
+    expect(isChainAction({ ...action, model: '' })).toBe(false);
+  });
   it('sets an event routine, with the choice to let its sub-session change files, and rotates its secret; and refuses what is not a routine', () => {
     expect(isChainAction({ action: 'routine_set', botId: bot, name: 'Deploy failed', schedule: { kind: 'event' }, prompt: 'Triage it.', workspace: 'same' })).toBe(true);
     expect(isChainAction({ action: 'routine_set', botId: bot, name: 'Deploy failed', schedule: { kind: 'event' }, workspace: 'read_only' })).toBe(false);

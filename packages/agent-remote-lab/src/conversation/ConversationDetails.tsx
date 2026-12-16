@@ -58,10 +58,10 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const models = state?.agent?.runtimeInfo.settings?.find(setting => setting.id === 'model' && setting.category === 'model')?.options.map(option => ({ value: option.value, label: option.label }));
   const hold = account?.settings.paused ? 'paused' : account?.absent ? 'absence' : botPaused ? 'bot_paused' : account?.tripped.some(item => item.scope === 'account' || item.scope === botId) ? 'budget' : undefined;
   const dayCap = botId ? account?.settings.bots?.[botId]?.budget?.perDay ?? account?.settings.budget?.perDay : undefined;
-  const routines: RoutinesChoice | undefined = routinesOf && directory?.routineAct && botId ? { routines: routinesOf, zone: account?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...(hold ? { hold } : {}), ...(dayCap !== undefined ? { dayCap } : {}), botPaused, ...(models?.length ? { models } : {}),
+  const routines: RoutinesChoice | undefined = routinesOf && directory?.routineAct && botId ? { routines: routinesOf, zone: account?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...(hold ? { hold } : {}), ...(dayCap !== undefined ? { dayCap } : {}), botPaused, ...(providerId ? { providerId } : {}), ...(models?.length ? { models } : {}),
     ...(directory?.setUnattended ? { pauseBot: async (paused: boolean) => { await directory.setUnattended!({ bots: { [botId]: { paused } } }); reloadAccount(); } } : {}),
     ...(directory.hookUrl ? { hookUrl: directory.hookUrl } : {}),
-    save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec })),
+    save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec, ...(providerId === 'codex' && !spec.model ? { model: null } : {}) })),
     rotateHook: async name => hookOf(await directory.routineAct!({ action: 'routine_rotate_hook', botId, name })), pause: async (name, paused) => { await directory.routineAct!({ action: 'routine_pause', botId, name, paused }); },
     setWorkCap: async usd => { await directory.routineAct!({ action: 'routine_set', botId, name: 'work', schedule: { kind: 'quiet', minutes: 5 }, ...(usd !== undefined ? { maxUsdPerDay: usd } : {}) }); },
     remove: async name => { await directory.routineAct!({ action: 'routine_delete', botId, name }); }, test: async name => { await directory.routineAct!({ action: 'routine_test', botId, name }); } } : undefined;

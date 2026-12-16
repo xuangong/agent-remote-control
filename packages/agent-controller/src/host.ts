@@ -598,7 +598,6 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       const config = roleSessionConfig(providers.require(providerId).adapter.descriptor, creation, extensions);
       return directoryNativeEffect(successionBoundary?.currentEntry(), successionBoundary?.currentEntry()?.targets ?? [], evidence => providers.require(providerId).directory.create(config, evidence));
     },
-    // A seat never used again (an ended task, a one-shot run) ends its runtime now (`team.ts`).
     async releaseNow(providerId, nativeSessionId) {
       const binding = sessions.byNative(providerId, nativeSessionId);
       if (!binding || !liveAgent(binding.agentId)) return;

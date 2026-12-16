@@ -197,6 +197,23 @@ it.each([[false, 'is reported idle and not opened again (let sleep)'], [true, 'i
   } finally { await context.close(); }
 }, 5000);
 
+it('clears an old approval without waking a released inbox and delivers new work exactly once', async () => {
+  const context = await fixture({ observe: true, resident: () => false });
+  try {
+    context.lastReportedBusy();
+    context.teams()[0]!.inbox!.waiting = true;
+    await context.runtime.tick();
+    expect(context.acquired).toEqual([]);
+    expect(context.teams()[0]!.inbox!.waiting).toBeUndefined();
+    context.teams()[0]!.messages.push(context.message);
+    await context.runtime.tick();
+    await context.runtime.tick();
+    expect(context.acquired).toEqual(['worker']);
+    expect(context.deliveries).toEqual([{ text: context.message.text, delivery: 'immediate' }]);
+    expect((await context.read()).receipts).toContainEqual(expect.objectContaining({ id: context.message.id, acceptance: 'handled' }));
+  } finally { await context.close(); }
+}, 5000);
+
 it.each([true, false])('live observation binds an inbox without acquiring a runtime (resident %s)', async resident => {
   const context = await fixture({ observe: true, resident: () => resident, workspace: () => undefined });
   try {

@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { createWindowView, type TeamInbox } from '@orchardworks/agent-remote-protocol';
+import type { SavedTeam } from './team-delivery.js';
 import type { Host } from './broker-types.js';
 import { createHostWarm } from './host-warm.js';
 
 const NOW = 10_000_000;
 const binding = (name: string) => ({ hostId: 'h', providerId: 'claude', nativeSessionId: name, agentId: `agent-${name}`, generation: 1 });
-function harness(heads: Record<string, number | undefined>, options: { presenceActions?: boolean; clock?: { now: number }; shown?: string[] } = {}) {
+function harness(heads: Record<string, number | undefined>, options: { presenceActions?: boolean; clock?: { now: number }; shown?: string[]; inbox?: TeamInbox } = {}) {
   const clock = options.clock ?? { now: NOW };
   const timers: Array<() => void> = [];
   const refreshed: string[] = [];
   const reads: string[] = [];
   const host = { id: 'h', journalWarm: true, ...(options.presenceActions ? { presenceActions: true } : {}), ready: true, sessionStates: { states: new Map() } } as unknown as Host;
+  const pilot = { ...binding('a'), title: 'Pilot' };
   const warm = createHostWarm({
-    state: { bindings: new Map([['a', binding('a')], ['b', binding('b')]]), teams: [] }, now: () => clock.now,
+    state: { bindings: new Map([['a', binding('a')], ['b', binding('b')]]), teams: options.inbox ? [{ status: 'active', members: [], inbox: options.inbox } as SavedTeam] : [] },
+    groups: () => options.inbox ? [{ window: { schemaVersion: 3, id: 'g', title: 'Team', revision: 0, views: [createWindowView('v', pilot, 'primary')], selectedViewId: 'v', selectedPrimaryViewId: 'v' },
+      bots: { rank: 'm', members: { v: { name: 'Pilot', botId: options.inbox.botId } } } }] : [],
+    now: () => clock.now,
     scheduler: { setTimeout: (callback: () => void) => { timers.push(callback); return timers.length; }, clearTimeout: () => {} },
     shown: () => options.shown ?? [], refresh: target => { refreshed.push(target.id); },
     headActivity: async (_hostId, key) => { reads.push(key); return heads[key]; },
@@ -99,6 +105,30 @@ describe('the owner commands for a bot session (H6)', () => {
     (host.sessionStates!.states as Map<string, unknown>).set(JSON.stringify(['claude', 'a']), { providerId: 'claude', nativeSessionId: 'a', state: 'running', changedAt: NOW });
     expect(keys(['claude:a'])).toContain('claude:a');
   });
+  it.each(['running', 'waiting', 'background'])('honours release across a stale inbox approval and a due routine until the Host reports %s', activity => {
+    const inbox: TeamInbox = { botId: 'b_' + '1'.repeat(32), waiting: true, routines: [
+      { id: 'review', name: 'review', by: 'system', review: true, schedule: { kind: 'quiet', minutes: 10 }, anchor: NOW - 600_000, dueAt: NOW, runs: [], runCount: 0 },
+    ] };
+    const { warm, host } = harness({}, { presenceActions: true, inbox });
+    const states = host.sessionStates!.states as Map<string, unknown>;
+    const report = (state: string) => states.set('a', { providerId: 'claude', nativeSessionId: 'a', state, changedAt: NOW });
+    const shown = ['claude:a'];
+    warm.noteShown('h', shown);
+    const keys = () => warm.message(host, shown).members.map(member => member.sessionKey);
+    report('waiting');
+    expect(keys()).toContain('claude:a');
+    // The Host saw the answer first. The inbox is still one poll behind.
+    report('idle');
+    warm.command(host, { action: 'release', sessionKey: 'claude:a', agentId: 'agent-a' });
+    expect(keys()).not.toContain('claude:a');
+    states.clear();
+    expect(keys()).not.toContain('claude:a');
+    delete inbox.waiting;
+    expect(keys()).not.toContain('claude:a');
+    report(activity);
+    expect(keys()).toContain('claude:a');
+  });
+
   it('sends a command once, with its own id, to a Controller that takes commands, and never to one that does not', async () => {
     const taking = harness(recent, { presenceActions: true });
     taking.warm.command(taking.host, { action: 'retry', sessionKey: 'claude:a', agentId: 'agent-a' });

@@ -99,14 +99,16 @@ export function createHostWarm(ports: HostWarmPorts) {
     const limit = limitOf(host);
     const resident = host.residentBudget && host.residentCap !== undefined ? { residentCap: host.residentCap } : {};
     if (limit === 0) return { members: [], limit: 0, ...resident };
+    const stopped = suppressed.get(host.id) ?? new Set<string>();
     const candidates = collectWarmCandidates({
+      released: stopped,
       hostId: host.id, ...(ports.ownerSubject === undefined ? {} : { ownerSubject: ports.ownerSubject }), bindings: ports.state.bindings.values(),
       states: [...host.sessionStates?.states.values() ?? []], bots: ports.groups ? accountDirectory(ports.groups()).filter(item => item.key.startsWith('b_')).map(item => ({ key: item.key, hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, ...(item.primary ? { primary: true as const } : {}) })) : [],
       teams: ports.state.teams, shown: new Set(shown), lastShownAt: lastShownAt.get(host.id) ?? new Map(),
       headActivity: new Map([...heads.get(host.id) ?? []].flatMap(([key, seen]) => seen.at === undefined ? [] : [[key, seen.at] as const])),
     });
     learnHeads(host);
-    const now = ports.now(), stopped = suppressed.get(host.id) ?? new Set<string>(), prepared = forced.get(host.id) ?? new Map<string, number>();
+    const now = ports.now(), prepared = forced.get(host.id) ?? new Map<string, number>();
     for (const candidate of candidates) if (candidate.busy) stopped.delete(candidate.sessionKey);
     for (const [key, expires] of prepared) if (expires <= now) prepared.delete(key);
     const known = new Map(candidates.map(candidate => [candidate.sessionKey, candidate.agentId] as const));

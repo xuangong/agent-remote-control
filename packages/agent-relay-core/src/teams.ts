@@ -71,11 +71,17 @@ const find = (teams: SavedTeam[], id: string) => teams.find(team => team.id === 
 const member = (team: Team, id: string) => team.members.find(item => item.id === id) ?? fail('Team member not found.');
 const active = (team: Team) => { if (team.status !== 'active') fail('Team is not active.'); };
 function touch(team: Team, now: number) { team.revision++; team.updatedAt = now; }
+/** How often a Host's poll may run the account-wide check for retired bots' sub-sessions. */
+export const RETIRED_CHECK_MS = 60_000;
+/** A Host's Team call slower than this is logged. */
+const SLOW_HOST_CALL_MS = 500;
 /** Queued input that never ran can still be reported undelivered when its recipient is stopped. */
 const withdrawable = (message: TeamMessage, outcome: string) => message.status === 'accepted' && message.acceptance === 'queued' && outcome === 'rejected';
 /** Membership authority and durable mailboxes; provider execution stays on Controllers. */
 export class TeamBroker {
   private creating = new Map<string, Promise<Team>>();
+  /** When a Host's poll last ran the retired-bots check; it starts before any clock so the first poll runs it. */
+  private retiredCheckedAt = Number.NEGATIVE_INFINITY;
   private readonly tasks?: TaskGroups;
   private readonly assistants?: AssistantMessages;
   private readonly rooms?: Rooms;
@@ -384,12 +390,26 @@ export class TeamBroker {
     return { chain: found.id };
   }
 
+  /** A Host's Team call; one that takes longer than `SLOW_HOST_CALL_MS` is logged with its action, so a slow path is named when the Relay is loaded. */
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {
+    const started = Date.now();
+    try { return await this.hostCallOnce(hostId, call, assertCurrent); }
+    finally {
+      const ms = Date.now() - started;
+      if (ms >= SLOW_HOST_CALL_MS) console.log(JSON.stringify({ event: 'team_host_call_slow', action: call.action, ms }));
+    }
+  }
+
+  private async hostCallOnce(hostId: string, call: TeamHostCall, assertCurrent: () => void): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
     const visible = (team: SavedTeam) => (!team.task || this.ports.tasks?.capable(hostId) === true)
       && (!team.link && !team.room && !team.inbox && !team.ask || this.ports.assistants?.capable(hostId) === true);
-    if (call.action === 'poll') await this.bots?.endRetired().catch(() => undefined);
+    // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
+    if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {
+      this.retiredCheckedAt = this.ports.now();
+      await this.bots?.endRetired().catch(() => undefined);
+    }
     if (call.action === 'poll') {
       const now = this.ports.now(), shown = this.ports.read().filter(team => team.status !== 'archived' && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.

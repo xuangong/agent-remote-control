@@ -11,7 +11,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[] } = {}) {
+async function fixture(options: { resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[]; teamDeltas?: true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -46,15 +46,18 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     sessionRouting: { resolve: anchor => ({ anchor, target: anchor, operationIds: [] }), assertCurrent: (anchor, target) => { if (!current || anchor.nativeSessionId !== target.nativeSessionId) throw new Error('Wrong recipient'); } },
     async create() { return 'worker'; }, async acquire(_provider, id) { acquired.push(id); return { agent: agent(id), release() {} }; },
     ...(options.resident ? { resident: options.resident } : {}),
+    ...(options.teamDeltas ? { teamDeltas: () => true } : {}),
     ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
   // The Relay as the Host reaches it: a claim's answer can be lost after the Relay made the claim, and a Relay before repeated claims refuses one.
   let lostClaimAnswers = 0, refusesRepeatedClaims = false;
+  const polls: Array<{ cursor?: string; answer: unknown }> = [];
   const request = async (call: Parameters<TeamBroker['hostCall']>[1]) => {
     if (call.action === 'claim' && refusesRepeatedClaims && state.some(team => team.messages.some(item => item.id === call.messageId && item.status === 'dispatching'))) throw new TeamRequestRefused(409, 'Message is already claimed.');
     const value = await broker.hostCall('host', call);
     if (call.action === 'claim' && lostClaimAnswers > 0) { lostClaimAnswers--; throw new Error('Team request timed out; query its operation before retrying.'); }
+    if (call.action === 'poll') polls.push({ ...(call.cursor !== undefined ? { cursor: call.cursor } : {}), answer: value });
     return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value;
   };
   runtime = new TeamRuntime(directory, access, request, 1000000);
@@ -78,6 +81,8 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     /** The answers of the next claims are lost after the Relay made them, as a claim slower than the Host's deadline is. */
     loseClaimAnswers(count: number) { lostClaimAnswers = count; },
     refuseRepeatedClaims() { refusesRepeatedClaims = true; },
+    /** The polls this Host sent, with the cursor each carried and the Relay's answer. */
+    polls,
     /** The Controller restarts on the same saved seats. */
     async restart() { await runtime.close(); runtime = new TeamRuntime(directory, access, request, 1000000); return runtime; },
     endTeam() { state[0]!.status = 'archiving'; },
@@ -169,6 +174,26 @@ it.each(['connection', 'route'] as const)('settles a claim rejected by a %s chan
     context.payload.runtimeInfo.connection = { state: 'connected' };
     await context.runtime.tick();
     expect(context.deliveries).toEqual([]);
+  } finally { await context.close(); }
+}, 5000);
+
+it('polls with the cursor of the Relay\'s last answer and delivers from the Teams it merged (item 128)', async () => {
+  const context = await fixture({ teamDeltas: true });
+  try {
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    await context.runtime.tick();
+    const [first, second] = context.polls.slice(-2) as Array<{ cursor?: string; answer: { cursor: string; full?: true; teams: unknown[] } }>;
+    expect(context.polls[0]).toMatchObject({ cursor: '', answer: { full: true } });
+    expect(second!.cursor).toBe(first!.answer.cursor);
+    expect(second!.answer.full).toBeUndefined();
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+    // The bot's turn ended: the next answer carries its seat idle, and once nothing changes the answers are empty.
+    await context.runtime.tick();
+    expect(context.polls.at(-1)!.answer).toMatchObject({ teams: [expect.objectContaining({ members: [expect.objectContaining({ activity: 'idle' })] })], left: [] });
+    await context.runtime.tick();
+    expect(context.polls.at(-1)!.answer).toMatchObject({ teams: [], left: [] });
+    expect(context.deliveries).toHaveLength(1);
   } finally { await context.close(); }
 }, 5000);
 

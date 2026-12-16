@@ -165,7 +165,9 @@ export interface AgentHostRuntimeOptions {
     /** The Relay routes Team recipients across a generic succession of their session. */
     genericSuccession?(): boolean;
     /** The Relay runs tasks for this Controller's sessions. */
-    tasks?(): boolean };
+    tasks?(): boolean;
+    /** The Relay answers this connection's Team polls with what changed since the last one. */
+    teamDeltas?(): boolean };
   /** Internal wiring until provider readiness and product projection are certified together. */
   succession?: { controllerId: string; enrollment?: true } & ({
     stateDirectory: string;

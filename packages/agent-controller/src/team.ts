@@ -11,7 +11,7 @@ import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { readTeamPollDelta, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -25,6 +25,8 @@ export interface TeamRuntimeAccess {
   genericSuccession?(): boolean;
   /** The Relay sends this Controller bots: tasks, inboxes, links and rooms. */
   tasks?(): boolean;
+  /** The Relay answers this connection's Team polls with what changed since the last one (`teamDeltas`). */
+  teamDeltas?(): boolean;
   /** The provider takes tool namespaces, whose tools the Host governs and the CLI runs without asking. */
   toolNamespaces?(providerId: string): boolean;
   /** Providers that run Team tools and enforce read-only sessions natively. */
@@ -449,6 +451,31 @@ export class TeamRuntime implements SessionRole {
     }
     throw new Error('Only bots carry Team tools.');
   }
+  /** The Teams the Relay last sent in delta polls, by id in its order, and the cursor of that answer; cleared when the Relay answers in full. */
+  private listed?: { cursor: string; teams: Map<string, unknown> };
+  /**
+   * The Relay's Teams with a seat on this Host, as a full poll returns them. A Relay that answers deltas sends what changed since the last
+   * answer, which this Host merges into the Teams it holds; a Relay that does not hold the cursor answers in full, and one without deltas
+   * is polled in full every time.
+   */
+  private async poll(): Promise<unknown[]> {
+    if (this.access.teamDeltas?.() !== true) {
+      this.listed = undefined;
+      const answer = await this.request({ action: 'poll' });
+      if (!Array.isArray(answer)) throw new Error('Invalid Team catalog.');
+      return answer;
+    }
+    const delta = readTeamPollDelta(await this.request({ action: 'poll', cursor: this.listed?.cursor ?? '' }));
+    if (!delta) { this.listed = undefined; throw new Error('Invalid Team catalog.'); }
+    const idOf = (item: unknown) => item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : undefined;
+    const teams = delta.full || !this.listed ? new Map<string, unknown>() : this.listed.teams;
+    if (!delta.full && !this.listed) { this.listed = undefined; throw new Error('Invalid Team catalog.'); }
+    for (const id of delta.left) teams.delete(id);
+    for (const item of delta.teams) { const id = idOf(item); if (id !== undefined) teams.set(id, item); }
+    this.listed = { cursor: delta.cursor, teams };
+    // Each tick reads its own copy, as it would a full answer: nothing it changes stays in the Teams held for the next merge.
+    return structuredClone([...teams.values()]);
+  }
   async tick(): Promise<void> {
     if (this.ticking) { this.tickAgain = true; return; }
     if (this.closed || !this.access.available()) return;
@@ -457,11 +484,10 @@ export class TeamRuntime implements SessionRole {
       await this.ready;
       for (const record of this.records) if (record.creation === 'unknown') await this.removeSeatWorktree(record);
       if (!this.records.some(record => record.creation === 'ready')) return;
-      const answer = await this.request({ action: 'poll' });
-      if (!Array.isArray(answer)) throw new Error('Invalid Team catalog.');
+      const answer = await this.poll();
       // Each team is read on its own and past fields a newer Relay adds: one this Controller cannot read never holds the others' deliveries.
       const value = answer.flatMap(item => readTeam(item) ?? []);
-      const unreadable = new Set(answer.flatMap(item => item && typeof item === 'object' && typeof item.id === 'string' && !value.some(team => team.id === item.id) ? [item.id as string] : []));
+      const unreadable = new Set(answer.flatMap(item => { const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined; return typeof id === 'string' && !value.some(team => team.id === id) ? [id] : []; }));
       await this.forgetFinishedTasks(value, unreadable);
       await this.stopOverrunning(value as Team[]);
       const retained = new Set<string>();

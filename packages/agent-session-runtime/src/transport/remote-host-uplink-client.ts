@@ -90,6 +90,8 @@ export interface RemoteHostUplinkClientOptions {
   readonly teamManagement?: true;
   /** Request bots (temporary bots, inboxes, links and rooms of main sessions); honored only with teamManagement. */
   readonly tasks?: true;
+  /** Send Team polls with a cursor and read only what changed since (`teamDeltas=1`); honored only with teamManagement. */
+  readonly teamDeltas?: true;
   /** Providers whose sessions take the task tools, so their assistants can be coordinators; sent with the tasks request, in the query too. */
   readonly coordinatorProviders?: readonly string[];
   readonly providers?: readonly { providerId: string; displayName: string; promptEditing?: true; sessionRename?: true; sessionReferences?: true; referenceNotes?: true; sessionCommands?: true; daemonControl?: true; sessionAccess?: { readOnly: true }; sessionGoals?: { native: true; origins: readonly ('user' | 'automatic')[] } }[];
@@ -153,6 +155,8 @@ export interface RemoteHostUplinkClient {
   readonly teamSuccession: boolean;
   /** The Relay runs tasks for this Host's sessions. Absent on clients that predate tasks. */
   readonly tasks?: boolean;
+  /** The Relay answers this connection's Team polls with a cursor with what changed since. Absent on clients that predate it. */
+  readonly teamDeltas?: boolean;
   readonly ready: Promise<{ hostId: string; pairingPurpose?: PairingPurpose }>;
   close(): Promise<void>;
 }
@@ -184,6 +188,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
   const teamPending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let teamSuccession = false;
   let tasks = false;
+  let teamDeltas = false;
   let sendTeam: ((json: string) => void) | undefined;
   const outboxPending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let sendOutbox: ((json: string) => void) | undefined;
@@ -200,7 +205,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     outboxPending.clear();
     if (available) options.outbox?.onAvailable(false);
   };
-  const rejectTeam = () => { teamSuccession = false; tasks = false; sendTeam = undefined; for (const pending of teamPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('Team transport disconnected; query the original operation before retrying.')); } teamPending.clear(); };
+  const rejectTeam = () => { teamSuccession = false; tasks = false; teamDeltas = false; sendTeam = undefined; for (const pending of teamPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('Team transport disconnected; query the original operation before retrying.')); } teamPending.clear(); };
   let remoteKey = options.remoteKey;
   let credentialWrite: Promise<void> | undefined;
   let closed = false;
@@ -255,7 +260,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.journal?.shown && options.journal.warm) endpoint.searchParams.set('journalWarm', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.presenceActions) endpoint.searchParams.set('presenceActions', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.residentBudget) endpoint.searchParams.set('residentBudget', '1');
-    if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
+    if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.teamDeltas) endpoint.searchParams.set('teamDeltas', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
     const socket: UplinkSocket = (options.connect ?? connectWebSocket)(endpoint, { authorization: `Bearer ${remoteKey}`, maxPayload: UPLINK_MAX_FRAME_BYTES, handshakeTimeout: registrationTimeout });
     let registered = false;
     let registeredHostId: string | undefined;
@@ -406,6 +411,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         registered = true;
         teamSuccession = options.teamManagement === true && decoded.value.teamManagement === true && decoded.value.teamSuccession === 1;
         tasks = teamSuccession && options.tasks === true && decoded.value.tasks === 1;
+        teamDeltas = teamSuccession && options.teamDeltas === true && decoded.value.teamDeltas === 1;
         sendTeam = decoded.value.teamManagement ? json => { writer.send(json); } : undefined;
         sendUninstall = json => { writer.send(json); };
         registeredHostId = decoded.value.hostId;
@@ -513,6 +519,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     ready,
     get teamSuccession() { return teamSuccession; },
     get tasks() { return tasks; },
+    get teamDeltas() { return teamDeltas; },
     outboxRequest(call) {
       if (!sendOutbox || closed || outboxPending.size >= 32) return Promise.reject(new Error('The outbox is unavailable on this connection.'));
       const requestId = randomUUID();

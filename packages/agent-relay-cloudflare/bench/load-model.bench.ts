@@ -272,6 +272,11 @@ const paths = {
   catalog: (a: Account) => get(a, `v1/remote/hosts/${a.hosts[0]!.hostId}/catalog?providerId=claude`),
   /** One Host's Team poll (TeamBroker.hostCall action poll), from the Host that holds bot 0's main session. */
   poll: (a: Account) => { const host = a.hosts[0]!; return () => answered(host.teamCall({ action: 'poll' })); },
+  /** The same Host's poll with the cursor of its last answer (`teamDeltas`), with nothing changed between polls: what each idle tick costs. */
+  pollDelta: (a: Account) => {
+    const host = a.hosts[0]!; let cursor = '';
+    return async () => { const body = await answered(host.teamCall({ action: 'poll', cursor })); cursor = body.cursor; };
+  },
   /** A worker's presence that changed: the Team write every busy/idle edge of every seat makes, with its state commit. */
   presence: (a: Account) => {
     const team = liveTask(a), worker = team.members[0]!, host = hostOf(a, worker.hostId); let busy = false;
@@ -347,8 +352,8 @@ it('measures the load model of the account Durable Object', async () => {
   if (wanted('hosts')) await sweep('hosts', sizes([1, 4, 12, 32], [1, 4, 12, 32]), hosts => ({ ...base, hosts, bots: Math.min(base.bots, hosts * 4) }), ['hosts', 'poll', 'presence', 'presenceSame', 'sessionStates', 'relations', 'teams'],
     { hosts: 'a + b·hosts', poll: 'a + b·T', presence: 'commit: a + b·state', presenceSame: 'a + b·T', sessionStates: 'a', relations: 'a + b·bindings', teams: 'a + b·T' });
   // Teams: finished sub-sessions kept (up to TASK_FINISHED_KEEP 200; up to ACCOUNT_TEAM_LIMIT 1024 Teams of all kinds) beside 10 bot inboxes and 30 live sub-sessions.
-  if (wanted('teams')) await sweep('ended sub-sessions', sizes([0, 100, 200, 400, 800], [0, 200, 400, 800]), ended => ({ ...base, ended }), ['teams', 'poll', 'presence', 'presenceSame', 'chains', 'hosts'],
-    { teams: 'a + b·T', poll: 'a + b·T', presence: 'a + b·T', presenceSame: 'a + b·T', chains: 'a + b·inboxes', hosts: 'a' });
+  if (wanted('teams')) await sweep('ended sub-sessions', sizes([0, 100, 200, 400, 800], [0, 200, 400, 800]), ended => ({ ...base, ended }), ['teams', 'poll', 'pollDelta', 'presence', 'presenceSame', 'chains', 'hosts'],
+    { teams: 'a + b·T', poll: 'a + b·T', pollDelta: 'a + b·T', presence: 'a + b·T', presenceSame: 'a + b·T', chains: 'a + b·inboxes', hosts: 'a' });
   // Boards: items per bot (BOARD_ITEM_LIMIT 100) across 10 bots.
   if (wanted('boards')) await sweep('board items per bot', sizes([0, 25, 50, 100], [0, 50, 100]), boardItems => ({ ...base, boardItems }), ['teams', 'presence', 'presenceSame', 'poll'],
     { teams: 'a + b·items', presence: 'a + b·items', presenceSame: 'a + b·items', poll: 'a' });

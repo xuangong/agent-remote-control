@@ -78,6 +78,8 @@ export interface HostSessionGrants {
   controlRequested?: boolean;
   /** The Controller answers a session's file reads before the session's stream is open (`earlyFileReads=1`). */
   earlyFileReadsRequested?: boolean;
+  /** The Controller sends Team polls with a cursor and reads what changed since (`teamDeltas=1`). */
+  teamDeltasRequested?: boolean;
 }
 
 export interface HostSessionPorts {
@@ -200,7 +202,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false, earlyFileReadsRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false, earlyFileReadsRequested = false, teamDeltasRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -258,7 +260,7 @@ export function createHostSession(ports: HostSessionPorts) {
           send: message => send(journalHost, message), diagnostic: (event, details) => diagnostic(journalHost, { event, ...details }),
           published: (sessionKey, result) => journalPublished(journalHost.id, sessionKey, result) })
         : undefined;
-      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION, ...(journalStartRequested ? { journalStart: 1 as const } : {}) } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat: { intervalMs: heartbeat.intervalMs, timeoutMs: heartbeat.timeoutMs }, tunnelToken: host.tunnelToken });
+      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION, ...(journalStartRequested ? { journalStart: 1 as const } : {}) } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(teamRequested && teamDeltasRequested ? { teamDeltas: 1 as const } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat: { intervalMs: heartbeat.intervalMs, timeoutMs: heartbeat.timeoutMs }, tunnelToken: host.tunnelToken });
       if (retired || host.socket !== socket) return;
       host.ready = true; host.offlineAt = undefined; host.reconnectUntil = undefined;
       for (const arrived of [...arrivals.get(host.id) ?? []]) arrived();

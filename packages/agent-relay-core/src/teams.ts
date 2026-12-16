@@ -2,6 +2,7 @@ import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
 import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { freeze } from 'immer';
+import { randomUUID } from 'node:crypto';
 import { committed, plain } from './drafts.js';
 export { teamMessageBudgetBytes } from './team-delivery.js';
 import type { AttachmentStore } from './attachments.js';
@@ -26,7 +27,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TeamPollDelta, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -81,6 +82,8 @@ export const seatRetryMs = (attempts: number) => Math.min(5_000 * 3 ** Math.max(
 /** A sub-session whose session has not started this long after it was created stops retrying and waits for its bot or the person. */
 export const SUB_SESSION_START_DEADLINE_MS = 15 * 60_000;
 const unready = (team: SavedTeam) => team.status === 'active' && team.members.some(item => item.creation === 'reserved' || item.creation === 'unknown');
+/** What a Host's delta poll was last sent of one Team: its shared projection, its members' sessions, and its text when it was projected anew. */
+interface PolledTeam { base: Team; seats: string; text?: string }
 /** Queued input that never ran can still be reported undelivered when its recipient is stopped. */
 const withdrawable = (message: TeamMessage, outcome: string) => message.status === 'accepted' && message.acceptance === 'queued' && outcome === 'rejected';
 /** What a seat reports of its session (busy or idle, a pending interaction, how long its step and turn ran), applied to its Team. */
@@ -178,6 +181,11 @@ export class TeamBroker {
    * resolved on every read.
    */
   private project(source: SavedTeam): Team {
+    const { base, members } = this.projectParts(source);
+    return { ...base, members };
+  }
+  /** `project` in its two parts: what the Team alone decides (shared while the committed Team is the same) and its members as they are now. */
+  private projectParts(source: SavedTeam): { base: Team; members: Team['members']; shared: boolean } {
     const saved = plain(source);
     let base = Object.isFrozen(saved) ? this.projections.get(saved) : undefined;
     if (!base) {
@@ -198,8 +206,33 @@ export class TeamBroker {
       try { const current = this.resolveRecipientFromAnchor(anchor); return current.providerId === recipient.providerId && current.nativeSessionId === recipient.nativeSessionId ? recipient : { ...recipient, providerId: current.providerId, nativeSessionId: current.nativeSessionId }; }
       catch { const { nativeSessionId: _gone, ...rest } = recipient; return rest; }
     });
-    return { ...base, members };
+    return { base, members, shared: Object.isFrozen(saved) };
   }
+  /**
+   * A poll with a cursor: the Teams whose view changed since the poll that returned that cursor, and the ids that left. What each Host was
+   * last sent is kept here, in memory only: a cursor this Relay does not hold (the first poll, a lost answer, a restart) gets every Team.
+   * A Team's view is unchanged while its shared projection is the same object and its members' sessions are the same; one projected anew
+   * (a held input, a paused bot) is compared by its text.
+   */
+  private pollDelta(hostId: string, cursor: string, views: Array<{ base: Team; members: Team['members']; shared: boolean }>): TeamPollDelta {
+    const known = this.polled.get(hostId), full = !known || cursor !== `${this.pollEpoch}.${known.seq}`;
+    const sent = new Map<string, PolledTeam>(), teams: Team[] = [];
+    for (const { base, members, shared } of views) {
+      const seats = members.map(member => member.nativeSessionId ? `${member.providerId}\n${member.nativeSessionId}` : '').join('\t');
+      const before = full ? undefined : known!.sent.get(base.id);
+      if (before && before.base === base && before.seats === seats) { sent.set(base.id, before); continue; }
+      const view = { ...base, members }, text = shared ? undefined : JSON.stringify(view);
+      if (before && text !== undefined && before.text === text) { sent.set(base.id, { ...before, base }); continue; }
+      sent.set(base.id, { base, seats, ...(text !== undefined ? { text } : {}) }); teams.push(view);
+    }
+    const left = full ? [] : [...known!.sent.keys()].filter(id => !sent.has(id));
+    const seq = (known?.seq ?? 0) + 1;
+    this.polled.set(hostId, { seq, sent });
+    return { cursor: `${this.pollEpoch}.${seq}`, ...(full ? { full: true as const } : {}), teams, left };
+  }
+  /** What each Host's delta polls were last answered with, and the epoch that makes a cursor from before a restart unknown. */
+  private readonly polled = new Map<string, { seq: number; sent: Map<string, PolledTeam> }>();
+  private readonly pollEpoch = randomUUID();
   /** The part of each committed Team's projection that depends on the Team alone (`project`). */
   private readonly projections = new WeakMap<SavedTeam, Team>();
   /** A Host's view of a committed Team (`hostView`), kept with the Team so its projection is shared too. */
@@ -472,7 +505,9 @@ export class TeamBroker {
       // A held input goes with the next input of its session, whichever team that input comes from.
       const sessionOf = (team: SavedTeam, memberId: string) => { const seat = team.members.find(item => item.id === memberId); return seat?.nativeSessionId ? `${seat.hostId}\n${seat.providerId}\n${seat.nativeSessionId}` : undefined; };
       const given = new Set(shown.flatMap(team => team.messages.filter(message => message.status === 'queued' && !heldInput(message, now)).map(message => sessionOf(team, message.to)).filter(key => key !== undefined)));
-      return shown.map(team => this.project(this.hostViewOf(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
+      const views = shown.map(team => this.projectParts(this.hostViewOf(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
+      if (call.cursor === undefined) return views.map(({ base, members }) => ({ ...base, members }));
+      return this.pollDelta(hostId, call.cursor, views);
     }
     // The Host's sessions that are bots: they get the bots' tools and standing instructions. Bots another bot created join their group here.
     if (call.action === 'bot_enablement') {

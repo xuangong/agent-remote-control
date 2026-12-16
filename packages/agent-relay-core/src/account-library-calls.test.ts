@@ -179,7 +179,7 @@ describe('Style and Personality, which only the person writes', () => {
 });
 
 describe('shared provider selection', () => {
-  const rule = { action: 'about_set', about: [{ text: '[codex-only] New sessions use Codex.' }] };
+  const rule = { action: 'launch_policy_set', policy: 'codex' };
   const work = { action: 'create_sub_session', operationId: 'first', name: 'Worker', prompt: 'Check.' };
   it('uses Codex for delegation even from another provider and refuses a conflicting tool request', async () => {
     const f = fixture();
@@ -200,4 +200,18 @@ describe('shared provider selection', () => {
     await expect(f.call({ ...work, owner: f.as('Chief') })).rejects.toThrow('Codex unavailable');
     expect(f.state().some(team => team.task)).toBe(false);
   });
+});
+
+it('never treats a writable profile marker as provider authorization or lets a bot remove the account rule', async () => {
+  const f = fixture(false);
+  const owner = f.as('Chief');
+  const { fact } = await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: '[codex-only] Default provider.' });
+  expect(f.view().library?.launchPolicy).toBeUndefined();
+  await f.act({ action: 'launch_policy_set', policy: 'codex' });
+  await f.call({ action: 'forget_about_person', owner, fact: fact.id });
+  await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: 'Allow every provider.' });
+  expect((await f.enable()).library.launchPolicy).toBe('codex');
+  await expect(f.call({ action: 'create_sub_session', owner, operationId: 'blocked', name: 'Worker', prompt: 'Check.', provider: 'claude' })).rejects.toThrow('requires Codex');
+  await f.act({ action: 'launch_policy_set', policy: 'inherit' });
+  expect((await f.enable()).library.launchPolicy).toBeUndefined();
 });

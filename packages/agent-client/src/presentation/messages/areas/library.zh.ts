@@ -3,6 +3,12 @@ import type { AreaMessages } from '../types.js';
 import type { library as english } from './library.en.js';
 
 export const library: AreaMessages<typeof english> = {
+  'library.launch.title': '新助手会话',
+  'library.launch.codex': '委派工作使用 Codex',
+  'library.launch.hint': '所有助手新建助手或委派会话时使用 Codex。不可用时报告问题，不自动切换。',
+  'library.launch.exception': '允许明确指定 Claude Code',
+  'library.launch.permission': '该例外适用于此账户的所有助手，直到你将它关闭。默认仍使用 Codex。',
+  'library.launch.failed': '无法保存提供方设置。请刷新后检查当前设置。',
   'library.review.title': '自我复盘',
   'library.review.hint': '{bot} 会在后台回顾最近的对话，可能保存事实、关于你的事实或技能。它不会修改文件。',
   'library.review.model': '模型',

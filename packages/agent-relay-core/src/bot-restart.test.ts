@@ -62,15 +62,17 @@ describe('a standing bot whose Controller restarted', () => {
     await busy(60_000);
     f.advance(3 * 60_000);
     await busy(4_000);
+    expect(notes()).toEqual([]);
     f.advance(30_000);
     await busy(34_000);
-    expect(notes()).toEqual([]);
-    // The new run's own turn passes the step limit: that is told, once.
+    expect(notes()).toEqual([expect.objectContaining({ kind: 'busy', turnMinutes: 0.5 })]);
+    // A late poll escalates the new turn once and records only its own violation.
     f.advance(2 * 60_000);
     await busy(154_000);
     f.advance(5_000);
     await busy(159_000);
-    expect(notes()).toEqual([expect.objectContaining({ kind: 'busy', turnMinutes: 2, stepMinutes: 2 })]);
+    expect(notes()).toEqual([expect.objectContaining({ turnMinutes: 0.5 }), expect.objectContaining({ kind: 'busy', turnMinutes: 2.5, stepMinutes: 2.5 })]);
+    expect(f.inbox(ids.tracker).inbox?.busyViolations).toHaveLength(1);
   });
 
   it('is refused for a sub-session, which reports with sub_restarted', async () => {

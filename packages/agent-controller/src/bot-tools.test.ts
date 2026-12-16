@@ -547,17 +547,22 @@ it('routes structured work once by stable identity after a lost response and nev
 
 it('carries the shared provider rule across existing, new and missionless bots only for that account', async () => {
   const bots = [{ providerId: 'codex', nativeSessionId: 'chief', mission: 'Review.' }];
+  let launchPolicy: string | undefined;
   const about: { id: string; text: string; via?: 'review' }[] = [];
-  const tools = new BotTools({ tasks: () => true, takesTools: () => true, request: async () => ({ bots, library: { about, skills: [] } }) });
+  const tools = new BotTools({ tasks: () => true, takesTools: () => true, request: async () => ({ bots, library: { about, launchPolicy, skills: [] } }) });
   await tools.refresh('controller');
   expect(tools.providerInstructions()).toBe('');
   about.push({ id: 'f00000001', text: '[codex-only] Default provider.' });
   await tools.refresh('controller');
+  expect(tools.providerInstructions()).toBe('');
+  launchPolicy = 'codex';
+  await tools.refresh('controller');
   expect(tools.standing(ref('chief'))).toContain('including nested scripts');
   bots.push({ providerId: 'codex', nativeSessionId: 'new', mission: '' });
   await tools.refresh('controller');
-  expect(tools.standing(ref('new'))).toContain('Never launch Claude Code without explicit permission');
+  expect(tools.standing(ref('new'))).toContain('Do not launch Claude Code');
   expect(tools.standing(ref('ordinary'))).toBeUndefined();
+  launchPolicy = undefined;
   about[0]!.via = 'review';
   await tools.refresh('controller');
   expect(tools.providerInstructions()).toBe('');

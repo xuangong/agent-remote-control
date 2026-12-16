@@ -741,10 +741,29 @@ it('a reply lost after the Relay committed the handoff cannot start a second wor
 
 it('gives both a newly recruited assistant and its delegated worker the account launch rule at creation', async () => {
   const h = await harness();
-  await h.broker.chainAction({ action: 'about_set', about: [{ text: '[codex-only] Use Codex.' }] });
+  await h.broker.chainAction({ action: 'launch_policy_set', policy: 'codex' });
   await h.bots.refresh('controller');
   await h.host({ action: 'create_bot', owner, name: 'Scribe', mission: 'Keep notes.', operationId: 'recruit' });
   await h.host({ ...createSub, owner: { providerId: 'codex', nativeSessionId: h.created[0]!.id } });
   expect(h.created.map(item => item.provider)).toEqual(['codex', 'codex']);
   for (const item of h.created) expect(item.extensions.instructions).toContain('including nested scripts');
+});
+
+it('blocks a forbidden provider before any session is created and restores the block after the person revokes an exception', async () => {
+  const h = await harness();
+  const choose = (policy: 'codex' | 'codex-with-claude') => h.broker.chainAction({ action: 'launch_policy_set', policy });
+  const blocked = { ...createSub, provider: 'claude' };
+  await choose('codex');
+  await expect(h.host(blocked)).rejects.toThrow('requires Codex');
+  await expect(h.host({ action: 'create_bot', owner, provider: 'claude', name: 'Scribe', mission: 'Write.', operationId: 'recruit' })).rejects.toThrow('requires Codex');
+  expect(h.created).toEqual([]);
+  expect(h.teams().some(t => t.task)).toBe(false);
+  await choose('codex-with-claude');
+  // The Host is a recording stub. The exception permits an explicit choice and leaves the default unchanged.
+  await h.host(blocked);
+  await h.host({ ...createSub, name: 'Default', operationId: 'default' });
+  expect(h.created.map(item => item.provider)).toEqual(['claude', 'codex']);
+  await choose('codex');
+  await expect(h.host({ ...blocked, operationId: 'again' })).rejects.toThrow('requires Codex');
+  expect(h.created).toHaveLength(2);
 });

@@ -15,11 +15,15 @@
       { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "Bad Name", "description": "d", "body": "b" },
       { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "ok-name", "description": "two\nlines", "body": "b" },
       { "action": "save_skill", "owner": { "providerId": "codex", "nativeSessionId": "s1" }, "name": "ok-name", "description": "d", "body": "b", "baseVersion": 0 },
+      { "action": "launch_policy_set", "policy": "codex-with-claude" },
       { "action": "skill_library", "owner": { "providerId": "codex", "nativeSessionId": "s1" } }
     ]
   },
   "actions": {
     "valid": [
+      { "action": "launch_policy_set", "policy": "codex" },
+      { "action": "launch_policy_set", "policy": "codex-with-claude" },
+      { "action": "launch_policy_set", "policy": "inherit" },
       { "action": "about_set", "about": [{ "id": "f0a1b2c3d", "text": "Prefers short answers." }, { "text": "New fact." }] },
       { "action": "about_forget", "fact": "f0a1b2c3d" },
       { "action": "skill_save", "name": "release-notes", "description": "Write release notes.", "body": "Steps." },
@@ -27,6 +31,7 @@
       { "action": "skill_restore", "name": "release-notes", "version": 1 }
     ],
     "invalid": [
+      { "action": "launch_policy_set", "policy": "fallback" },
       { "action": "about_set", "about": [{ "text": "" }] },
       { "action": "about_forget", "fact": "Prefers short answers." },
       { "action": "skill_delete", "name": "NO" },

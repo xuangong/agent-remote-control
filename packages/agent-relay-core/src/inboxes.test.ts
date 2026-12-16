@@ -113,17 +113,26 @@ describe('bot inbox handoff', () => {
     expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 130 }] });
   });
 
-  it('refuses a key conflict without changing either inbox', async () => {
+  it('refuses to merge conflicting boards and keeps the current one writable through both clients', async () => {
     const f = fixture('Watch the release.');
     await f.poll();
     const current = f.inboxes()[0]!, old = structuredClone(current);
     old.id = 'previous';
     old.status = 'archiving';
     old.inbox!.board = board();
+    old.inbox!.routines = [{ id: 'review', name: 'review', review: true, by: 'system', schedule: { kind: 'quiet', minutes: 15 }, anchor: 1, runs: [], runCount: 3 }];
+    current.inbox!.routines = [{ ...old.inbox!.routines[0]!, runCount: 1 }];
     current.inbox!.board = { next: 7, items: [{ ...item(6), title: 'Other' }] };
     f.seed(old);
     const saved = structuredClone(f.inboxes());
-    await expect(f.poll()).rejects.toThrow('Inbox handoff conflict: board item 6');
-    expect(f.inboxes()).toEqual(saved);
+    await f.poll();
+    await f.poll();
+    expect(f.inboxes().map(team => team.status)).toEqual(['archived', 'active']);
+    expect(f.inboxes()[0]!.inbox!.board).toEqual(saved[0]!.inbox!.board);
+    expect(f.inboxes()[1]!.inbox!.board!.items).toEqual(saved[1]!.inbox!.board!.items);
+    expect(await f.broker.chainAction({ action: 'update_board', botId, items: [{ key: 6, version: 4, title: 'Current' }] })).toMatchObject({ items: [{ key: 6 }] });
+    expect(await f.call({ action: 'board' })).toMatchObject({ items: [{ key: 6, title: 'Current' }] });
+    expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 130 }] });
+    expect(f.inboxes()[0]!.inbox!.board).toEqual(saved[0]!.inbox!.board);
   });
 });

@@ -50,6 +50,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const boardOf = detailsShown && botId ? directory?.boardOf?.(botId) : undefined;
   const board: BoardChoice | undefined = boardOf && directory && (boardOf.items.length || boardOf.plan || directory.writeBoard) && botId ? {
     board: boardOf, name: id => directory.botName?.(id) ?? id, choices: directory.assignees?.(botId) ?? [],
+    previous: directory.previousBoards?.(botId),
     staffBoard: id => directory.boardOf?.(id), canOpen: id => directory.canOpenBot?.(id) ?? false, open: id => directory.openBot?.(id),
     ...(directory.writeBoard ? { save: edit => directory.writeBoard!(botId, edit) } : {}) } : undefined;
   const routinesOf = detailsShown && botId ? directory?.routinesOf?.(botId) : undefined;

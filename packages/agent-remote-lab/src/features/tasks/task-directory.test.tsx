@@ -139,6 +139,9 @@ describe('the sub-session directory', () => {
       const directory = taskDirectory([stale, inbox(1, 'chief', [item(2, 'working', 2)])], () => {}, undefined, groups);
       expect(directory.boardOf!(id(1))?.items.map(entry => entry.key)).toEqual([2]);
       expect(directory.board!({ providerId: 'claude', nativeSessionId: 'previous' })).toEqual([]);
+      stale.status = 'archived';
+      expect(directory.previousBoards!(id(1))).toEqual([{ id: stale.id, board: stale.inbox!.board }]);
+      expect(directory.previousBoards!(id(2))).toEqual([]);
     });
 
     it('gives a standing bot\'s whole board by its id, and its items newest first by its session', () => {

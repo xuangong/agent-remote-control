@@ -16,6 +16,12 @@ function combine<T>(before: T[], after: T[], key: (value: T) => string | number,
   return [...result.values()];
 }
 
+/** A matching number on independently edited boards is not evidence of a shared item. */
+function overlappingKeys(before: Board, after: Board): boolean {
+  const keys = new Set([...before.items, ...before.archive ?? []].map(item => item.key));
+  return [...after.items, ...after.archive ?? []].some(item => keys.has(item.key));
+}
+
 function transferBoard(before: Board, after: Board): Board {
   const items = combine(before.items, after.items, item => item.key, 'board item');
   const archive = combine(before.archive ?? [], after.archive ?? [], item => item.key, 'archived item');
@@ -71,7 +77,15 @@ function transferHistory(before: TeamInbox, after: TeamInbox): void {
 export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): void {
   const before = structuredClone(plain(old.inbox!)), after = structuredClone(plain(active.inbox!));
   if (before.pending || after.pending) conflict('placement in progress');
-  transferHistory(before, after);
+  // Keep the complete earlier board together when the same number has two owners. Its parent
+  // references, plan history and finished items must never resolve against the current board.
+  const previousBoard = before.board && after.board && overlappingKeys(before.board, after.board) ? before.board : undefined;
+  if (previousBoard) {
+    after.board!.next = Math.max(after.board!.next, previousBoard.next);
+    // Two independently running boards can also have separate schedules and memories.
+    // Only delivery tracking follows the queue. The old settings remain on the retired seat.
+    transferHistory({ botId: before.botId, recent: before.recent }, after);
+  } else transferHistory(before, after);
   active.inbox = after;
   const seat = active.members[0]!.id;
   for (const message of plain(old).messages) {
@@ -89,6 +103,10 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
   if (problem) conflict(problem);
   old.messages = old.messages.filter(message => message.status !== 'queued');
   old.inbox = { botId: before.botId, ...(before.board?.plan ? { board: { next: before.board.next, items: [], plan: before.board.plan } } : {}) };
+  if (previousBoard) {
+    delete before.recent;
+    old.inbox = before;
+  }
   // A bounded view keeps the latest samples. Its overflow stays in the retired record.
   if (before.worklog && after.worklog?.length === WORK_LOG_KEEP) old.inbox.worklog = before.worklog;
   if (before.firstReplies && (after.firstReplies?.length ?? 0) === FIRST_REPLY_KEPT) old.inbox.firstReplies = before.firstReplies;

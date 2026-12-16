@@ -328,6 +328,7 @@ export const conversation = {
   'details.boardField.result': 'the result',
   'details.boardField.plan': 'the plan note',
   'details.boardSaveFailed': 'The board could not be saved.',
+  'details.boardPrevious': 'Previous board (read only)',
   'details.boardNew': 'New item',
   'details.boardParent': 'Under item',
   'details.boardNoParent': 'No parent',

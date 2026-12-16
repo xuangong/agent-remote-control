@@ -53,6 +53,17 @@ describe('the board archives at the store boundary', () => {
     expect(restored.tenants[0]!.broker.teams!.at(-1)!.inbox!.board!.archive).toEqual([gone(1), gone(2)]);
   });
 
+  it('reopens each board with its own archive even when both use the same key', () => {
+    const state = stateWith();
+    const old = inbox({ next: 2, items: [], archive: [{ ...gone(1), title: 'Previous' }] });
+    old.id = 'previous';
+    old.status = 'archived';
+    state.tenants[0]!.broker.teams!.push(old);
+    const { state: stored, archives } = splitBoardArchives(state);
+    expect(archives.accounts[0]!.archives).toHaveLength(2);
+    expect(joinBoardArchives(stored, archives)).toEqual(state);
+  });
+
   it('does not repeat an archived item the stored board still holds, and refuses archives that are not archives', () => {
     const { state: stored } = splitBoardArchives(stateWith());
     const namespace = stored.tenants[0]!.namespace;

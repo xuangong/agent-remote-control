@@ -13,7 +13,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
-import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
+import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export interface TeamRuntimeAccess {
   /** Every bot's tools, bound to the session that calls them: what a temporary bot (a task's worker) uses to report and message. */
@@ -54,6 +54,11 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   stoppedAll?: number;
   /** What the CLI's own goal was last made to be (the Relay's revision of the ask and what it said), so each change is applied once. */
   goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
+  /**
+   * Messages whose claim was sent but whose receipt was never made: the claim's answer was lost (a timeout, a dropped uplink, a restart).
+   * Nothing was sent to the session for them, since a receipt is made durable before the one native call, so the claim is sent again.
+   */
+  claims?: Record<string, number>;
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
 /** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
 const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
@@ -172,6 +177,8 @@ export class TeamRuntime implements SessionRole {
     }
     if (!Array.isArray(this.records) || this.records.length > 384 || this.records.some(record => !record || !isTeamSeat(record.seat) || record.creation === 'ready' && !record.seat.member.nativeSessionId || !record.receipts || typeof record.receipts !== 'object' || Array.isArray(record.receipts) || Object.values(record.receipts).some(receipt => !receipt || typeof receipt.text !== 'string' || !['dispatching','accepted','rejected','unknown'].includes(receipt.status) || receipt.acceptance !== undefined && !['started','queued','handled'].includes(receipt.acceptance) || receipt.resolvedTarget !== undefined && (!isNativeSessionRef(receipt.resolvedTarget) || receipt.resolvedTarget.controllerId !== this.access.controllerId)) || !['dispatching','ready','unknown'].includes(record.creation))) throw new Error('Invalid saved Team bindings.');
     for (const record of this.records) {
+      // Claims whose answers were lost are claimed again; a malformed list is dropped, and those deliveries read unknown as before.
+      if (record.claims !== undefined && (!record.claims || typeof record.claims !== 'object' || Array.isArray(record.claims) || Object.values(record.claims).some(at => typeof at !== 'number'))) delete record.claims;
       if (record.creation === 'dispatching') record.creation = 'unknown';
       for (const receipt of Object.values(record.receipts)) if (receipt.status === 'dispatching') { receipt.status = 'unknown'; receipt.error = 'Controller restarted after dispatch began. Inspect the session before resolving.'; }
       if (record.creation === 'ready' && record.seat.task && record.seat.member.role === 'leader') this.unconfirmed.add(`${record.seat.teamId}:${record.seat.member.id}`);
@@ -505,14 +512,17 @@ export class TeamRuntime implements SessionRole {
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
+          await this.pruneClaims(record, team);
           for (const message of team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? ''))).sort(byRank)) {
-            const receipt = record.receipts[message.id];
+            const receipt = record.receipts[message.id], reclaim = message.status === 'dispatching' && !receipt && record.claims?.[message.id] !== undefined;
             if (receipt && receipt.status !== 'dispatching') { await this.settle(team.id, member.id, message.id, receipt); continue; }
-            if (message.status === 'dispatching' && !receipt) {
-              // A claim survived but its local effect boundary did not. Never infer it was unexecuted.
+            if (message.status === 'dispatching' && !receipt && !reclaim) {
+              // A claim survived but its local effect boundary did not, and this Host never sent it. Never infer it was unexecuted.
               await this.settle(team.id, member.id, message.id, { status: 'unknown', resolvedTarget: message.resolvedTarget, error: 'Delivery claim has no local receipt. Inspect this session before resolving.' }); continue;
             }
-            if (message.status !== 'queued' || team.status !== 'active' || !availableDelivery(lease, message.steer === true, false)) continue;
+            // This Host's claim of it was answered too late: nothing was sent, so it is claimed again, or reported undelivered once its Team ended.
+            if (reclaim && team.status !== 'active') { await this.settleUnsent(record, team.id, member.id, message, 'The message was not delivered before its Team ended.'); continue; }
+            if (!(message.status === 'queued' || reclaim) || team.status !== 'active' || !availableDelivery(lease, message.steer === true, false)) continue;
             // A queued acknowledgement reaches a seat with the input it waited for, so a worker takes them together as a main session does.
             if (member.role === 'requester' || team.messages.some(item => item.to === member.id && item.ack && item.status === 'queued')) {
               const key = nativeSessionRefKey(target), batch = updates.get(key) ?? { lease, target, items: [] };
@@ -602,6 +612,21 @@ export class TeamRuntime implements SessionRole {
     }
     if (changed) await this.save();
   }
+  /** A claim stops waiting once its message has a receipt or is no longer queued or claimed on the Relay. */
+  private async pruneClaims(record: LocalSeat, team: Team): Promise<void> {
+    if (!record.claims) return;
+    const open = new Set(team.messages.filter(item => item.to === record.seat.member.id && (item.status === 'queued' || item.status === 'dispatching')).map(item => item.id));
+    const done = Object.keys(record.claims).filter(id => !open.has(id) || record.receipts[id]);
+    if (!done.length) return;
+    for (const id of done) delete record.claims[id];
+    if (!Object.keys(record.claims).length) delete record.claims;
+    await this.save();
+  }
+  /** A message this Host claimed and never sent is reported undelivered, so its sender can send it again. */
+  private async settleUnsent(record: LocalSeat, teamId: string, memberId: string, message: TeamMessage, error: string): Promise<void> {
+    await this.settle(teamId, memberId, message.id, { status: 'rejected', ...(message.resolvedTarget ? { resolvedTarget: message.resolvedTarget } : {}), error });
+    if (record.claims) { delete record.claims[message.id]; if (!Object.keys(record.claims).length) delete record.claims; await this.save(); }
+  }
   private settle(teamId: string, memberId: string, messageId: string, receipt: {status:string;error?:string;acceptance?:AgentInputAcceptance['disposition'];resolvedTarget?:NativeSessionRef}) {
     return this.request({ action: 'settle', teamId, memberId, messageId, outcome: receipt.status as 'accepted'|'rejected'|'unknown', ...(receipt.resolvedTarget ? {resolvedTarget:receipt.resolvedTarget} : {}), ...(receipt.acceptance && receipt.acceptance !== 'unknown' ? {acceptance:receipt.acceptance} : {}), ...(receipt.error ? {error:receipt.error} : {}) });
   }
@@ -634,11 +659,24 @@ export class TeamRuntime implements SessionRole {
         for (const item of items) {
           // A message that cannot be claimed now stays queued for a later poll; the ones claimed are still delivered.
           let claim: TeamMessage;
+          // The claim is noted before it is sent, so an answer that never comes (a timeout, a dropped uplink, a restart) leads to claiming it again,
+          // never to an unknown delivery. The Relay answers a repeated claim of the same recipient with the claim it made.
+          const reclaim = item.message.status === 'dispatching';
+          if (!reclaim) { (item.record.claims ??= {})[item.message.id] = Date.now(); await this.save(); }
           try { claim = await this.request({ action: 'claim', teamId: item.team.id, memberId: item.record.seat.member.id, messageId: item.message.id, expectedNativeSessionId: target.nativeSessionId }) as TeamMessage; }
-          catch (error) { if (items.length === 1) throw error; continue; }
+          catch (error) {
+            // A refusal is the Relay's answer and changed nothing. A first claim refused leaves the message queued; a repeated claim refused
+            // (a Relay that takes no repeated claim, a recipient that moved) is of a message nothing was sent for, so it is reported undelivered.
+            if (error instanceof TeamRequestRefused) {
+              if (reclaim) await this.settleUnsent(item.record, item.team.id, item.record.seat.member.id, item.message, 'The message was not delivered; send it again if it is still needed.').catch(() => undefined);
+              else if (item.record.claims) { delete item.record.claims[item.message.id]; if (!Object.keys(item.record.claims).length) delete item.record.claims; await this.save(); }
+            }
+            if (items.length === 1) throw error; continue;
+          }
           if (!claim.resolvedTarget || nativeSessionRefKey(claim.resolvedTarget) !== nativeSessionRefKey(target)) throw new Error('Claim recipient could not be verified.');
           const receipt = { text: item.message.text, status: 'dispatching' as const, resolvedTarget: structuredClone(claim.resolvedTarget) };
           item.record.receipts[item.message.id] = receipt; receipts.push({ item, receipt });
+          if (item.record.claims) { delete item.record.claims[item.message.id]; if (!Object.keys(item.record.claims).length) delete item.record.claims; }
           await this.save();
         }
       } finally {

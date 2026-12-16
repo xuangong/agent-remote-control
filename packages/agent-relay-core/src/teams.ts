@@ -593,7 +593,14 @@ export class TeamBroker {
           return result;
         }
         if (call.action === 'claim') {
-          active(team); if (message.status !== 'queued') fail('Message is already claimed.');
+          active(team);
+          // A claim whose answer was lost is sent again by the same member: it is answered with the claim already made, for the same recipient only.
+          if (message.status === 'dispatching' && message.resolvedTarget) {
+            const target = this.resolveRecipientFromAnchor(self);
+            if (call.expectedNativeSessionId !== undefined && call.expectedNativeSessionId !== target.nativeSessionId || nativeSessionRefKey(target) !== nativeSessionRefKey(message.resolvedTarget)) fail('Team recipient moved or does not match the claim.');
+            return message;
+          }
+          if (message.status !== 'queued') fail('Message is already claimed.');
           if (team.inbox?.paused) fail('The person paused this bot.');
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');

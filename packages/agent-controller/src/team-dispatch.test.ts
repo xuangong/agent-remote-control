@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { AgentMessageOptions } from '@orchardworks/agent-provider-sdk';
 import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamMessage } from '@orchardworks/agent-remote-protocol';
-import { createOperationCache, createOperationExecutor, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
+import { createOperationCache, createOperationExecutor, TeamRequestRefused, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
 import { TeamBroker } from '@orchardworks/agent-relay-core/testing';
 import type { SavedTeam } from '@orchardworks/agent-relay-core/testing';
 import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
@@ -49,7 +49,15 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
-  runtime = new TeamRuntime(directory, access, async call => { const value = await broker.hostCall('host', call); return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value; }, 1000000);
+  // The Relay as the Host reaches it: a claim's answer can be lost after the Relay made the claim, and a Relay before repeated claims refuses one.
+  let lostClaimAnswers = 0, refusesRepeatedClaims = false;
+  const request = async (call: Parameters<TeamBroker['hostCall']>[1]) => {
+    if (call.action === 'claim' && refusesRepeatedClaims && state.some(team => team.messages.some(item => item.id === call.messageId && item.status === 'dispatching'))) throw new TeamRequestRefused(409, 'Message is already claimed.');
+    const value = await broker.hostCall('host', call);
+    if (call.action === 'claim' && lostClaimAnswers > 0) { lostClaimAnswers--; throw new Error('Team request timed out; query its operation before retrying.'); }
+    return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value;
+  };
+  runtime = new TeamRuntime(directory, access, request, 1000000);
   // A bot's inbox: its main session is the only seat, and what reaches the bot waits there between turns.
   const member = { id: 'bot', hostId: 'host', providerId: 'fixture', nativeSessionId: 'worker', role: 'requester' as const, name: 'Worker', responsibility: '', cwd: directory,
     creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 };
@@ -67,6 +75,12 @@ async function fixture(options: { resident?: () => boolean; workspace?: (directo
     withdrawLast() { lastOptions?.onWithdrawn?.({ reason: 'stopped' }); },
     settle: (outcome: 'rejected') => broker.hostCall('host', { action: 'settle', teamId: team.id, memberId: member.id, messageId: message.id, outcome, error: 'late' }),
     raceAdmission(change: 'connection' | 'route') { changeOnAdmission = change; },
+    /** The answers of the next claims are lost after the Relay made them, as a claim slower than the Host's deadline is. */
+    loseClaimAnswers(count: number) { lostClaimAnswers = count; },
+    refuseRepeatedClaims() { refusesRepeatedClaims = true; },
+    /** The Controller restarts on the same saved seats. */
+    async restart() { await runtime.close(); runtime = new TeamRuntime(directory, access, request, 1000000); return runtime; },
+    endTeam() { state[0]!.status = 'archiving'; },
     read: async () => await broker.hostCall('host', { action: 'read', teamId: team.id, memberId: member.id }) as Team & { receipts: TeamMessage[] },
     async close() { await runtime.close(); await cache.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); },
   };
@@ -155,6 +169,57 @@ it.each(['connection', 'route'] as const)('settles a claim rejected by a %s chan
     context.payload.runtimeInfo.connection = { state: 'connected' };
     await context.runtime.tick();
     expect(context.deliveries).toEqual([]);
+  } finally { await context.close(); }
+}, 5000);
+
+it('claims a message again when the answer to its claim was lost, and delivers it once (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).messages.find(message => message.id === context.message.id)).toMatchObject({ status: 'dispatching' });
+    await context.runtime.tick();
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+  } finally { await context.close(); }
+}, 5000);
+
+it('claims a message again after a Controller restart cut the claim\'s answer, and delivers it once (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    const restarted = await context.restart();
+    await restarted.tick();
+    await restarted.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+  } finally { await context.close(); }
+}, 5000);
+
+it('reports a message undelivered, never unknown, when a Relay that takes no repeated claim refuses it again (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    context.refuseRepeatedClaims();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'rejected', error: expect.stringContaining('not delivered') });
+  } finally { await context.close(); }
+}, 5000);
+
+it('reports a claimed message that was never sent undelivered once its Team is ending (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    context.endTeam();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'rejected', error: expect.stringContaining('before its Team ended') });
   } finally { await context.close(); }
 }, 5000);
 

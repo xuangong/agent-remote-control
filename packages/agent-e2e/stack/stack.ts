@@ -189,9 +189,16 @@ export async function startStack(options: StackOptions = {}) {
      * on its way to the Relay, everything else passes. Call it before `startController`; the hold ends with that Controller.
      */
     async holdBotsRead(): Promise<() => void> {
-      if (controller) throw new Error('Hold the read of the bots before the Controller starts.');
+      return this.holdUplink(text => text.includes('"type":"team_request"') && text.includes('"action":"bot_enablement"'));
+    },
+    /**
+     * The Controller started next sends the frames `holds` names only once the returned function is called; they wait in order on their way
+     * to the Relay, everything else passes. Call it before `startController`; the hold ends with that Controller.
+     */
+    async holdUplink(holds: (text: string) => boolean): Promise<() => void> {
+      if (controller) throw new Error('Hold the uplink before the Controller starts.');
       await uplinkHold?.close();
-      const hold = await startUplinkHold(origin.replace(/^http/, 'ws'), text => text.includes('"type":"team_request"') && text.includes('"action":"bot_enablement"'));
+      const hold = await startUplinkHold(origin.replace(/^http/, 'ws'), holds);
       uplinkHold = hold;
       return () => hold.release();
     },

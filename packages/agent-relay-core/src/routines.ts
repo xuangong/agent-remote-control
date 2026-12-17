@@ -24,6 +24,7 @@ import { boardWatch, ownerFollowUp, signalText, triagePrompt, workFloor, workSig
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 const needsCodexConfirmation = (ownerProvider: string, model: string) => ownerProvider !== 'codex' || /^(?:claude|sonnet|haiku|opus)(?:[-.:/]|$)/i.test(model);
+const codexModelName = (model: string) => /^(?:gpt-\d|codex(?:-|$)|o[134](?:-|$))/i.test(model);
 const fail = (message: string): never => { throw new Error(message); };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** The work routine's first interval and its floor while every open item waits. */
@@ -721,10 +722,9 @@ export class BotRoutines {
     if (inbox.messages.some(item => item.id === message.id)) return;
     try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the run stays recorded. */ }
   }
-  /** A transferred bot can still carry a Claude choice even when its owner now runs on Codex. */
+  /** A provider switch or a return to inheritance can leave a saved model from the previous provider. */
   async checkWorkerModel(owner: { hostId: string; providerId: string; nativeSessionId: string }, provider: string, model: string): Promise<void> {
-    if (provider !== 'codex') return;
-    if (needsCodexConfirmation(owner.providerId, model))
+    if (provider === 'codex' && needsCodexConfirmation(owner.providerId, model) || provider === 'claude' && codexModelName(model))
       await this.validateModel(owner, model, provider);
   }
   /** Validate against the worker, including a saved choice from before a provider change. Never substitute another model. */
@@ -738,8 +738,9 @@ export class BotRoutines {
       return;
     }
     // With no catalog, only carry recognizable Codex choices across providers. Custom ids need a confirming list.
-    if (provider === 'codex' && needsCodexConfirmation(owner.providerId, model)
-      && !/^(?:gpt-\d|codex(?:-|$)|o[134](?:-|$))/i.test(model))
+    if (provider === 'claude' && codexModelName(model))
+      fail('Cannot confirm model for Claude. Check the worker model.');
+    if (provider === 'codex' && needsCodexConfirmation(owner.providerId, model) && !codexModelName(model))
       fail('Cannot confirm model for Codex. Check the worker model.');
   }
   /** Starts the sub-sessions of the runs the last change decided on; one that cannot start ends its run as failed. */

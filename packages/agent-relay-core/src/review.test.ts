@@ -317,6 +317,17 @@ describe('the provider running a review', () => {
     await end(); await end();
     expect(f.broker.unattended.usageOf(chief).today).toMatchObject({ turns: 1, tokens: 100_000, usd: 0.125 });
   });
+  it.each([[], ['claude-haiku-4-5']].map(models => ({ models })))('does not pass a saved GPT choice to Claude after restoring inheritance ($models)', async ({ models }) => {
+    const f = fixture({ models });
+    await f.act(policy); await f.turn(); await f.act(set('gpt-5'));
+    await f.act({ ...policy, policy: 'inherit' }); await f.startReview();
+    expect(f.reviewTeam()).toHaveLength(0);
+    expect(f.review()!.model).toBe('gpt-5');
+    expect(f.review()!.runs[0]).toMatchObject({ state: 'failed', reason: expect.stringMatching(/model.*claude/i) });
+    expect(f.broker.unattended.usageOf(chief).today).toMatchObject({ turns: 0, tokens: 0, usd: 0 });
+    await f.act(policy); await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-5' });
+  });
   it('preserves a saved incompatible choice and records failure without starting or charging a replacement', async () => {
     const f = fixture({ models: ['claude-haiku-4-5'] });
     await f.turn(); await f.act(set('claude-haiku-4-5')); await f.act(policy); await f.startReview();

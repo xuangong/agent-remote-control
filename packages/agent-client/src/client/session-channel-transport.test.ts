@@ -5,7 +5,7 @@ import type { WebSocketLike } from './http-websocket-transport.js';
 import type { ChannelLink } from './relay-link.js';
 import { FEED_REOPEN_SPREAD_MS, SessionChannelPool } from './session-channel-transport.js';
 import { listSignalsLive, resetListSignals, watchListChanges } from './list-signals.js';
-import { watchFeedReopen } from './feed-reopen.js';
+import { watchFeedRefresh, watchFeedReopen } from './feed-reopen.js';
 
 stubBrowserPage();
 
@@ -227,7 +227,7 @@ describe('change signals on the activity channel (item 128)', () => {
   it('spreads the lists\' refresh after a lost feed reopened over three seconds', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const { channels, sockets } = pool();
-    const reopened = vi.fn(), stop = watchFeedReopen(reopened);
+    const reopened = vi.fn(), stop = watchFeedRefresh(reopened);
     channels.watchStates();
     sockets[0]!.open(); sockets[0]!.ready();
     sockets[0]!.drop(); vi.advanceTimersByTime(10);
@@ -237,5 +237,44 @@ describe('change signals on the activity channel (item 128)', () => {
     vi.advanceTimersByTime(1);
     expect(reopened).toHaveBeenCalledTimes(1);
     stop(); channels.dispose();
+  });
+
+  it.each([0, 0.5])('announces each reopening immediately and schedules a single refresh at random fraction %s', fraction => {
+    vi.spyOn(Math, 'random').mockReturnValue(fraction);
+    const { channels, sockets } = pool();
+    const ready = vi.fn(), refresh = vi.fn();
+    const stop = watchFeedReopen(ready), stopRefresh = watchFeedRefresh(refresh);
+    try {
+      channels.watchStates();
+      sockets[0]!.open(); sockets[0]!.ready();
+      expect(ready).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+      for (const index of [1, 2]) {
+        sockets[index - 1]!.drop(); vi.advanceTimersByTime(10);
+        sockets[index]!.open(); sockets[index]!.ready();
+        expect(ready).toHaveBeenCalledTimes(index);
+        expect(refresh).toHaveBeenCalledTimes(fraction ? 0 : index);
+      }
+      vi.advanceTimersByTime(FEED_REOPEN_SPREAD_MS);
+      expect(ready).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(fraction ? 1 : 2);
+    } finally { stop(); stopRefresh(); channels.dispose(); }
+  });
+
+  it.each(['disconnect', 'dispose', 'unsubscribe'])('cancels a pending list refresh on %s', action => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { channels, sockets } = pool();
+    const refresh = vi.fn(), stop = watchFeedRefresh(refresh);
+    try {
+      channels.watchStates();
+      sockets[0]!.open(); sockets[0]!.ready();
+      sockets[0]!.drop(); vi.advanceTimersByTime(10);
+      sockets[1]!.open(); sockets[1]!.ready();
+      if (action === 'disconnect') sockets[1]!.drop();
+      else if (action === 'dispose') channels.dispose();
+      else stop();
+      vi.advanceTimersByTime(FEED_REOPEN_SPREAD_MS);
+      expect(refresh).not.toHaveBeenCalled();
+    } finally { stop(); channels.dispose(); }
   });
 });

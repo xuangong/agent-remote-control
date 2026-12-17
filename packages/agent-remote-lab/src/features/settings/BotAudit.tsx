@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { RemoteChainClient } from '@orchardworks/agent-client';
+import { RemoteChainClient, watchSignalledList } from '@orchardworks/agent-client';
 import type { BotChain, ChainAction, ChainThresholds, ChainView } from '@orchardworks/agent-remote-protocol';
 import { Button, EmptyState, Field, NumberInput, SaveBar } from '@orchardworks/agent-client-web/primitives';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
@@ -23,11 +23,8 @@ export function BotAudit({ baseUrl, client: given }: { baseUrl: string; client?:
   const [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [confirmed, setConfirmed] = useState(false);
   // What the audit shows is seen: the chains that passed a threshold stop marking their bots and counting on Settings.
   const load = useCallback(async () => { try { const next = await client.list(); setView(next); observeChains(baseUrl, next.chains); markChainsSeen(baseUrl); } catch { setFailed(true); } }, [client, baseUrl]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  // Read now, then when the chains changed (a Relay that signals changes) or every REFRESH_MS while visible.
+  useEffect(() => watchSignalledList('chains', load, REFRESH_MS), [load]);
   const act = async (action: ChainAction, then?: () => void) => {
     if (busy) return;
     setBusy(true); setFailed(false); setConfirmed(false);

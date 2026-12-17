@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CHAIN_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { createBrokerState } from './broker-state.js';
 import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { createTeamService } from './team-service.js';
+import { clearTeamQuarantine } from './team-quarantine.js';
 
 const NOW = 1_000;
 const host = (id: string, extra: Partial<Host> = {}): Host => ({ id, installationId: `installation-${id}`, name: id, providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map(), ...extra });
@@ -84,5 +85,24 @@ describe('the refusals of a Team save', () => {
   it('keeps saying that storage is full only when a bound is reached', async () => {
     const oversized = { ...inbox('b_' + '1'.repeat(32)), messages: Array.from({ length: 12 }, (_, index) => ({ id: `m${index}`, from: 'm', to: 'm', text: 'x'.repeat(16_000), status: 'queued', createdAt: NOW })) };
     await expect(save(oversized)).rejects.toThrow('Team storage capacity reached.');
+  });
+
+  it('lets a Team stored invalid block only writes to itself: the account\'s other writes go on, and a write that makes it valid is taken', async () => {
+    clearTeamQuarantine();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const bot = 'b_' + '1'.repeat(32), kept = { ...inbox('not-a-bot-id'), id: 'kept' }, other = { ...inbox(bot), id: 'other' };
+      const brokerState = createBrokerState({ initialState: { ...saved(), teams: [kept, other] as never }, now: () => NOW, onStateChange: async () => {}, keepsAssociations: false, keepsSharing: false });
+      const { teams } = createTeamService({ brokerState, options: {}, now: () => NOW, requireHost: () => { throw new Error('Host unavailable.'); }, rpc: (async () => { throw new Error('unexpected'); }) as never,
+        assertAssociationOpen: () => {}, associationSource: (() => { throw new Error('unexpected'); }) as never, prefixRecords: (() => []) as never });
+      const change = (update: (list: any[]) => void) => (teams as any).ports.change(update);
+      await change(list => { list.find(team => team.id === 'other').title = 'Renamed'; });
+      await change(list => { list.push({ ...inbox(bot), id: 'new' }); });
+      expect(brokerState.teams.map(team => [team.id, team.title])).toEqual([['kept', 'Inbox'], ['other', 'Renamed'], ['new', 'Inbox']]);
+      await expect(change(list => { list.find(team => team.id === 'kept').title = 'Still invalid'; })).rejects.toThrow('A Team record is invalid: the inbox of not-a-bot-id (kept) at /inbox/botId');
+      expect(brokerState.teams[0]!.title).toBe('Inbox');
+      await change(list => { list.find(team => team.id === 'kept').inbox.botId = bot; });
+      expect(brokerState.teams[0]!.inbox?.botId).toBe(bot);
+    } finally { logged.mockRestore(); clearTeamQuarantine(); }
   });
 });

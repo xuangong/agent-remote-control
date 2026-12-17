@@ -7,6 +7,7 @@ import {
 } from '@orchardworks/agent-remote-protocol';
 import type { WebSocketLike } from './http-websocket-transport.js';
 import { notifyFeedReopened } from './feed-reopen.js';
+import { noteListSignals, notifyListsChanged } from './list-signals.js';
 import type { ChannelLink } from './relay-link.js';
 import { watchPageResume, pageHidden } from '../page-lifecycle.js';
 import type {
@@ -30,6 +31,8 @@ interface Dependencies {
   onSessionDrafts?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'session_drafts' }>): void;
   onSessionOutbox?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'session_outbox' }>): void;
   onWindowGroups?(frame: Extract<import('@orchardworks/agent-remote-protocol').SessionChannelServerMessage, { type: 'window_groups' }>): void;
+  /** Over how many milliseconds the lists' refresh after a lost feed reopened is spread; 3 s by default. */
+  feedReopenSpreadMs?: number;
   createSocket(mode: Mode): WebSocketLike;
   connectDirect(agentId: string, listener: RemoteTransportListener): RemoteConnection;
   observe(observation: RemoteProtocolObservation): void;
@@ -82,6 +85,8 @@ const foregroundProbeTimeoutMs = 4_000;
 const hiddenKeepaliveMs = 60_000;
 
 /** Owns physical channels while existing session clients own reconnect and replay decisions. */
+/** Over how long the page's lists are read again after its feed reopened. */
+export const FEED_REOPEN_SPREAD_MS = 3_000;
 export class SessionChannelPool {
   private readonly channels = new Map<Mode, Channel>();
   private readonly legacyModes = new Set<Mode>();
@@ -100,6 +105,7 @@ export class SessionChannelPool {
   private stateRetry?: ReturnType<typeof setTimeout>;
   private stateRetryDelay: number;
   private feedOpened = false;
+  private feedReopenTimer: ReturnType<typeof setTimeout> | undefined;
   private link: ChannelLink = 'unknown';
   private readonly linkListeners = new Set<(link: ChannelLink) => void>();
 
@@ -252,6 +258,7 @@ export class SessionChannelPool {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    clearTimeout(this.feedReopenTimer);
     this.unwatch();
     this.linkListeners.clear();
     clearTimeout(this.stateRetry); this.stateRetry = undefined;
@@ -335,6 +342,7 @@ export class SessionChannelPool {
       if (frame.type === 'session_drafts') { if (channel.ready) this.dependencies.onSessionDrafts?.(frame); return; }
       if (frame.type === 'session_outbox') { if (channel.ready) this.dependencies.onSessionOutbox?.(frame); return; }
       if (frame.type === 'window_groups') { if (channel.ready) this.dependencies.onWindowGroups?.(frame); return; }
+      if (frame.type === 'lists_changed') { if (channel.ready && mode === 'activity') notifyListsChanged(frame.lists.flatMap(item => item.list === 'other' ? [] : [item.list])); return; }
       if (frame.type === 'session_migrated') { this.dependencies.onMigration?.(frame.migration); return; }
       if (frame.type === 'ready' && !channel.ready) {
         channel.ready = true;
@@ -351,7 +359,14 @@ export class SessionChannelPool {
         if (mode === 'activity') {
           this.setLink('up');
           this.stateRetryDelay = this.dependencies.stateRetryMs ?? 1_000;
-          if (this.feedOpened) notifyFeedReopened();
+          noteListSignals(frame.lists === 1);
+          // Every page's lists are read again after the feed was lost; spread over a few seconds, a Relay that just restarted is not asked
+          // for all of them by every page at once.
+          if (this.feedOpened) {
+            const spread = this.dependencies.feedReopenSpreadMs ?? FEED_REOPEN_SPREAD_MS, delay = Math.floor(Math.random() * spread);
+            clearTimeout(this.feedReopenTimer);
+            if (delay > 0) this.feedReopenTimer = setTimeout(notifyFeedReopened, delay); else notifyFeedReopened();
+          }
           this.feedOpened = true;
         }
         for (const subscription of [...channel.subscriptions.values()]) this.subscribe(subscription);

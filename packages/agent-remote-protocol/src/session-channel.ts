@@ -8,6 +8,7 @@ import { WorkspaceWindow } from './window-workspace.js';
 import { type Static, Type } from '@sinclair/typebox';
 import { ClientMessage, IncompatibleProtocolVersionErrorMessage, NegotiateRequest, ServerMessage } from './messages.js';
 import { ProtocolVersionSchema } from './version.js';
+import { withFallback } from './tolerant-read.js';
 
 const SubscriptionId = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const Strict = <T extends Parameters<typeof Type.Object>[0]>(properties: T) => Type.Object(properties, { additionalProperties: false });
@@ -35,6 +36,13 @@ export const WINDOW_GROUPS_FRAME_LIMIT = 10000;
 export const WindowGroupRevision = Strict({ id: WorkspaceWindow.properties.id, revision: WorkspaceWindow.properties.revision });
 export type WindowGroupRevision = Static<typeof WindowGroupRevision>;
 
+/** The lists a page reads by request whose changes the feed signals (`lists_changed`), so the page reads one again only when it changed. */
+export const CHANGE_SIGNAL_LISTS = ['hosts', 'teams', 'chains', 'relations'] as const;
+export type ChangeSignalList = typeof CHANGE_SIGNAL_LISTS[number];
+/** A list a newer Relay signals that this reader does not read reads as `other`, which the Relay never sends and a page ignores. */
+export const ListChange = Strict({ list: withFallback(Type.Union([...CHANGE_SIGNAL_LISTS, 'other' as const].map(list => Type.Literal(list))), 'other'), version: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) });
+export type ListChange = Static<typeof ListChange>;
+
 export const SessionChannelServerMessage = Type.Union([
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_succession_committed'), succession: SessionSuccessionReplay }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('session_title_updated'), session: SessionTitleUpdate }),
@@ -58,7 +66,11 @@ export const SessionChannelServerMessage = Type.Union([
   // joined or left, a rename, a new layout) and the IDs of the ones deleted, so a page reads its catalog again.
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('window_groups'), snapshot: Type.Optional(Type.Literal(true)),
     groups: Type.Array(WindowGroupRevision, { maxItems: WINDOW_GROUPS_FRAME_LIMIT }), removed: Type.Optional(Type.Array(WorkspaceWindow.properties.id, { maxItems: WINDOW_GROUPS_FRAME_LIMIT })) }),
-  Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('ready'), successions: Type.Optional(Type.Literal(1)), preemption: Type.Optional(Type.Literal(1)) }),
+  // Only on channels that requested lists, and only from a Relay whose ready frame offered them (`lists: 1`): the lists whose answer
+  // changed, each with a version that advances on every change, at most about once a second per list.
+  Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('lists_changed'), lists: Type.Array(ListChange, { minItems: 1, maxItems: CHANGE_SIGNAL_LISTS.length }) }),
+  // lists: the channel asked for change signals and this Relay sends them.
+  Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('ready'), successions: Type.Optional(Type.Literal(1)), preemption: Type.Optional(Type.Literal(1)), lists: Type.Optional(Type.Literal(1)) }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('message'), subscriptionId: SubscriptionId, message: Type.Union([ServerMessage, IncompatibleProtocolVersionErrorMessage]) }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('closed'), subscriptionId: SubscriptionId, code: Type.Integer(), reason: Type.String() }),
   Strict({ protocolVersion: ProtocolVersionSchema, type: Type.Literal('pong') }),

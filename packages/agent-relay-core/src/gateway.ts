@@ -51,7 +51,8 @@ import { previewRequest, previewResponseHeaders } from './preview-http.js';
 import { previewTrafficBody, previewTrafficSocket } from './preview-traffic.js';
 import { adaptPreviewContent, PreviewContentError } from './preview-content.js';
 import type { TunnelSocket } from '@orchardworks/agent-remote-tunnel';
-import type { BrokerRequestContext, BrokerScheduler, RelaySocket } from './transport.js';
+import { defaultBrokerScheduler, type BrokerRequestContext, type BrokerScheduler, type RelaySocket } from './transport.js';
+import { createListSignals, type ListFingerprints, type ListSignalChannel } from './list-signals.js';
 import { gatewayCookieName, readGatewayCookie, validateGatewayOrigin, verifyGatewayGrant, type HostedGrant } from './auth.js';
 
 export type HostedRelayOptions = HostedAuthOptions & {
@@ -76,6 +77,8 @@ export type HostedRelayOptions = HostedAuthOptions & {
   /** The timers of each account's Broker: credential expiry, heartbeats and deadlines. Defaults to real timers. */
   brokerScheduler?: BrokerScheduler;
   maxTenants?: number;
+  /** How often a list's change is told to pages that asked (`lists_changed`), in milliseconds; one second unless given. */
+  listSignalMs?: number;
   /** Window long-poll wait in milliseconds, from 1 to 25000. Defaults to 25000. */
   windowChangesWaitMs?: number;
   clientAddress?(request: Request): string;
@@ -129,7 +132,15 @@ export function createHostedRelay(options: HostedRelayOptions) {
   type OutboxFeed = { snapshot: boolean; entries: Map<string, string> };
   /** What a channel was last sent of each group of its account: its revision. */
   type GroupFeed = { snapshot: boolean; revisions: Map<string, number> };
-  const browserChannels = new Map<RelaySocket, { subject: string; expiresAt(): number; migrations?: Set<string>; titles?: Map<string, string>; successions?: Set<string>; states?: StateFeed; reads?: ReadFeed; drafts?: DraftFeed; outbox?: OutboxFeed; groups?: GroupFeed }>();
+  const browserChannels = new Map<RelaySocket, { subject: string; expiresAt(): number; migrations?: Set<string>; titles?: Map<string, string>; successions?: Set<string>; states?: StateFeed; reads?: ReadFeed; drafts?: DraftFeed; outbox?: OutboxFeed; groups?: GroupFeed; lists?: ListSignalChannel }>();
+  // Pages that asked (lists=1) are told which lists changed instead of polling them; each list is read at most once a second per account.
+  const listSignals = createListSignals({ timers: options.brokerScheduler ?? defaultBrokerScheduler, now: () => Date.now(), ...(options.listSignalMs !== undefined ? { signalMs: options.listSignalMs } : {}),
+    channels: () => [...browserChannels].filter(([socket, channel]) => channel.lists && socket.readyState === 1).map(([, channel]) => channel.lists!),
+    fingerprints: subject => {
+      const parts: ListFingerprints[] = [...tenants.values()].map(owned => owned.broker.listFingerprints(subject));
+      const joined = (list: keyof ListFingerprints): unknown[] => parts.flatMap(part => [...part[list]]);
+      return { hosts: joined('hosts'), teams: joined('teams'), chains: joined('chains'), relations: joined('relations') };
+    } });
   const userStreamCount = (subject: string) => [...tenants.values()].reduce((sum, owned) => sum + owned.broker.activeStreamCount(subject), 0);
   const preemption = createStreamPreemption(userStreamCount, USER_STREAM_LIMIT);
   const scheduler = options.scheduler ?? createTimerRelayScheduler();
@@ -405,6 +416,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
   function published() {
     enforceChannels();
     for (const [socket, channel] of browserChannels) { publishMigrations(socket, channel); publishTitles(socket, channel); publishSuccessions(socket, channel); publishStates(socket, channel); publishReads(socket, channel); publishDrafts(socket, channel); publishOutbox(socket, channel); publishGroups(socket, channel); }
+    listSignals.changed();
     for (const owned of tenants.values()) owned.broker.enforceExpiry();
     void previewAccess.enforce(); void subdomainAccess?.enforce();
     if (initialized && !refreshing) queueSchedule();
@@ -1150,7 +1162,9 @@ export function createHostedRelay(options: HostedRelayOptions) {
           ...(['1', '2'].includes(route.searchParams.get('reads') ?? '') ? { reads: { snapshot: true, marks: route.searchParams.get('reads') === '2', positions: new Map<string, string>() } } : {}),
           ...(route.searchParams.get('drafts') === '1' ? { drafts: { snapshot: true, revisions: new Map<string, number>() } } : {}),
           ...(route.searchParams.get('outbox') === '1' ? { outbox: { snapshot: true, entries: new Map<string, string>() } } : {}),
-          ...(route.searchParams.get('groups') === '1' ? { groups: { snapshot: true, revisions: new Map<string, number>() } } : {}) });
+          ...(route.searchParams.get('groups') === '1' ? { groups: { snapshot: true, revisions: new Map<string, number>() } } : {}),
+          ...(route.searchParams.get('lists') === '1' ? { lists: { subject: grant.subject, sent: new Map(), send: (json: string) => socket.send(json) } } : {}) });
+        if (browserChannels.get(socket)!.lists) listSignals.opened(browserChannels.get(socket)!.lists!);
         socket.onClose(() => { browserChannels.delete(socket); queueSchedule(); });
         queueSchedule();
         // Clients that report which subscriptions are in use let the account's least recently used streams go first.
@@ -1178,7 +1192,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
             accepted.accept(stream);
             if (shown && stream.readyState === 1) stream.onClose(push.presence.add(grant.subject, shown, () => lastUsed() === Number.POSITIVE_INFINITY));
           } };
-        }, route.searchParams.get('successions') === '1' ? { successions: 1 } : {}, undefined, preemptible);
+        }, { ...(route.searchParams.get('successions') === '1' ? { successions: 1 as const } : {}), ...(route.searchParams.get('lists') === '1' ? { lists: 1 as const } : {}) }, undefined, preemptible);
         publishMigrations(socket, browserChannels.get(socket)!);
         publishTitles(socket, browserChannels.get(socket)!);
         publishSuccessions(socket, browserChannels.get(socket)!);
@@ -1345,7 +1359,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
     async close() {
       if (closing) return;
       closing = true;
-      windows.close();
+      windows.close(); listSignals.close();
       for (const socket of browserChannels.keys()) socket.close(1001, 'Relay stopped');
       browserChannels.clear();
       previewAccess.close(); subdomainAccess?.close(); sessions.close(); await scheduling.catch(() => undefined); await scheduler.cancel();

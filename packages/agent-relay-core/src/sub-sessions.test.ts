@@ -310,7 +310,7 @@ describe('sub-sessions of a bot', () => {
     expect(f.inputs(f.sub(), 0).at(-1)).toMatchObject({ kind: 'item_changed', what: 'retitled to "Collect every log"' });
   });
 
-  it('waits for the person on a pending approval, and on an input whose delivery is unknown, and goes on when it is answered', async () => {
+  it('waits for the person on a pending approval and keeps a busy turn working after an uncertain delivery', async () => {
     const f = fixture();
     await f.start();
     f.settle();
@@ -325,11 +325,13 @@ describe('sub-sessions of a bot', () => {
     // The person typing into an idle sub-session makes it work.
     await f.broker.hostCall('mac', { action: 'presence', teamId: team.id, memberId: seat.id, activity: 'busy' } as never);
     expect(f.sub().task!.state).toBe('working');
-    // A delivery of unknown outcome is never sent again: the sub-session waits for a decision.
-    const unknown = f.sub().messages.at(-1)!;
-    await f.broker.hostCall('mac', { action: 'claim', teamId: team.id, memberId: seat.id, messageId: unknown.id } as never).catch(() => undefined);
-    await f.broker.hostCall('mac', { action: 'settle', teamId: team.id, memberId: seat.id, messageId: unknown.id, outcome: 'unknown' } as never).catch(() => undefined);
-    expect(['needs_input', 'working']).toContain(f.sub().task!.state);
+    // A delivery of unknown outcome is never sent again: the active turn continues.
+    await f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: 'Collect logs', operationId: 'uncertain', text: 'Check logs again', title: 'Recheck' });
+    const unknown = f.sub().messages.find(message => message.to === seat.id && message.status === 'queued')!;
+    const target = { teamId: team.id, memberId: seat.id, messageId: unknown.id };
+    await f.broker.hostCall('mac', { action: 'claim', ...target });
+    await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: 'unknown' });
+    expect(f.sub().task!.state).toBe('working');
   });
 
   it('is idle once its turn has ended after the latest work, even when the end was reported before that work\'s delivery settled', async () => {
@@ -463,7 +465,12 @@ it.each(['busy', 'approval', 'ended', 'unknown'] as const)('keeps %s evidence wh
   if (mode === 'ended') await f.call(owner, 'stop_sub_session', { subSessionId });
   if (mode === 'busy' || mode === 'approval') await f.broker.hostCall('mac', { action: 'presence', ...seat, activity: 'busy', ...(mode === 'approval' ? { interaction: 'Approve?' } : {}) });
   await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: mode === 'unknown' ? 'unknown' : 'rejected' });
-  expect(f.sub().task!.state).toBe(mode === 'busy' ? 'working' : mode === 'ended' ? 'ended' : 'needs_input');
-  if (mode === 'unknown' || mode === 'approval') expect(f.sub().task!.waiting?.reason).toBe(mode === 'approval' ? 'interaction' : 'input_unknown');
+  expect(f.sub().task!.state).toBe(mode === 'busy' ? 'working' : mode === 'ended' ? 'ended' : mode === 'unknown' ? 'idle' : 'needs_input');
+  if (mode === 'approval') expect(f.sub().task!.waiting?.reason).toBe('interaction');
+  if (mode === 'unknown') {
+    expect(f.sub().task!.waiting).toBeUndefined();
+    expect(f.inputs(f.sub(), 1).at(-1)).toMatchObject({ kind: 'message', body: expect.stringContaining('Do not resend') });
+    expect(f.sub().messages.find(message => message.id === target.messageId)?.status).toBe('unknown');
+  }
   if (mode === 'ended') expect(f.inputs(f.sub(), 1).filter(m => m.kind === 'failed')).toEqual([]);
 });

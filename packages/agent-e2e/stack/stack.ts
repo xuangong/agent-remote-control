@@ -189,9 +189,16 @@ export async function startStack(options: StackOptions = {}) {
      * on its way to the Relay, everything else passes. Call it before `startController`; the hold ends with that Controller.
      */
     async holdBotsRead(): Promise<() => void> {
-      if (controller) throw new Error('Hold the read of the bots before the Controller starts.');
+      return this.holdUplink(text => text.includes('"type":"team_request"') && text.includes('"action":"bot_enablement"'));
+    },
+    /**
+     * Delay matching Controller frames and optional Relay replies until release. Other traffic passes through.
+     * Call before `startController`. Stopping that Controller also closes the proxy.
+     */
+    async holdUplink(holds: (text: string) => boolean, holdsReply?: (text: string) => boolean): Promise<() => void> {
+      if (controller) throw new Error('Hold the uplink before the Controller starts.');
       await uplinkHold?.close();
-      const hold = await startUplinkHold(origin.replace(/^http/, 'ws'), text => text.includes('"type":"team_request"') && text.includes('"action":"bot_enablement"'));
+      const hold = await startUplinkHold(origin.replace(/^http/, 'ws'), holds, holdsReply);
       uplinkHold = hold;
       return () => hold.release();
     },

@@ -3,7 +3,8 @@ import { validWindowState, type SavedWorkspaceWindow } from './window-workspaces
 import { dropLegacyBotLifetime, hasLegacyBotLifetime, migrateBots, needsBotMigration, validBots, type SavedBot } from './bot-store.js';
 import { HOST_NAME_LIMIT, isTeamTask, validHostNoteRecord } from '@orchardworks/agent-remote-protocol';
 import { dropLegacyTeams, hasLegacyTeamResources, hasLegacyTeams, isOrdinaryTeam, withoutLegacyTeamResources } from './legacy-teams.js';
-import { ACCOUNT_TEAM_LIMIT, validSavedTeam } from './team-delivery.js';
+import { ACCOUNT_TEAM_LIMIT, savedTeamProblem, validSavedTeam } from './team-delivery.js';
+import { quarantinedTeam, quarantineTeam } from './team-quarantine.js';
 import { rehashFavoritesProgress, validFavoritesSuccession, type FavoritesSuccessionProgress } from './favorites-succession.js';
 import { validBrokerAssociations, migrateBrokerAssociations, hasTpmParticipants, dropTpmParticipants } from './succession-associations.js';
 import { validLegacySuccessionMirrors, validSuccessionAuthorities } from './session-successions.js';
@@ -129,10 +130,53 @@ export const JOURNAL_DELETION_LIMIT = 1024;
 function validJournalDeletions(value: unknown): value is string[] {
   return Array.isArray(value) && value.length >= 1 && value.length <= JOURNAL_DELETION_LIMIT && value.every(item => string(item)) && unique(value, item => item);
 }
-function validBroker(value: unknown): value is RemoteHostBrokerState {
+/** Frozen Teams that passed validation: a Team record's validity depends on itself alone, so a commit checks only the Teams it changed. */
+const validTeams = new WeakSet<object>();
+/**
+ * A Team record this Relay accepts: a valid one, or one kept as stored though invalid (`team-quarantine.ts`). At load an invalid Team is
+ * kept rather than failing the account's whole state; after load only that exact content is tolerated.
+ */
+function validTeamRecord(team: unknown, load: boolean): boolean {
+  if (team !== null && typeof team === 'object' && validTeams.has(team)) return true;
+  const valid = legacySupportTeam(team) || legacyTaskTeam(team) || isOrdinaryTeam(team) || validSavedTeam(withoutLegacyTeamResources(team))
+    || quarantinedTeam(team) || load && quarantineTeam(team, savedTeamProblem(withoutLegacyTeamResources(team)));
+  if (valid && team !== null && typeof team === 'object' && Object.isFrozen(team)) validTeams.add(team);
+  return valid;
+}
+function validBroker(value: unknown, load = false): value is RemoteHostBrokerState {
   if (!record(value) || !Array.isArray(value.keys) || value.keys.length > 128 || !Array.isArray(value.hosts) || value.hosts.length > 128 ||
     !Array.isArray(value.bindings) || value.bindings.length > 4096 || !Array.isArray(value.creations) || value.creations.length > 4096) return false;
-  if (value.teams !== undefined && (!Array.isArray(value.teams) || value.teams.length > ACCOUNT_TEAM_LIMIT || !value.teams.every((team: unknown) => legacySupportTeam(team) || legacyTaskTeam(team) || isOrdinaryTeam(team) || validSavedTeam(withoutLegacyTeamResources(team))) || !unique(value.teams, (team: {id:string}) => team.id))) return false;
+  if (value.teams !== undefined && (!Array.isArray(value.teams) || value.teams.length > ACCOUNT_TEAM_LIMIT || !value.teams.every((team: unknown) => validTeamRecord(team, load)) || !unique(value.teams, (team: {id:string}) => team.id))) return false;
+  // What follows reads no Team: a commit that changed only Teams finds the rest of the broker as it passed before.
+  if (passedBefore(value)) return true;
+  if (!validBrokerRest(value)) return false;
+  remember(value);
+  return true;
+}
+/** The broker fields other than Teams of frozen brokers that passed, by their first array: a broker passes again when every one is the same. */
+const passedRests = new WeakMap<object, Array<Record<string, unknown>>>();
+function restOf(broker: Record<string, unknown>): Record<string, unknown> {
+  const rest: Record<string, unknown> = {};
+  for (const key of Object.keys(broker)) if (key !== 'teams') rest[key] = broker[key];
+  return rest;
+}
+const frozenParts = (rest: Record<string, unknown>) => Object.values(rest).every(item => item === null || typeof item !== 'object' || Object.isFrozen(item));
+function passedBefore(broker: Record<string, any>): boolean {
+  const seen = passedRests.get(broker.bindings);
+  if (!seen) return false;
+  const rest = restOf(broker), keys = Object.keys(rest);
+  return seen.some(other => Object.keys(other).length === keys.length && keys.every(key => Object.hasOwn(other, key) && other[key] === rest[key]));
+}
+function remember(broker: Record<string, any>) {
+  const rest = restOf(broker);
+  if (!Object.isFrozen(broker.bindings) || !frozenParts(rest)) return;
+  const seen = passedRests.get(broker.bindings) ?? [];
+  seen.push(rest); if (seen.length > 4) seen.shift();
+  passedRests.set(broker.bindings, seen);
+}
+function validBrokerRest(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.keys) || !Array.isArray(value.hosts) || !Array.isArray(value.bindings) || !Array.isArray(value.creations)) return false;
+  const hostIds = new Set(value.hosts.map((host: any) => host?.id)), agentIds = new Set(value.bindings.map((binding: any) => binding?.agentId));
   if (value.teamHolds !== undefined && !validTeamHolds(value.teamHolds)) return false;
   if (value.chainReceipts !== undefined && !validChainReceipts(value.chainReceipts)) return false;
   if (value.chains !== undefined && !validChains(value.chains)) return false;
@@ -153,8 +197,8 @@ function validBroker(value: unknown): value is RemoteHostBrokerState {
     || (Array.isArray(value.previews) && !unique(value.previews, (entry: HostPreviewState) => entry.hostId)))) return false;
   if (!value.keys.every((item: unknown) => Array.isArray(item) && item.length === 2 && /^[a-f0-9]{64}$/.test(item[0]) && record(item[1]) && time(item[1].expires) && (item[1].purpose === undefined || isPairingPurpose(item[1].purpose)) && (item[1].pairingId === undefined || string(item[1].pairingId, 128)) && (item[1].claimedAt === undefined || time(item[1].claimedAt)) && (item[1].installationId === undefined || string(item[1].installationId)) && (item[1].kind === undefined || item[1].kind === 'device') && (item[1].requiresRotation === undefined || typeof item[1].requiresRotation === 'boolean')) ||
     !value.hosts.every((host: unknown) => record(host) && string(host.id) && string(host.installationId) && string(host.name) && (host.pairingPurpose === undefined || isPairingPurpose(host.pairingPurpose)) && (host.environment === undefined || isHostEnvironment(host.environment)) && (host.controller === undefined || isControllerIdentity(host.controller)) && (host.outbox === undefined || host.outbox === 1) && (host.smartReading === undefined || validSmartReading(host.smartReading)) && (host.warmLimit === undefined || (Number.isInteger(host.warmLimit) && host.warmLimit >= 0 && host.warmLimit <= 64)) && (host.residentCap === undefined || (Number.isInteger(host.residentCap) && host.residentCap >= 1 && host.residentCap <= 64)) && (host.customName === undefined || string(host.customName, HOST_NAME_LIMIT)) && (host.note === undefined || validHostNoteRecord(host.note)) && (host.gatewayKeyRequested === undefined || typeof host.gatewayKeyRequested === 'boolean') && (host.uninstalledAt === undefined || (typeof host.uninstalledAt === 'number' && Number.isFinite(host.uninstalledAt) && host.uninstalledAt >= 0)) && typeof host.legacyDsh === 'boolean' && Array.isArray(host.providers) && host.providers.every((provider: unknown) => record(provider) && string(provider.providerId) && string(provider.displayName))) ||
-    !value.bindings.every((binding: unknown) => record(binding) && ['hostId', 'providerId', 'nativeSessionId', 'agentId'].every(key => string(binding[key], 4096)) && value.hosts.some((host: any) => host.id === binding.hostId) && (binding.sourceRelation === undefined || validSourceRelation(binding.sourceRelation) && binding.sourceRelation.sourceNativeSessionId !== binding.nativeSessionId) && (binding.creatorSubject === undefined || string(binding.creatorSubject)) && (binding.parentNativeSessionId === undefined || string(binding.parentNativeSessionId, 4096))) ||
-    !value.creations.every((item: unknown) => Array.isArray(item) && item.length === 2 && string(item[0], 16384) && record(item[1]) && string(item[1].fingerprint, 65536) && value.bindings.some((binding: any) => binding.agentId === item[1].agentId))) return false;
+    !value.bindings.every((binding: unknown) => record(binding) && ['hostId', 'providerId', 'nativeSessionId', 'agentId'].every(key => string(binding[key], 4096)) && hostIds.has(binding.hostId) && (binding.sourceRelation === undefined || validSourceRelation(binding.sourceRelation) && binding.sourceRelation.sourceNativeSessionId !== binding.nativeSessionId) && (binding.creatorSubject === undefined || string(binding.creatorSubject)) && (binding.parentNativeSessionId === undefined || string(binding.parentNativeSessionId, 4096))) ||
+    !value.creations.every((item: unknown) => Array.isArray(item) && item.length === 2 && string(item[0], 16384) && record(item[1]) && string(item[1].fingerprint, 65536) && agentIds.has(item[1].agentId))) return false;
   if (!unique(value.keys, item => item[0]) || !unique(value.hosts, item => item.id) || !unique(value.hosts, item => item.installationId) || !unique(value.bindings, item => item.agentId) || !unique(value.bindings, item => JSON.stringify([item.hostId, item.providerId, item.nativeSessionId])) || !unique(value.creations, item => item[0])) return false;
   if (value.sharing !== undefined) {
     const sharing = value.sharing;
@@ -189,7 +233,7 @@ function once<T>(seen: WeakSet<object> | undefined, item: T, check: (item: T) =>
   if (seen && item !== null && typeof item === 'object' && Object.isFrozen(item)) seen.add(item);
   return true;
 }
-function checkRelayState(value: unknown, auth: HostedAuthOptions, memo?: ValidationMemo): asserts value is HostedRelayState {
+function checkRelayState(value: unknown, auth: HostedAuthOptions, memo?: ValidationMemo, load = false): asserts value is HostedRelayState {
   const invalid = () => { throw new Error('Invalid or unsupported Relay state.'); };
   if (!record(value) || ![2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(value.version) || !record(value.config) || value.config.origin !== auth.origin || value.config.issuer !== hostedAuthStateConfig(auth).issuer || value.config.provider !== hostedAuthStateConfig(auth).provider || value.config.clientId !== hostedAuthStateConfig(auth).clientId) return invalid();
   if (Object.hasOwn(value, 'successionAccounting') && (value.version !== 11 || value.successionAccounting !== true)) return invalid();
@@ -203,7 +247,7 @@ function checkRelayState(value: unknown, auth: HostedAuthOptions, memo?: Validat
   if (value.version === 2 && Array.isArray(value.tenants) && value.tenants.some((tenant: any) => tenant?.broker?.associations !== undefined)) return invalid();
   if (!Array.isArray(value.sessions) || value.sessions.length > 1024 || !Array.isArray(value.tenants) || !Array.isArray(value.loginChallenges) || value.loginChallenges.length > 4096 || !Array.isArray(value.consumedProofs) || value.consumedProofs.length > 10000) return invalid();
   if (!once(memo?.lists.sessions, value.sessions, (sessions: any[]) => sessions.every(session => once(memo?.sessions, session, (session: unknown) => record(session) && /^[a-f0-9]{64}$/.test(session.hash) && time(session.sessionExpiresAt) && record(session.grant) && string(session.grant.subject) && session.grant.namespace === hostedAuthNamespace(auth, session.grant.subject) && time(session.grant.expiresAt) && (auth.provider === 'google' ? session.grant.provider === 'google' && session.grant.ticket === undefined && session.grant.nonce === undefined && session.grant.continuation === undefined && time(session.grant.authenticatedAt) && session.grant.authenticatedAt <= session.sessionExpiresAt : (session.grant.provider === undefined || session.grant.provider === 'gateway') && typeof session.grant.ticket === 'string' && string(session.grant.nonce) && string(session.grant.continuation, 6000)) && time(session.grant.sessionExpiresAt) && (session.id === undefined || string(session.id, 128)) && (session.browserId === undefined || validBrowserId(session.browserId)) && (session.activity === undefined || (Array.isArray(session.activity) && session.activity.length <= 8 && session.activity.every(time))) && (session.label === undefined || string(session.label, 128)) && (session.createdAt === undefined || time(session.createdAt)) && (session.lastSeenAt === undefined || time(session.lastSeenAt)) && (session.authorityConfirmedAt === undefined || time(session.authorityConfirmedAt)) && (session.commandLine === undefined || session.commandLine === true) && (session.grant.authenticatedAt === undefined || time(session.grant.authenticatedAt)))) && unique(sessions, item => item.hash)) ||
-    !once(memo?.lists.tenants, value.tenants, (tenants: any[]) => tenants.every(tenant => once(memo?.tenants, tenant, (tenant: unknown) => record(tenant) && string(tenant.subject) && tenant.namespace === hostedAuthNamespace(auth, tenant.subject) && validBroker(tenant.broker))) && unique(tenants, item => item.namespace)) ||
+    !once(memo?.lists.tenants, value.tenants, (tenants: any[]) => tenants.every(tenant => once(memo?.tenants, tenant, (tenant: unknown) => record(tenant) && string(tenant.subject) && tenant.namespace === hostedAuthNamespace(auth, tenant.subject) && validBroker(tenant.broker, load))) && unique(tenants, item => item.namespace)) ||
     !once(memo?.lists.challenges, value.loginChallenges, (challenges: any[]) => challenges.every(item => once(memo?.challenges, item, (item: unknown) => Array.isArray(item) && item.length === 2 && /^[A-Za-z0-9_-]{43}$/.test(item[0]) && record(item[1]) && time(item[1].expiresAt) && (auth.provider === 'google' ? record(item[1].google) && /^[A-Za-z0-9_-]{43}$/.test(item[1].google.nonce) && /^[A-Za-z0-9_-]{43}$/.test(item[1].google.verifier) && /^[a-f0-9]{64}$/.test(item[1].google.browserHash) && (item[1].google.browserId === undefined || validBrowserId(item[1].google.browserId)) : item[1].google === undefined) && (item[1].returnPath === undefined || validControllerPath(item[1].returnPath)) && (item[1].hostId === undefined || /^[A-Za-z0-9_-]{1,256}$/.test(item[1].hostId)))) && unique(challenges, item => item[0])) ||
     !once(memo?.lists.proofs, value.consumedProofs, (proofs: any[]) => proofs.every(item => once(memo?.proofs, item, (item: unknown) => Array.isArray(item) && item.length === 2 && string(item[0], 128) && item[0].length >= 16 && time(item[1]))) && unique(proofs, item => item[0]))) return invalid();
   if (value.googleIdentities !== undefined && (auth.provider !== 'google' || !Array.isArray(value.googleIdentities) || value.googleIdentities.length > 1024 || !value.googleIdentities.every((identity: unknown) => record(identity) && string(identity.subject) && validAllowedEmail(identity.email)) || !unique(value.googleIdentities, identity => identity.subject))) return invalid();
@@ -323,8 +367,9 @@ function migrateRelayState(value: HostedRelayState): HostedRelayState {
   delete migrated.sessionSuccessions;
   return migrated;
 }
-export function validateRelayState(value: unknown, auth: HostedAuthOptions): HostedRelayState {
-  checkRelayState(value, auth);
+/** load: the state as stored, being loaded; a Team invalid under this Relay is then kept (`team-quarantine.ts`) instead of failing it all. */
+export function validateRelayState(value: unknown, auth: HostedAuthOptions, load = false): HostedRelayState {
+  checkRelayState(value, auth, undefined, load);
   return migrateRelayState(value);
 }
 /**
@@ -350,8 +395,8 @@ export function checkedRelayState(value: unknown, auth: HostedAuthOptions): Host
 export function migrateLegacyNodeState(value: unknown, auth: HostedAuthOptions): HostedRelayState | undefined {
   if (value === undefined) return undefined;
   if (record(value) && value.version === 1 && auth.provider === 'google') throw new Error('Legacy Gateway state cannot be migrated into Google authentication.');
-  if (record(value) && value.version === 1) return validateRelayState({ ...value, version: 2, config: hostedAuthStateConfig(auth), loginChallenges: [], consumedProofs: [] }, auth);
-  return validateRelayState(value, auth);
+  if (record(value) && value.version === 1) return validateRelayState({ ...value, version: 2, config: hostedAuthStateConfig(auth), loginChallenges: [], consumedProofs: [] }, auth, true);
+  return validateRelayState(value, auth, true);
 }
 /** Shared normalization for real drafts and disposable complete quote views. */
 export function stageRelayState(draft: HostedRelayState, minimumVersion: HostedRelayState['version'], accounting: boolean): void {
@@ -374,7 +419,7 @@ export function stageRelayState(draft: HostedRelayState, minimumVersion: HostedR
 export function createRelayState(auth: HostedAuthOptions, storage: RelayStateStore | undefined, failed: () => void, published: () => void, successionEncodingCosts?: SuccessionEncodingCosts,
   observe?: (metrics: RelayStateCommitMetrics) => void) {
   const stored = storage?.initial === undefined || !storage.boardArchives ? storage?.initial : joinBoardArchives(storage.initial, storage.boardArchives.initial);
-  const initial = stored === undefined ? emptyRelayState(auth) : validateRelayState(stored, auth);
+  const initial = stored === undefined ? emptyRelayState(auth) : validateRelayState(stored, auth, true);
   // Authority leases must be confirmed again after every runtime restart.
   initial.sessions = initial.sessions.map(value => ({ ...value, grant: { ...value.grant, expiresAt: 0 } }));
   let current: HostedRelayState = freeze(initial, true);

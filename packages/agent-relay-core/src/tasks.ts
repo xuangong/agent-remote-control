@@ -45,7 +45,7 @@ export const OWNER_HANDOFF = 'When only delegated work remains, give a brief upd
 const withoutResult = (outcome: TaskOutcome) => outcome === 'failed' ? 'The turn failed without a message.' : outcome === 'interrupted' ? 'The turn was interrupted.' : 'The turn ended without a summary.';
 /** Whether more input is on its way to a member: queued or being delivered. An input already accepted was taken by the turn that just ended; a held acknowledgement is not input. */
 const inbound = (team: Team, memberId: string) => team.messages.some(message => message.to === memberId
-  && (message.status === 'queued' && !message.ack || message.status === 'dispatching' || message.status === 'unknown'));
+  && (message.status === 'queued' && !message.ack || message.status === 'dispatching'));
 /** Queues an input; its id makes a repeated call queue it once. A person-started sub-session stays beside its conversation: nothing it says reaches its owner. */
 /** Whether the message of this key was queued or delivered already: still among the messages, or kept as a receipt once settled. */
 function sent(team: SavedTeam, key: unknown[]): boolean {
@@ -202,10 +202,13 @@ export function taskSettled(team: SavedTeam, message: TeamMessage, now: number):
     notifyRejected(team, message, now);
     return;
   }
-  if (message.status !== 'unknown' || item.state === 'needs_input') return;
-  wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
-  enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
-    body: 'Delivery is uncertain. Check the specific gap with get_sub_session_status or local transcript evidence. Do not resend while execution remains uncertain.' }), now);
+  if (message.status !== 'unknown') return;
+  const worker = team.members[0]!;
+  if (item.state === 'working' && worker.activity !== 'busy' && !item.background && !inbound(team, worker.id)) {
+    item.state = 'idle'; touch(team, item, now);
+  }
+  enqueue(team, worker, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'message', label: item.title,
+    body: 'Delivery is uncertain. Check read_sub_session and get_sub_session_status before deciding what to do. Do not resend while execution remains uncertain.' }), now);
 }
 /** The person ends a sub-session; its bot is told, unless the person started it themselves. */
 export function taskAction(team: SavedTeam, now: number, by: 'person' | 'bot' | 'chain' | 'bot_retired' = 'person'): void {
@@ -262,7 +265,8 @@ export const botLive = (teams: SavedTeam[]) => teams.filter(team => team.task &&
 /** The loop's next input: one framed turn toward the goal, unless input is already on its way to the session. */
 function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
   const goal = item.goal!, worker = team.members[0]!;
-  if (inbound(team, worker.id)) return;
+  // A missing receipt cannot prove that the previous goal turn did not run.
+  if (inbound(team, worker.id) || team.messages.some(message => message.to === worker.id && message.status === 'unknown')) return;
   enqueue(team, owner(team), worker, ['sub-goal', team.id, goal.startedAt, goal.iterations, now], taskUpdateText({ taskId: team.id, kind: 'goal', label: item.title,
     body: subGoalText({ objective: goal.objective, turn: goal.iterations + 1, ...(goal.lastReason ? { reason: goal.lastReason } : {}) }), ...tagOf(team, owner(team).name) }), now);
   delete team.delegationWake; delete team.rejectedWork;
@@ -320,24 +324,32 @@ export class TaskGroups {
       return team;
     });
     const team = await this.provision(created.id);
-    const view = taskView(team);
+    const view = taskView(team), main = owner(team) as TeamMember & { error?: string };
+    // Which seat is not ready, with the Host's reason: the owner's (the bot's own session) binds first.
+    const unready = main.creation !== 'ready' ? `your own session's seat is not ready${main.error ? ` (${main.error})` : ''}` : `its session is not ready${view.worker.error ? ` (${view.worker.error})` : ''}`;
     return { taskId: view.taskId, state: view.state,
       message: view.state === 'needs_input' ? `Sub-session ${view.taskId} is recorded, but whether its session started is unknown${view.worker.error ? ` (${view.worker.error})` : ''}. Tell the person; stop it with stop_sub_session if it should not run.`
-        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but its session is not ready${view.worker.error ? `: ${view.worker.error}` : ''}. ${OWNER_HANDOFF}`
+        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but ${unready}. It starts by itself once the Host answers; stop it with stop_sub_session if it should not run. ${OWNER_HANDOFF}`
         : `Sub-session ${view.taskId} started. ${OWNER_HANDOFF}` };
   }
-  /** The owner's seat binds first; the session starts in the owner's directory. */
+  /**
+   * The owner's seat binds first; the session starts in the owner's directory. A seat that is not ready is provisioned again later
+   * (`TeamBroker.retrySeats`): the Host never creates a seat's session twice, so asking again is safe.
+   */
   async provision(teamId: string): Promise<Team> {
     const saved = this.broker.ports.read().find(team => team.id === teamId) ?? fail('Sub-session not found.');
-    let team = await this.broker.provision(teamId, owner(saved).id);
+    const team = await this.broker.provision(teamId, owner(saved).id);
     if (owner(team).creation !== 'ready') return team;
-    team = await this.broker.provision(teamId, team.members[0]!.id);
-    if (team.members[0]!.creation !== 'unknown' || team.task?.state !== 'working') return team;
-    // Whether the session exists is unknown, and it is never created twice: the sub-session waits for the person or its bot.
+    return this.broker.provision(teamId, team.members[0]!.id);
+  }
+  /** A sub-session whose session did not start by its deadline waits for its bot or the person, with the Host's reason. */
+  startFailed(teamId: string): Promise<void> {
     return this.broker.change(teams => {
-      const saved = teams.find(item => item.id === teamId) ?? fail('Sub-session not found.'), item = task(saved);
-      if (item.state === 'working' && saved.members[0]!.creation === 'unknown') wait(saved, item, 'input_unknown', 'Whether the sub-session started is unknown.', this.broker.ports.now());
-      return saved;
+      const saved = teams.find(item => item.id === teamId);
+      const item = saved?.task, seat = saved && [owner(saved), saved.members[0]!].find(member => member.creation !== 'ready');
+      if (!saved || !item || !seat || item.state !== 'working' || saved.status !== 'active') return;
+      const reason = (seat as { error?: string }).error;
+      wait(saved, item, 'input_unknown', `The sub-session did not start${reason ? `: ${reason}` : '.'}`, this.broker.ports.now());
     });
   }
   /** The sub-sessions a session started, as the page and the bot read them; a person's own `/side` is not among a bot's. */

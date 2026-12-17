@@ -314,7 +314,8 @@
         "E59b",
         "E64",
         "E65",
-        "E66"
+        "E66",
+        "E68"
       ],
       "invariants": [
         "operation-settlement"
@@ -419,7 +420,8 @@
         "E58",
         "E59",
         "E59b",
-        "E66"
+        "E66",
+        "E68"
       ],
       "invariants": [
         "lease-single-owner",
@@ -542,7 +544,8 @@
         "E64",
         "E65",
         "E66",
-        "E67"
+        "E67",
+        "E68"
       ],
       "invariants": [
         "journal-reopen-recovery",

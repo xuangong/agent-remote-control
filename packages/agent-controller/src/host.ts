@@ -139,7 +139,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   let uplinkUrl = options.uplink.url;
   const siteOrigin = () => { const url = new URL(uplinkUrl); url.protocol = url.protocol === 'ws:' ? 'http:' : 'https:'; return url.origin; };
   const runtime = createAgentHostRuntime({ ...options, uplinkDrops: () => drops.history(), hostId: registeredHostId, siteOrigin, ...(options.team ? { team: { ...options.team, request: (call: TeamHostCall) => connection.client.teamRequest(call),
-    genericSuccession: () => connection.client.teamSuccession, tasks: () => connection.client.tasks === true } } : {}), controllerId: options.installationId,
+    genericSuccession: () => connection.client.teamSuccession, tasks: () => connection.client.tasks === true, teamDeltas: () => connection.client.teamDeltas === true } } : {}), controllerId: options.installationId,
     ...(options.inputImages ? {} : stateDirectory ? { inputImages: { directory: join(stateDirectory, 'input-images') } } : {}),
     ...(options.inputResources ? {} : stateDirectory ? { inputResources: { directory: join(stateDirectory, 'input-resources') } } : {}),
     ...(options.sessionRepliesFile || !stateDirectory ? {} : { sessionRepliesFile: join(stateDirectory, 'session-replies.json') }),
@@ -198,7 +198,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     runtime.journals.available(undefined);
     const current = fence.begin();
     return { superseded: false, client: (options.uplinkClient ?? createRemoteHostUplinkClient)({ relay: runtime.relay, installationId: options.installationId, name: options.name, environment: options.environment, controller: options.controller?.identity,
-      ...(options.team ? { teamManagement: true, tasks: true,
+      ...(options.team ? { teamManagement: true, tasks: true, teamDeltas: true,
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
       hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
@@ -598,7 +598,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   };
   const team: TeamRuntime | undefined = options.team?.request ? new TeamRuntime(options.team.stateDirectory, {...automationAccess, sessionRouting: successionService?.roleRouting ?? automationAccess.sessionRouting!,
     turnCounters: async (providerId, session, endingAt) => providers.require(providerId).adapter.readTurnCounters?.(session, endingAt), genericSuccession: () => !!successionService && options.team?.genericSuccession?.() === true,
-    tasks: () => options.team?.tasks?.() === true,
+    tasks: () => options.team?.tasks?.() === true, teamDeltas: () => options.team?.teamDeltas?.() === true,
     toolNamespaces: providerId => !!providers.require(providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,
     readOnlyProviders: () => automationAccess.supportedProviders().filter(providerId => providers.require(providerId).adapter.descriptor.sessionAccess?.readOnly),
     providerInstructions: () => workerSupport?.providerInstructions() ?? '',

@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { AgentMessageOptions } from '@orchardworks/agent-provider-sdk';
 import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamMessage } from '@orchardworks/agent-remote-protocol';
-import { createOperationCache, createOperationExecutor, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
+import { createOperationCache, createOperationExecutor, TeamRequestRefused, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
 import { TeamBroker } from '@orchardworks/agent-relay-core/testing';
 import type { SavedTeam } from '@orchardworks/agent-relay-core/testing';
 import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { observe?: boolean; resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[] } = {}) {
+async function fixture(options: { observe?: boolean; resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[]; teamDeltas?: true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -47,10 +47,22 @@ async function fixture(options: { observe?: boolean; resident?: () => boolean; w
     async create() { return 'worker'; }, async acquire(_provider, id) { acquired.push(id); return { agent: agent(id), release() {} }; },
     ...(options.observe ? { liveSnapshot: () => options.resident?.() ? payload : undefined } : {}),
     ...(options.resident ? { resident: options.resident } : {}),
+    ...(options.teamDeltas ? { teamDeltas: () => true } : {}),
     ...(options.workspace ? { workspace: async () => options.workspace!(directory) } : {}),
     execute: createOperationExecutor(cache, 'team-test', { admit: () => { if (changeOnAdmission === 'connection') payload.runtimeInfo.connection = { state: 'reconnecting' }; if (changeOnAdmission === 'route') current = false; } }),
   };
-  runtime = new TeamRuntime(directory, access, async call => { const value = await broker.hostCall('host', call); return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value; }, 1000000);
+  // The Relay as the Host reaches it: a claim's answer can be lost after the Relay made the claim, and a Relay before repeated claims refuses one.
+  let lostClaimAnswers = 0, blockedSettlements = false, refusal: string | undefined;
+  const polls: Array<{ cursor?: string; answer: unknown }> = [];
+  const request = async (call: Parameters<TeamBroker['hostCall']>[1]) => {
+    if (call.action === 'settle' && blockedSettlements) throw new Error('Team transport disconnected.');
+    if (call.action === 'claim' && refusal && state.some(team => team.messages.some(item => item.id === call.messageId && item.status === 'dispatching'))) throw new TeamRequestRefused(409, refusal);
+    const value = await broker.hostCall('host', call);
+    if (call.action === 'claim' && lostClaimAnswers > 0) { lostClaimAnswers--; throw new Error('Team request timed out; query its operation before retrying.'); }
+    if (call.action === 'poll') polls.push({ ...(call.cursor !== undefined ? { cursor: call.cursor } : {}), answer: value });
+    return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value;
+  };
+  runtime = new TeamRuntime(directory, access, request, 1000000);
   // A bot's inbox: its main session is the only seat, and what reaches the bot waits there between turns.
   const member = { id: 'bot', hostId: 'host', providerId: 'fixture', nativeSessionId: 'worker', role: 'requester' as const, name: 'Worker', responsibility: '', cwd: directory,
     creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 };
@@ -68,6 +80,23 @@ async function fixture(options: { observe?: boolean; resident?: () => boolean; w
     withdrawLast() { lastOptions?.onWithdrawn?.({ reason: 'stopped' }); },
     settle: (outcome: 'rejected') => broker.hostCall('host', { action: 'settle', teamId: team.id, memberId: member.id, messageId: message.id, outcome, error: 'late' }),
     raceAdmission(change: 'connection' | 'route') { changeOnAdmission = change; },
+    /** The answers of the next claims are lost after the Relay made them, as a claim slower than the Host's deadline is. */
+    loseClaimAnswers(count: number) { lostClaimAnswers = count; },
+    refuseRepeatedClaims(reason = 'Message is already claimed.') { refusal = reason; },
+    resumeClaims() { refusal = undefined; },
+    blockSettlements(blocked: boolean) { blockedSettlements = blocked; },
+    /** The polls this Host sent, with the cursor each carried and the Relay's answer. */
+    polls,
+    /** The Controller restarts on the same saved seats. */
+    async restart() {
+      await runtime.close();
+      const peer = process.env.ARC_DELIVERY_PEER;
+      const Runtime = peer ? (await import(/* @vite-ignore */ join(peer, 'packages/agent-controller/src/team.ts'))).TeamRuntime : TeamRuntime;
+      if (peer) expect(Runtime).not.toBe(TeamRuntime);
+      runtime = new Runtime(directory, access, request, 1000000);
+      return runtime;
+    },
+    endTeam() { state[0]!.status = 'archiving'; },
     read: async () => await broker.hostCall('host', { action: 'read', teamId: team.id, memberId: member.id }) as Team & { receipts: TeamMessage[] },
     async close() { await runtime.close(); await cache.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); },
   };
@@ -156,6 +185,124 @@ it.each(['connection', 'route'] as const)('settles a claim rejected by a %s chan
     context.payload.runtimeInfo.connection = { state: 'connected' };
     await context.runtime.tick();
     expect(context.deliveries).toEqual([]);
+  } finally { await context.close(); }
+}, 5000);
+
+it('polls with the cursor of the Relay\'s last answer and delivers from the Teams it merged (item 128)', async () => {
+  const context = await fixture({ teamDeltas: true });
+  try {
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    await context.runtime.tick();
+    const [first, second] = context.polls.slice(-2) as Array<{ cursor?: string; answer: { cursor: string; full?: true; teams: unknown[] } }>;
+    expect(context.polls[0]).toMatchObject({ cursor: '', answer: { full: true } });
+    expect(second!.cursor).toBe(first!.answer.cursor);
+    expect(second!.answer.full).toBeUndefined();
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+    // The bot's turn ended: the next answer carries its seat idle, and once nothing changes the answers are empty.
+    await context.runtime.tick();
+    expect(context.polls.at(-1)!.answer).toMatchObject({ teams: [expect.objectContaining({ members: [expect.objectContaining({ activity: 'idle' })] })], left: [] });
+    await context.runtime.tick();
+    expect(context.polls.at(-1)!.answer).toMatchObject({ teams: [], left: [] });
+    expect(context.deliveries).toHaveLength(1);
+  } finally { await context.close(); }
+}, 5000);
+
+it('claims a message again when the answer to its claim was lost, and delivers it once (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).messages.find(message => message.id === context.message.id)).toMatchObject({ status: 'dispatching' });
+    await context.runtime.tick();
+    await context.runtime.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+  } finally { await context.close(); }
+}, 5000);
+
+it('claims a message again after a Controller restart cut the claim\'s answer, and delivers it once (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    const restarted = await context.restart();
+    await restarted.tick();
+    await restarted.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted' });
+  } finally { await context.close(); }
+}, 5000);
+
+it.each(['unknown', 'dispatching'] as const)('never resends a legacy %s delivery without durable pre-dispatch evidence', async status => {
+  const context = await fixture({ teamDeltas: true });
+  try {
+    Object.assign(context.teams()[0]!.messages[0]!, { status, resolvedTarget: context.recipient });
+    const runtime = await context.restart();
+    await runtime.tick();
+    await runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).messages.find(message => message.id === context.message.id)?.status).toBe('unknown');
+  } finally { await context.close(); }
+}, 5000);
+
+it('replays only settlement after the native recipient accepted and the Controller restarted offline', async () => {
+  const context = await fixture({ teamDeltas: true });
+  try {
+    context.blockSettlements(true);
+    await context.runtime.tick();
+    expect(context.deliveries).toHaveLength(1);
+    expect((await context.read()).messages.find(message => message.id === context.message.id)?.status).toBe('dispatching');
+    const runtime = await context.restart();
+    context.blockSettlements(false);
+    await runtime.tick();
+    await runtime.tick();
+    expect(context.deliveries).toHaveLength(1);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
+  } finally { await context.close(); }
+}, 5000);
+
+it('retains the pending claim during a maintenance hold and delivers it once after release and restart', async () => {
+  const context = await fixture({ teamDeltas: true });
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    expect(context.runtime.maintenanceStatus().seats[0]?.unsettled).toBe(true);
+    context.refuseRepeatedClaims('Team delivery is paused for maintenance.');
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).messages.find(message => message.id === context.message.id)?.status).toBe('dispatching');
+    const restarted = await context.restart();
+    context.resumeClaims();
+    await restarted.tick();
+    await restarted.tick();
+    expect(context.deliveries.map(item => item.text)).toEqual([context.message.text]);
+    expect(restarted.maintenanceStatus().seats[0]?.unsettled).toBe(false);
+  } finally { await context.close(); }
+}, 5000);
+
+it('reports a message undelivered, never unknown, when a Relay that takes no repeated claim refuses it again (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    context.refuseRepeatedClaims();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'rejected', error: expect.stringContaining('not delivered') });
+  } finally { await context.close(); }
+}, 5000);
+
+it('reports a claimed message that was never sent undelivered once its Team is ending (item 128)', async () => {
+  const context = await fixture();
+  try {
+    context.loseClaimAnswers(1);
+    await context.runtime.tick();
+    context.endTeam();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect((await context.read()).receipts.find(receipt => receipt.id === context.message.id)).toMatchObject({ status: 'rejected', error: expect.stringContaining('before its Team ended') });
   } finally { await context.close(); }
 }, 5000);
 

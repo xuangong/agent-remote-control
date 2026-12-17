@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { TeamBroker } from './teams.js';
 import { createTeamRoutes } from './team-routes.js';
 import { routeFixture } from './test-utils/route-fixture.js';
 
@@ -24,11 +25,11 @@ describe('Team routes', () => {
 
   it('returns the active seat first with only the previous board for the same bot, without old deliveries or settings', async () => {
     const run = routeFixture();
-    const seat = (id: string, status: string, botId: string, hostId = 'h1') => ({ id, status, source: { hostId }, messages: ['private'],
+    const seat = (id: string, status: string, botId: string, hostId = 'h1') => ({ id, status, source: { hostId }, members: [], messages: ['private'],
       inbox: { botId, board: { items: [], next: 1 }, paused: true } });
     const rows = [seat('old', 'archived', 'a'), seat('unrelated', 'archived', 'b'), seat('current', 'active', 'a'), seat('hidden', 'archived', 'a', 'gone')];
     const route = createTeamRoutes({ access: run.access, brokerState: { teams: rows } as never,
-      teams: { readForClient: (id: string) => rows.find(team => team.id === id) } as never });
+      teams: new TeamBroker({ read: () => rows } as never) });
     const response = await run.call(route, 'GET', '/v1/remote/teams');
     expect(response.body).toEqual({ teams: [rows[2], { ...rows[0], messages: [], inbox: { botId: 'a', board: { items: [], next: 1 } } }] });
   });

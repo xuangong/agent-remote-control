@@ -22,3 +22,18 @@ The owner calls GET and POST on /v1/remote/teams/maintenance/HOST_ID, substituti
 - Upgrade a single drained leaf with agent-remote-controller host update --host HOST_ID --version VERSION --operation-id OPERATION_ID. Confirm the advertised release, installed version, expected full Controller revision, registration, health and preserved evidence. The command with a version initiates installation immediately. Reconcile the same operation after an uncertain result. Repeat serially with the operator Host last.
 - After all shared consumers are safe, send {"action":"release","generation":2,"targetRevision":"APPROVED_FULL_COMMIT","localDrainConfirmed":true} with the actual lowercase 40-hex Controller revision. The registered target must be online and different from the known fenced source. The released pin continues to reject any other or missing revision. Plan a new drain and fence while the pinned revision is connected before any subsequent upgrade. If an unexpected revision arrives, restore the pinned build under isolation first.
 - Reconcile post-release evidence before restoring previously enabled inputs and schedules. Keep disputed work held. Recover the complete state using the matching protected rollback branch and the approved Controller build. Never copy back one ledger or discard a pin.
+
+## Delivery recovery across upgrades and rollback
+
+Keep writers isolated during mixed-version operation. Full polling works with an older peer, but recovery from a lost claim reply requires both the Relay and the Controller to support repeated claims. Verify this for the recovery build as well before restoring delivery.
+
+A Controller may reclaim a dispatching message only for the same recipient with a durable pre-dispatch marker and no native receipt. A saved acceptance permits settlement alone. Keep legacy claims without that marker, unknown outcomes and disputed seat creation in needs_input under review. Reconcile them independently before any manual action. Never replay them automatically or remove a hold to test them.
+
+Run the following in each candidate checkout with PEER set to the absolute path of the other checkout. These targeted tests switch implementations at restart and check delivery, maintenance state and accounting.
+
+```sh
+export ARC_DELIVERY_PEER="${PEER:?Set PEER to the other checkout}"
+export ARC_ACCOUNTING_PEER="$PEER"
+pnpm test:unit agent-controller team-dispatch.test.ts chain-reports.test.ts legacy-turn-usage.test.ts
+pnpm test:unit agent-relay-core team-negotiation.test.ts seat-retry.test.ts sub-goal-calls.test.ts team-routes.test.ts team-poll-delta.test.ts teams.test.ts sub-sessions.test.ts routines.test.ts --maxWorkers=1
+```

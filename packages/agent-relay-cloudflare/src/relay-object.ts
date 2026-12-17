@@ -1,5 +1,6 @@
 import { createHostedRelay, createPartitionJournals, hostedAuthFromEnv, hostedRecordEncodingCosts, PortableAttachmentStore, pushFromEnvironment, type HostedAuthEnvironment, type HostedRecordKind, type JournalPartitionApi, type PushEnvironment, type RelayScheduler } from '@orchardworks/agent-relay-core';
 import { createStateCommitLog } from './state-commit-log.js';
+import { createRuntimeCostLog, routeKey } from './runtime-cost-log.js';
 import { SqliteAttachmentStorage } from './attachment-storage.js';
 import { createHmac } from 'node:crypto';
 import { SqliteRelayStore } from './storage.js';
@@ -32,7 +33,9 @@ export class RelayObject {
   private recoveryRequired = false;
   private readonly runtimeInstanceId = crypto.randomUUID();
   private replacingCore = false;
+  private readonly costs: ReturnType<typeof createRuntimeCostLog>;
   constructor(private readonly context: DurableObjectState, private readonly env: RelayEnvironment) {
+    this.costs = createRuntimeCostLog({ runtimeInstanceId: this.runtimeInstanceId, ...(env.CF_VERSION_METADATA?.id ? { workerVersionId: env.CF_VERSION_METADATA.id } : {}) });
     this.ready = context.blockConcurrencyWhile(async () => {
       try { this.initialize('runtime_start'); } catch (error) { reportFailure('Relay initialization failed; the Relay stays unavailable.', error); }
     });
@@ -46,6 +49,7 @@ export class RelayObject {
     const verification = (cache: 'store' | 'capacity') => ({ verifyEvery: STATE_CACHE_VERIFY_EVERY, onMismatch: (kinds: HostedRecordKind[]) => log?.mismatch(cache, kinds) });
     const storage = new SqliteRelayStore(this.context.storage, auth, { cache: verification('store') });
     log = createStateCommitLog({ runtimeInstanceId: this.runtimeInstanceId, ...(this.env.CF_VERSION_METADATA?.id ? { workerVersionId: this.env.CF_VERSION_METADATA.id } : {}) }, storage.loaded);
+    this.costs.started(startReason, { records: storage.loaded.records, bytes: storage.loaded.bytes });
     const scheduler: RelayScheduler = {
       schedule: async deadline => {
         const current = await this.context.storage.getAlarm();
@@ -69,11 +73,14 @@ export class RelayObject {
     if (push.problem) console.error(`Configuration error: ${push.problem}`);
     this.core = createHostedRelay({ ...auth, hostLiveness: this.hostLiveness(), ...(journalService ? { journalService } : {}), ...(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS ? { authorityOutageGraceMs: Number(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS) } : {}), previewOrigin: this.env.AGENT_REMOTE_PREVIEW_URL, previewDomain: this.env.AGENT_REMOTE_PREVIEW_DOMAIN, storage, successionEnrollment: true, diagnosticStorage: new SqliteDiagnosticStore(this.context.storage, auth),
       attachments: namespace => new PortableAttachmentStore(new SqliteAttachmentStorage(this.context.storage, createHmac('sha256', auth.secret).update(JSON.stringify([auth.origin, auth.issuer, namespace])).digest('hex'))),
-      successionEncodingCosts: hostedRecordEncodingCosts(auth, verification('capacity')), onStateCommit: metrics => log!.commit(metrics),
+      successionEncodingCosts: hostedRecordEncodingCosts(auth, verification('capacity')), onStateCommit: metrics => { log!.commit(metrics); this.costs.commit(metrics); },
       diagnosticContext: { runtimeInstanceId: this.runtimeInstanceId, workerVersionId: this.env.CF_VERSION_METADATA?.id, startReason }, scheduler, clientAddress: request => request.headers.get('cf-connecting-ip') ?? 'unknown',
       ...(push.configuration ? { push: push.configuration } : {}), onPushProblem: problem => console.error(`Configuration error: ${problem}`) });
   }
-  async fetch(request: Request): Promise<Response> {
+  fetch(request: Request): Promise<Response> {
+    return this.costs.request(routeKey(request.method, request.url), () => this.handle(request));
+  }
+  private async handle(request: Request): Promise<Response> {
     await this.ready;
     if (!this.core || this.recoveryRequired) return unavailable();
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
@@ -100,7 +107,10 @@ export class RelayObject {
     }
     return await this.core.fetch(request) ?? new Response(null, { status: 404 });
   }
-  async alarm(): Promise<void> {
+  alarm(): Promise<void> {
+    return this.costs.request('alarm', () => this.wake());
+  }
+  private async wake(): Promise<void> {
     await this.ready;
     try {
       if (this.recoveryRequired) await this.discardCore();

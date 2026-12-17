@@ -2,7 +2,7 @@ import { relationEditScope, RelationEditStore } from './relation-edit-store.js';
 import { isNativeSessionRef, isSourceBinding, nativeSessionRefKey } from '@orchardworks/agent-remote-protocol';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
-import { watchList, type Translate } from '@orchardworks/agent-client';
+import { watchSignalledList, type Translate } from '@orchardworks/agent-client';
 import type { SessionRelation } from '@orchardworks/agent-remote-protocol/model';
 import type { ForkStore, SessionFork } from '../../kernel/session-forks.js';
 import { workspaceFetch } from '../../kernel/workspace-access.js';
@@ -172,7 +172,7 @@ export function useSessionRelations(baseUrl: string, enabled: boolean, sides: Fo
     };
     const schedule = () => { clearTimeout(timer); timer = setTimeout(backgroundRefresh, 100); };
     const removeSides = sides.subscribe(schedule); const removeAsks = asks.subscribe(schedule);
-    const poll = watchList(backgroundRefresh, 10000);
+    const poll = watchSignalledList('relations', backgroundRefresh, 10000);
     return () => { refreshRef.current = undefined; setLinkedRef.current = undefined; reconcileRef.current = undefined; controller.abort(); clearTimeout(timer); poll(); removeSides(); removeAsks(); };
   }, [baseUrl, enabled, sides, asks]);
   // Focus requests fresh relations without retiring other views' in-flight recovery.

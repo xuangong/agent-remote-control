@@ -8,7 +8,8 @@ import type { HostPreviewState } from './host-previews.js';
 import type { SavedPairingKey } from './pairing-keys.js';
 import { migrateBrokerAssociations, type BrokerAssociationState } from './succession-associations.js';
 import { isSuccessionCapacityError } from './succession-capacity.js';
-import { compactTeamDeliveries, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { compactTeamDeliveries, savedTeamProblem, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { quarantineTeam } from './team-quarantine.js';
 
 /**
  * The Relay's account state and the one way it changes. Contract:
@@ -108,8 +109,10 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   for (const team of savedTeams) if (team.inbox) delete (team.inbox as { work?: unknown }).work;
   // The quiet timers of an earlier Relay are dropped: a bot with open board items gets its work routine at its next board change, and a bot sets its own again.
   for (const team of savedTeams) if (team.inbox) delete team.inbox.timers;
-  if (!savedTeams.every(validSavedTeam)) throw new Error('Invalid saved Teams.');
-  for (const team of savedTeams) { compactTeamDeliveries(team, now()); trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES); }
+  // A Team this Relay holds invalid is kept as stored (`team-quarantine.ts`): it blocks only writes to itself, not the account's state.
+  const kept = new Set<SavedTeam>();
+  for (const team of savedTeams) if (!validSavedTeam(team)) { if (!quarantineTeam(team, savedTeamProblem(team))) throw new Error('Invalid saved Teams.'); kept.add(team); }
+  for (const team of savedTeams) if (!kept.has(team)) { compactTeamDeliveries(team, now()); trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES); }
 
   let committedState = initialState;
   let unavailable = false;
@@ -149,10 +152,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
         ...(state.journalDeletions.length > 0 ? { journalDeletions: [...state.journalDeletions] } : {}), ...(options.keepsAssociations ? { associations: state.associations } : {}),
         pairings: structuredClone(state.pairings), previews: structuredClone(state.previews?.snapshot() ?? []), ...(options.keepsSharing ? { sharing: state.sharing.snapshot() } : {}),
         keys: [...keys].map(([key, value]) => [key, structuredClone(value)]),
-        hosts: structuredClone([...hosts.values()].map(({ id, installationId, name, providers, legacyDsh, credentialRotation, gatewayKeyRequested, environment, pairingPurpose, controller, providerManagement, providerExecutables, teamManagement, outbox, smartReading, warmLimit, residentCap, customName, note, uninstalledAt }) => ({
-          ...(outbox ? { outbox } : {}), ...(uninstalledAt !== undefined ? { uninstalledAt } : {}), ...(smartReading ? { smartReading: [...smartReading] } : {}), ...(warmLimit !== undefined ? { warmLimit } : {}), ...(residentCap !== undefined ? { residentCap } : {}), ...(customName ? { customName } : {}), ...(note ? { note } : {}), ...(teamManagement ? { teamManagement } : {}),
-          ...(providerManagement ? { providerManagement } : {}), ...(providerExecutables ? { providerExecutables } : {}), ...(controller ? { controller } : {}), ...(pairingPurpose ? { pairingPurpose } : {}), ...(environment ? { environment } : {}),
-          id, installationId, name, providers, legacyDsh, ...(credentialRotation ? { credentialRotation } : {}), ...(gatewayKeyRequested ? { gatewayKeyRequested } : {}) }))),
+        hosts: structuredClone([...hosts.values()].map(persistedHost)),
         bindings: structuredClone([...bindings.values()].map(({ generation: _generation, recovery: _recovery, ...binding }) => binding)),
         creations: structuredClone([...completedCreations]) };
     },
@@ -189,6 +189,14 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
 }
 
 
+/** What the Relay keeps of a Host: the fields of its stored record, without the connection's runtime state. */
+export function persistedHost({ id, installationId, name, providers, legacyDsh, credentialRotation, gatewayKeyRequested, environment, pairingPurpose, controller, providerManagement, providerExecutables, teamManagement, outbox, smartReading, warmLimit, residentCap, customName, note, uninstalledAt }: RemoteHostBrokerState['hosts'][number]): RemoteHostBrokerState['hosts'][number] {
+  return {
+    ...(outbox ? { outbox } : {}), ...(uninstalledAt !== undefined ? { uninstalledAt } : {}), ...(smartReading ? { smartReading: [...smartReading] } : {}), ...(warmLimit !== undefined ? { warmLimit } : {}), ...(residentCap !== undefined ? { residentCap } : {}), ...(customName ? { customName } : {}), ...(note ? { note } : {}), ...(teamManagement ? { teamManagement } : {}),
+    ...(providerManagement ? { providerManagement } : {}), ...(providerExecutables ? { providerExecutables } : {}), ...(controller ? { controller } : {}), ...(pairingPurpose ? { pairingPurpose } : {}), ...(environment ? { environment } : {}),
+    id, installationId, name, providers, legacyDsh, ...(credentialRotation ? { credentialRotation } : {}), ...(gatewayKeyRequested ? { gatewayKeyRequested } : {}) };
+}
+
 /**
  * The broker state a commit hands to the Relay. Equal entries are the previously committed objects, so they keep their
  * identity and the Relay neither encodes nor validates them again. Other entries are copies: the broker's runtime keeps
@@ -205,10 +213,28 @@ export function committedBrokerState(next: RemoteHostBrokerState, previous: Remo
   if (next.pairings !== undefined) result.pairings = retain(next.pairings, previous?.pairings, pairing => pairing.id);
   if (next.revokedHosts !== undefined) result.revokedHosts = retain(next.revokedHosts, previous?.revokedHosts, host => JSON.stringify([host.hostId, host.installationId]));
   if (next.previews !== undefined) result.previews = retain(next.previews, previous?.previews, preview => preview.hostId);
-  if (next.sharing !== undefined) result.sharing = { ...next.sharing,
-    grants: retain(next.sharing.grants, previous?.sharing?.grants, grant => JSON.stringify([grant.hostId, grant.subject]))!,
-    reservations: retain(next.sharing.reservations, previous?.sharing?.reservations, reservation => reservation.key)! };
+  if (next.sharing !== undefined) {
+    const sharing = { ...next.sharing,
+      grants: retain(next.sharing.grants, previous?.sharing?.grants, grant => JSON.stringify([grant.hostId, grant.subject]))!,
+      reservations: retain(next.sharing.reservations, previous?.sharing?.reservations, reservation => reservation.key)! };
+    // Unchanged sharing is the committed object, so the Relay finds the broker's other parts as they passed before.
+    result.sharing = previous?.sharing && sameFields(previous.sharing, sharing) ? previous.sharing : sharing;
+  }
+  if (next.journalDeletions !== undefined && previous?.journalDeletions && sameItems(previous.journalDeletions, next.journalDeletions)) result.journalDeletions = previous.journalDeletions;
   return result;
+}
+const sameItems = (previous: readonly unknown[], next: readonly unknown[]) => previous.length === next.length && previous.every((item, index) => item === next[index]);
+function sameFields(previous: object, next: object): boolean {
+  const before = Object.entries(previous), after = Object.entries(next);
+  return before.length === after.length && after.every(([key, value], index) => key === before[index]![0] && value === before[index]![1]);
+}
+/** The JSON of a committed record, which never changes, measured once. */
+const committedJson = new WeakMap<object, string>();
+function jsonOf(value: unknown): string {
+  if (value === null || typeof value !== 'object' || !Object.isFrozen(value)) return JSON.stringify(value);
+  let json = committedJson.get(value);
+  if (json === undefined) committedJson.set(value, json = JSON.stringify(value));
+  return json;
 }
 
 function retain<T>(values: T[] | undefined, previous: T[] | undefined, key: (value: T) => string): T[] | undefined {
@@ -219,7 +245,7 @@ function retain<T>(values: T[] | undefined, previous: T[] | undefined, key: (val
   const result = values.map((value, index) => {
     const prior = saved.get(key(value));
     // The same JSON is the same committed record, whatever runtime fields are left undefined.
-    const kept = prior !== undefined && (prior === value || JSON.stringify(prior) === JSON.stringify(value)) ? prior : structuredClone(value);
+    const kept = prior !== undefined && (prior === value || jsonOf(prior) === JSON.stringify(value)) ? prior : structuredClone(value);
     if (kept !== previous?.[index]) same = false;
     return kept;
   });

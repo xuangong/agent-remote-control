@@ -889,4 +889,25 @@ describe('the owner turn after local acceptance', () => {
     expect(f.triages()).toHaveLength(1);
     expect(f.wakes()).toHaveLength(0);
   });
+  it('does not review a result from another owner, a mismatched result or work already sent back to the helper', async () => {
+    const { f, review, owner } = await accepted();
+    await f.broker.hostCall('mac', { ...review, owner: f.as('tracker') });
+    await f.broker.hostCall('mac', { ...review, results: [{ ...review.results[0]!, bodyHash: '0'.repeat(64) }] });
+    await f.tick(5000);
+    expect(f.triages()).toHaveLength(0);
+    await f.broker.hostCall('mac', { action: 'send_to_sub_session', owner, operationId: 'linux', subSessionId: 'Local', text: 'Verify Linux.', title: 'Linux' });
+    await f.broker.hostCall('mac', review);
+    await f.tick(5000);
+    expect(f.triages()).toHaveLength(0);
+  });
+  it('checks independent work while leaving a decision on hold and invalidates the check on dispatch', async () => {
+    const { f, review, owner } = await accepted();
+    await f.board([{ title: 'Publish after permission', status: 'waiting', followUp: 'hold' }]);
+    await f.broker.hostCall('mac', review);
+    await f.tick(5000);
+    expect(f.triages()[0]!.task!.brief).not.toContain('Publish after permission');
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner, name: 'Linux', prompt: 'Verify on Linux.', operationId: 'linux', trackedTaskKeys: [1] });
+    expect(await f.wake('Linux is outstanding.')).toEqual({ woke: false });
+    expect(f.wakes()).toHaveLength(0);
+  });
 });

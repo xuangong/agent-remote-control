@@ -120,10 +120,13 @@ function syncWorkRoutine(inbox: SavedTeam, now: number): void {
   const floor = workFloor(open);
   box.routines = [...box.routines ?? [], { id: 'work', name: 'work', schedule: { kind: 'quiet', minutes: floor }, by: 'system', work: true, anchor: now, dueAt: now + floor * 60_000, beat: { watch, step: 0 }, runCount: 0, runs: [] }];
 }
+const delegationCheck = (routine: Routine) => routine.by === 'system' && routine.id === 'delegations';
+const checkingDelegations = (routine: Routine) => delegationCheck(routine) && routine.runs.some(run => run.state === 'waiting' || run.state === 'running');
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
 const stirsAt = (routine: Routine): number => {
   // A handoff can leave several pending runs, numbered by seat rather than by deadline.
-  let due = routine.paused || routine.finished ? Infinity : Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity);
+  // Keep the result deadline on the routine until its active check ends. Only retries and timeouts can run in the meantime.
+  let due = routine.paused || routine.finished || checkingDelegations(routine) ? Infinity : Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity);
   for (const run of routine.runs) {
     if (run.state === 'running') due = Math.min(due, (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1);
     if (!routine.paused && !routine.finished && run.state === 'waiting' && run.tried !== undefined) due = Math.min(due, run.tried + SUB_RETRY_MS);
@@ -159,7 +162,6 @@ export function endRoutineSubSessions(teams: SavedTeam[], now: number): void {
   }
 }
 
-const delegationCheck = (routine: Routine) => routine.by === 'system' && routine.id === 'delegations';
 const checkInterval = 30 * 60_000;
 
 export class BotRoutines {
@@ -227,7 +229,8 @@ export class BotRoutines {
       work?.runs.some(run => run.state === 'waiting' || run.state === 'running') || (work?.beat?.wokeAt ?? -Infinity) + checkInterval > now;
     const reviews = box.paused || box.waiting || work?.paused || work && this.capped(work, now) || seat.activity === 'busy' || !settled(inbox) ? [] : owned.flatMap(team => {
       const task = team.task!, review = team.resultReview;
-      if (!review || review.chain !== chain || !task.result || task.endedBy === 'person' || task.background || task.waiting ||
+      // Unclaimed results invalidate the active check's snapshot. Its successor sees them when the check ends.
+      if (!review || (review.chain !== undefined && review.chain !== chain) || !task.result || task.endedBy === 'person' || task.background || task.waiting ||
         task.state !== 'idle' && task.state !== 'ended' || task.result.at < (task.lastWork?.at ?? 0)) return [];
       const linked = box.board?.items.filter(item => item.key === task.item?.key || item.assignee === subSessionId(team.id)) ?? [];
       // An owner may delegate without transferring the board item to the worker.
@@ -448,6 +451,7 @@ export class BotRoutines {
    * next input instead (`batchResult`).
    */
   async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): Promise<void> {
+    let checkEnded = false;
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       // A run works in a sub-session of its own when one carries its chain, or when it waits for one to start (`tried`): then that sub-session's turn is the run's own, else the bot's main session's.
@@ -460,6 +464,7 @@ export class BotRoutines {
         if (by === 'main') run.wokenTurnEndedAt ??= now;
         if (!own && !woken) continue;
         if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+        if (own && delegationCheck(routine)) checkEnded = true;
         if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
         if (own && run.state === 'failed') this.trouble(team, routine, run, now);
         // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
@@ -474,6 +479,7 @@ export class BotRoutines {
         team.revision++; team.updatedAt = now;
       }
     });
+    if (checkEnded) this.arm();
   }
   /** Keeps what a finished run found for the next one: its final text, or the summary before it when the run found nothing new (`[SILENT]`). */
   private carry(routine: Routine, run: RoutineRun, text: string | undefined, now: number): void {
@@ -915,6 +921,7 @@ export class BotRoutines {
             continue;
           }
           if (delegated) {
+            if (checkingDelegations(routine)) continue;
             const firstCheck = Math.min(...delegated.assignments.map(item => item.at)) + checkInterval;
             if (!delegated.reviews.length && !delegated.board.length && firstCheck > now) {
               routine.dueAt = Math.min(firstCheck, delegated.nextBoardCheck, watchingBoard ? now + checkInterval : Infinity);
@@ -922,7 +929,6 @@ export class BotRoutines {
             }
             routine.dueAt = now + checkInterval;
             if (!this.options.review?.available(inbox.members[0]!.hostId, 'codex') || !this.options.startSub) { this.skip(routine, now, now, 'read-only Codex unavailable'); continue; }
-            if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) continue;
             const refused = this.options.refuse?.(inbox, routine, now);
             if (refused) { this.skip(routine, now, now, refused); continue; }
             if (this.capped(routine, now)) { this.capSkip(inbox, routine, now, now); continue; }

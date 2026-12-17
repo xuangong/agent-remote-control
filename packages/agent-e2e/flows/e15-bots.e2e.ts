@@ -29,6 +29,7 @@ async function holdsComposerText(page: Page, bot: string, text: string): Promise
 let stack: Stack; let browser: Browser;
 beforeAll(async () => {
   stack = await startStack({ teams: true, tools: true,
+    rejectInput: text => text.includes('Refuse this assignment.') ? 'The native session binding is unavailable.' : undefined,
     // A message that asks for a report in starts one turn that ends with a text; any other input is echoed.
     turns: text => text.includes('Report in with your status.') ? [{ reply: 'Scribe here: ready to keep the notes.' }]
       // A sub-session's turn ends with a result: the text of its last words.
@@ -80,10 +81,18 @@ it('E15: a bot gives the same sub-session more work, reads its status and stops 
   const results = () => inputs('tracker').map(input => input.kind).filter(kind => kind === 'done');
   await expect.poll(results, { timeout: 20_000 }).toEqual(['done']);
   const sessionsBefore = stack.provider.known().length;
+  // A rejected follow-up wakes the bot without another person input. A fresh request can use the same worker.
+  await stack.provider.useTool('tracker', 'send_to_sub_session', { sub_session_id: created.sub_session_id, message: 'Refuse this assignment.', title: 'Check logs' });
+  const failures = () => inputs('tracker').filter(input => input.kind === 'failed');
+  await expect.poll(failures, { timeout: 10_000 }).toEqual([expect.objectContaining({ body: expect.stringContaining('was rejected before it ran') })]);
+  expect(await stack.provider.useTool('tracker', 'get_sub_session_status', {})).toMatchObject({
+    sub_sessions: [expect.objectContaining({ turn_in_flight: false, last_terminal_turn_status: 'finished' })],
+  });
   // More related work goes to the same session: no new session starts, and its next result arrives.
   expect(await stack.provider.useTool('tracker', 'send_to_sub_session', { sub_session_id: created.sub_session_id, message: 'Compress them.', title: 'Compress' })).toMatchObject({ delivered_as: expect.stringMatching(/delivered|held/) });
   await expect.poll(results, { timeout: 20_000 }).toEqual(['done', 'done']);
   expect(stack.provider.known()).toHaveLength(sessionsBefore);
+  expect(failures()).toHaveLength(1);
   const status = await stack.provider.useTool('tracker', 'get_sub_session_status', {}) as { sub_sessions: Array<Record<string, unknown>> };
   expect(status.sub_sessions).toEqual([expect.objectContaining({ name: 'Collector', lifecycle: 'live', turn_in_flight: false, last_terminal_turn_status: 'finished', last_work_title: 'Compress', last_result: 'Compressed into logs.tgz.' })]);
   expect(stack.provider.session(worker())).toBeDefined();

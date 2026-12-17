@@ -268,6 +268,8 @@ export class BotBoard {
   }
   /** A sub-session's result is the latest report of every open item it owns; the status stays with its owner to change. */
   reportOwned(bot: Assistant, owner: string, text: string): Promise<void> {
+    // Preparing an inbox can send standing instructions. A result with no board assignment needs only its result notice.
+    if (!this.read(bot)?.items.some(item => item.assignee === owner && boardItemOpen(item.status))) return Promise.resolve();
     return this.change(bot, (box, now) => { for (const item of (box.board?.items ?? []).filter(entry => entry.assignee === owner && boardItemOpen(entry.status))) reportItem(box, owner, item.key, undefined, text, false, now); });
   }
   /** The assignee of an item that waits for its plan wrote about it (a message naming it, or a sub-session's update): that is its plan. */

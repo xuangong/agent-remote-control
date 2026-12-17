@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, routineSilent, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { BOT_MESSAGE_LIMIT, routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -86,7 +86,7 @@ function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy'
   if (unsettled) unsettled.status = 'canceled';
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
-  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; touch(team, item, now);
+  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; delete team.delegationWake; delete team.rejectedWork; touch(team, item, now);
 }
 
 /**
@@ -133,15 +133,77 @@ export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMem
   }
   if (self.activity === 'busy' && item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
   // A turn ended after the latest work was sent and nothing waits: the session is idle, though its end was reported before the work's delivery settled.
-  if (self.activity === 'idle' && item.state === 'working' && item.result && item.result.at >= (item.lastWork?.at ?? 0) && !inbound(team, self.id)) { item.state = 'idle'; touch(team, item, now); }
+  if (self.activity === 'idle' && item.state === 'working' && !inbound(team, self.id)
+    && (item.result && item.result.at >= (item.lastWork?.at ?? 0) || !item.background && lastDelivery(team)?.status === 'rejected')) { item.state = 'idle'; touch(team, item, now); }
 }
-/** A delivery to the session whose outcome is unknown: it may not have that input, so it waits for a decision and the input is never sent again. */
+function lastDelivery(team: SavedTeam) {
+  if (team.rejectedWork) return { id: team.rejectedWork, status: 'rejected' as const, acceptance: undefined };
+  const at = team.task?.lastWork?.at;
+  const matches = (message: Pick<TeamMessage, 'to' | 'createdAt'>) => message.to === team.members[0]?.id && message.createdAt === at;
+  return team.messages.filter(matches).at(-1) ?? team.deliveryReceipts?.filter(matches).at(-1);
+}
+
+// A work request stays open until its result or definitive rejection reaches its owner.
+// A notification alone does not change lastWork and cannot start a check.
+export function delegation(team: SavedTeam) {
+  const item = task(team), worker = team.members[0]!, work = item.lastWork;
+  if (!work || item.waiting?.reason === 'interaction' || item.review || item.triage || item.quiet || routineRunChain(team)
+    || item.startedBy === 'person' || item.state === 'ended' || team.status !== 'active') return;
+  const delivery = lastDelivery(team);
+  const result = !item.background && item.result && item.result.at >= work.at ? item.result : undefined;
+  const notice = result ? digest(['sub-result', team.id, result.at])
+    : delivery?.status === 'rejected' ? digest(['sub-rejected', team.id, delivery.id])
+      : delivery?.status === 'unknown' ? digest(['sub-unknown', team.id, delivery.id]) : undefined;
+  if (notice) {
+    const status = (team.messages.find(m => m.id === notice) ?? team.deliveryReceipts?.find(m => m.id === notice))?.status;
+    if (status === 'queued' || status === 'dispatching' || status === 'accepted') return;
+    // Compaction eventually forgets both receipts. An idle completed assignment stays closed.
+    if (!status && !delivery && result && item.state === 'idle') return;
+  }
+  if (item.state === 'idle' && !notice) return;
+  return { id: team.id, name: item.title, work: work.title, at: work.at, activity: worker.activity, state: item.state,
+    delivery: delivery?.status ?? 'unconfirmed', acceptance: delivery?.acceptance, result: result?.outcome,
+    notice: notice ? 'owner receipt unconfirmed' : undefined, background: item.background?.tasks,
+    step: item.currentStep?.slice(0, 160), updated: item.updatedAt };
+}
+
+function notifyRejected(team: SavedTeam, message: TeamMessage, now: number) {
+  const item = task(team), worker = team.members[0]!;
+  if (item.state === 'needs_input' && item.waiting?.reason === 'input_unknown' && message.createdAt === item.lastWork?.at) {
+    delete item.waiting; item.state = 'working'; touch(team, item, now);
+  }
+  if (item.state === 'working' && worker.activity !== 'busy' && !item.background && !inbound(team, worker.id)
+      && message.createdAt >= (item.lastWork?.at ?? 0)) {
+    item.state = 'idle';
+    touch(team, item, now);
+  }
+  if (item.review || item.triage || item.quiet || routineRunChain(team)) return;
+  const work = message.createdAt === item.lastWork?.at ? item.lastWork.title : item.title;
+  enqueue(team, worker, owner(team), ['sub-rejected', team.id, message.id], taskUpdateText({
+    taskId: team.id, kind: 'failed', label: item.title,
+    body: `Input "${work}" was rejected before it ran. ${message.error?.slice(0, 240) ?? ''} Check current work, then take over or resend with a new operation if still needed.`,
+  }), now);
+}
+
+// Rejection proves this input did not run. An uncertain delivery needs a decision and must never be replayed automatically.
 export function taskSettled(team: SavedTeam, message: TeamMessage, now: number): void {
   const item = team.task;
-  if (!item || message.to !== team.members[0]?.id || message.status !== 'unknown' || !live(item.state) || item.state === 'needs_input') return;
+  if (!item || !live(item.state)) return;
+  if (message.to !== team.members[0]?.id) {
+    if (team.rejectedWork && message.id === digest(['sub-rejected', team.id, team.rejectedWork]) && message.status === 'accepted'
+      && (message.acceptance === 'started' || message.acceptance === 'handled')) delete team.rejectedWork;
+    return;
+  }
+  if (parseTaskInput(message.text)?.kind === 'item_changed') return;
+  if (message.status === 'rejected') {
+    if (message.createdAt === item.lastWork?.at) team.rejectedWork = message.id;
+    notifyRejected(team, message, now);
+    return;
+  }
+  if (message.status !== 'unknown' || item.state === 'needs_input') return;
   wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
   enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
-    body: 'Whether the sub-session received its last input is unknown, so it is not sent again. Send it again with send_to_sub_session, or stop it.' }), now);
+    body: 'Delivery is uncertain. Inspect get_sub_session_status and read_sub_session before deciding what to do. Do not resend while execution remains uncertain.' }), now);
 }
 /** The person ends a sub-session; its bot is told, unless the person started it themselves. */
 export function taskAction(team: SavedTeam, now: number, by: 'person' | 'bot' | 'chain' | 'bot_retired' = 'person'): void {
@@ -193,6 +255,7 @@ function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
   if (inbound(team, worker.id)) return;
   enqueue(team, owner(team), worker, ['sub-goal', team.id, goal.startedAt, goal.iterations, now], taskUpdateText({ taskId: team.id, kind: 'goal', label: item.title,
     body: subGoalText({ objective: goal.objective, turn: goal.iterations + 1, ...(goal.lastReason ? { reason: goal.lastReason } : {}) }), ...tagOf(team, owner(team).name) }), now);
+  delete team.delegationWake; delete team.rejectedWork;
   item.lastWork = { title: `Goal: ${goal.objective}`.slice(0, 120), at: now }; delete item.currentStep;
   resume(team, item, now);
 }
@@ -290,6 +353,7 @@ export class TaskGroups {
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
       if (call.item) item.item = call.item;
+      delete team.delegationWake; delete team.rejectedWork;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;
       resume(team, item, now);
       return { taskId: team.id, state: item.state, duplicate: false };
@@ -315,6 +379,7 @@ export class TaskGroups {
   turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
+      delete team.delegationWake;
       const pending = call.background ?? 0;
       if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
       const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));

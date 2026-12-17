@@ -13,8 +13,8 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
   binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief', mission: 'Lead.' }, v2: { botId: ids.tracker, name: 'Tracker', mission: 'Track.' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initial: SavedTeam[] = []) {
-  let state: SavedTeam[] = initial, now = 1_000_000, workers = 0;
+function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initial: SavedTeam[] = [], startAt = 1_000_000) {
+  let state: SavedTeam[] = initial, now = startAt, workers = initial.filter(team => team.task).length;
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
@@ -27,7 +27,7 @@ function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initia
     tasks: { capable: () => true, assertHost: () => {}, readOnly: () => options.readOnly !== false },
     assistants: { groups: () => groups, capable: () => true, models: async () => 'models' in options ? options.models : ['claude-haiku-4-5'] },
   });
-  const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
+  const as = (nativeSessionId: string) => ({ providerId: state.find(team => team.members[0]?.nativeSessionId === nativeSessionId)?.members[0]?.providerId ?? 'claude', nativeSessionId });
   const inbox = () => state.find(team => team.inbox?.botId === ids.chief)!;
   const work = () => inbox().inbox!.routines!.find(routine => routine.work)!;
   const triages = () => state.filter(team => team.task?.triage);
@@ -43,7 +43,15 @@ function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initia
   const tick = async (ms: number) => { advance(ms); await fire(); };
   const wake = (reason: string) => broker.hostCall('mac', { action: 'wake_main', owner: as(triages().at(-1)!.members[0]!.nativeSessionId!), reason } as never) as Promise<{ woke: boolean }>;
   const endTriage = (usage?: Record<string, number | string>, tokens = 0) => { const team = triages().at(-1)!; return broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Waiting is right.', ...(usage ? { usage, tokens } : {}) } as never); };
-  return { broker, as, inbox, queued, work, triages, subs, wakes, read, settleSubs, board, advance, tick, wake, endTriage, fire, state: () => state, now: () => now, groups,
+  // Simulate restoring an older Relay snapshot with a rejected receipt but no notification.
+  const loseNotice = () => { state = committed.produce(state, draft => {
+    const team = draft.find(t => t.task)!;
+    team.messages = [];
+    team.task!.state = 'working';
+    const inbox = draft.find(t => t.inbox)!.inbox!;
+    inbox.routines = inbox.routines!.filter(r => r.id !== 'delegations');
+  }); };
+  return { loseNotice, broker, as, inbox, queued, work, triages, subs, wakes, read, settleSubs, board, advance, tick, wake, endTriage, fire, state: () => state, now: () => now, groups,
     act: (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any> };
 }
 /** A board with one item that waits (never a stale-item signal) or one that works (a stale-item signal once the interval passes without an update). */
@@ -555,5 +563,106 @@ describe('state written before the heartbeat', () => {
     expect(g.work()).toMatchObject({ beat: { step: 0 }, schedule: { minutes: 5 }, runCount: 1 });
     await g.tick(5 * MIN);
     expect(g.work().runs.at(-1)).toMatchObject({ n: 2, outcome: 'triage' });
+  });
+});
+
+describe('the independent delegation check', () => {
+  const start = async (f: ReturnType<typeof fixture>) => {
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'a', name: 'Collect logs', prompt: 'Collect them.' });
+    return f.subs()[0]!;
+  };
+  it('checks a lost rejection at exactly 30 minutes without a board, wakes the owner once and stops after recovery', async () => {
+    const f = fixture(), team = await start(f);
+    const target = { teamId: team.id, memberId: team.members[0]!.id, messageId: team.messages[0]!.id };
+    await f.broker.hostCall('mac', { action: 'claim', ...target });
+    await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: 'rejected', error: 'Binding lost' });
+    expect(f.queued()).toEqual([]);
+    f.loseNotice();
+    await f.broker.hostCall('mac', { action: 'poll' });
+    await f.tick(30 * MIN - 1);
+    expect(f.triages()).toHaveLength(0);
+    await f.tick(1);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.triages()[0]!.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna', access: 'read_only' });
+    expect(f.triages()[0]!.task!.brief).toContain('"delivery":"rejected"');
+    expect(f.wakes()).toHaveLength(0);
+    expect(await f.wake('Collect logs rejected. Inspect the session before retrying.')).toEqual({ woke: true });
+    expect(await f.wake('Again')).toEqual({ woke: false });
+    expect(f.wakes()).toHaveLength(1);
+    f.read(); await f.endTriage();
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(2);
+    expect(await f.wake('Again')).toEqual({ woke: false });
+    await f.endTriage();
+    await f.broker.hostCall('mac', { action: 'stop_sub_session', owner: f.as('chief'), subSessionId: 'Collect logs' });
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(2);
+    expect(f.inbox().inbox!.routines!.find(r => r.id === 'delegations')?.dueAt).toBeUndefined();
+  });
+  it('retries a missing wake, remembers confirmed delivery across history rotation and restart, and reports a new failure', async () => {
+    let f = fixture();
+    const team = await start(f);
+    const deliver = async (target: SavedTeam, outcome: 'accepted' | 'rejected') => {
+      const message = target.messages.find(m => m.status === 'queued')!;
+      const address = { teamId: target.id, memberId: message.to, messageId: message.id };
+      await f.broker.hostCall('mac', { action: 'claim', ...address });
+      await f.broker.hostCall('mac', { action: 'settle', ...address, outcome, ...(outcome === 'accepted' ? { acceptance: 'started' as const } : {}) });
+    };
+    const restart = async () => {
+      const saved = structuredClone(f.state()), box = saved.find(t => t.inbox)!;
+      box.messages = []; box.members[0]!.creation = 'ready';
+      saved.find(t => t.id === team.id)!.task!.state = 'idle';
+      box.inbox!.routines = box.inbox!.routines!.filter(r => r.id !== 'delegations');
+      f = fixture({}, saved, f.now());
+      await f.broker.hostCall('mac', { action: 'poll' });
+    };
+    const check = async (expected: boolean) => {
+      await f.tick(30 * MIN);
+      expect(await f.wake('Missing receipt.')).toEqual({ woke: expected });
+      await f.endTriage();
+    };
+    await deliver(team, 'rejected');
+    f.loseNotice();
+    await restart();
+    await check(true);
+    await restart();
+    await check(true);
+    await deliver(f.inbox(), 'rejected');
+    await check(true);
+    await deliver(f.inbox(), 'accepted');
+    for (let n = 0; n < 21; n++) await check(false);
+    f.advance(25 * 60 * MIN);
+    await restart();
+    await check(false);
+    expect(f.triages().at(-1)!.task!.brief).toContain('"delivery":"rejected"');
+    const send = (operationId: string) => f.broker.hostCall('mac', { action: 'send_to_sub_session', owner: f.as('chief'),
+      subSessionId: 'Collect logs', operationId, title: 'Collect logs', text: 'Collect them.' });
+    await send('recovery');
+    await deliver(f.subs()[0]!, 'accepted');
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Done.' });
+    await deliver(f.subs()[0]!, 'accepted');
+    await f.tick(30 * MIN);
+    expect(f.inbox().inbox!.routines!.find(r => r.id === 'delegations')?.dueAt).toBeUndefined();
+    await send('new-failure');
+    await deliver(f.subs()[0]!, 'rejected');
+    f.loseNotice();
+    await restart();
+    await check(true);
+  });
+  it('cannot wake for a running task or a stale inspection after completion', async () => {
+    const f = fixture(), team = await start(f);
+    const target = { teamId: team.id, memberId: team.members[0]!.id };
+    f.settleSubs();
+    await f.broker.hostCall('mac', { action: 'presence', ...target, activity: 'busy' });
+    await f.tick(30 * MIN);
+    expect(await f.wake('Slow')).toEqual({ woke: false });
+    expect(f.queued()).toEqual([]);
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', ...target, outcome: 'finished', text: 'Done.' });
+    f.settleSubs();
+    expect(await f.wake('Late')).toEqual({ woke: false });
+    expect(f.queued()).toEqual([]);
+    await f.endTriage(); await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.wakes()).toHaveLength(0);
   });
 });

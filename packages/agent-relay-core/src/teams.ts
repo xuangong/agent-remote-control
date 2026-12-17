@@ -25,7 +25,7 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { COMMUNICATION_REPORT, botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
@@ -115,10 +115,10 @@ export class TeamBroker {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
-        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() || routine.id === 'communication' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
+        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() || routine.id === 'communication' || routine.id === 'delegations' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(this.prefersCodex() || start.quiet && start.name === COMMUNICATION_REPORT ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.workerProvider || this.prefersCodex() ? { provider: start.workerProvider ?? 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
@@ -425,7 +425,7 @@ export class TeamBroker {
     // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
     if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {
       this.retiredCheckedAt = this.ports.now();
-      await this.bots?.endRetired().catch(() => undefined);
+      await this.bots?.reconcileSubSessions().catch(() => undefined);
     }
     if (call.action === 'poll') {
       const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
@@ -578,13 +578,21 @@ export class TeamBroker {
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');
           this.ports.assertRecipient?.(target);
-          message.resolvedTarget = structuredClone(target); message.status = 'dispatching'; if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); } self.activity = 'busy';
+          message.resolvedTarget = structuredClone(target); message.status = 'dispatching';
+          // A claim reserves delivery. Only the Host can report that a worker's turn is actually running.
+          if (!team.task || self.role !== 'leader') {
+            if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); }
+            self.activity = 'busy';
+          }
           // The session now works in this message's chain (bots design 7).
           if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
         if (call.action === 'settle') {
           taskSettled(team, message, now);
+          if (team.inbox && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled')) {
+            for (const task of teams) if (task.delegationWake === message.id) task.delegationWake = 'delivered';
+          }
           // A late receipt names the original Team even after the bot's thread moved.
           const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
           recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);

@@ -52,13 +52,18 @@ function mergeBeat(merged: Routine, inherited: Routine, current: Routine, board:
 }
 
 // Each seat numbers its own system runs. Never infer system ownership from a reserved name alone.
+function patrol(item: Routine): boolean {
+  return item.by === 'system' && item.id === 'delegations' && !item.work && !item.review &&
+    item.schedule.kind === 'every' && item.schedule.minutes === 30;
+}
+
 function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Routine[] {
   let incoming = after.routines ?? [];
   for (const inherited of before) {
     if (inherited.by !== 'system') continue;
     const current = incoming.find(item => item.by === 'system' && item.id === inherited.id);
     // A mismatched identity must still pass through the ordinary conflict checks below.
-    if (!current || current.name !== inherited.name || current.schedule.kind !== inherited.schedule.kind ||
+    if (!current || (current.name !== inherited.name && !(patrol(current) && patrol(inherited))) || current.schedule.kind !== inherited.schedule.kind ||
       current.work !== inherited.work || current.review !== inherited.review || current.work && current.review) continue;
     incoming = incoming.filter(item => item !== current);
     const offset = inherited.runCount;
@@ -88,6 +93,13 @@ function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Rou
     before = before.map(item => item === inherited ? merged : item);
   }
   const all = combine(before, incoming, item => item.id, 'routine');
+  // A person may have occupied the generated name on the other seat. Only the check can move.
+  const check = all.find(patrol);
+  if (check) {
+    let name = check.name;
+    while (all.some(item => item !== check && item.name === name)) name += '*';
+    if (name !== check.name) all[all.indexOf(check)] = { ...check, name };
+  }
   return combine([], all, item => item.name, 'routine name');
 }
 

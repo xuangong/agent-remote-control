@@ -36,8 +36,8 @@ export interface TeamRuntimeAccess {
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** A turn the person started outside Team delivery, observable without waking the session. */
   liveSnapshot?(provider: string, sessionId: string): AgentSnapshotPayload | undefined;
-  /** Whether this Host holds the session's runtime open now. */
-  resident?(provider: string, sessionId: string): boolean;
+  /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
+  resident?(provider: string, sessionId: string, agent?: RemoteHostSessionLease['agent']): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
   workspace?(provider: string, sessionId: string): Promise<string | undefined>;
   /** Ends the session's runtime now, whoever holds it; its history stays readable. For a seat that is never used again. */
@@ -497,7 +497,13 @@ export class TeamRuntime implements SessionRole {
         // releases it when idle and the next delivery resumes the same session.
         const deliveries = team.messages.filter(item => item.to === member.id && (['queued','dispatching','unknown'].includes(item.status) || item.status === 'accepted' && !['started','handled'].includes(item.acceptance ?? '')));
         const pending = deliveries.length > 0;
-        const leaseKey = `${team.id}:${member.id}`, current = this.leases.get(leaseKey);
+        const leaseKey = `${team.id}:${member.id}`;
+        let current = this.leases.get(leaseKey);
+        // Drop a replaced runtime before deciding whether this inbox can stay asleep.
+        if (current && this.access.resident?.(member.providerId, member.nativeSessionId, current.lease.agent) === false) {
+          this.release(leaseKey, current);
+          current = undefined;
+        }
         // The live session decides for a held runtime: reported presence can lag a delivery that just started a turn.
         // A live sub-session's session stays held, so its ended turns, pending interactions and the person's input to it are seen.
         const working = !!record.seat.task && member.role === 'leader' && team.task?.state !== 'ended';

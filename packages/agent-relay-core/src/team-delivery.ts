@@ -11,6 +11,10 @@ export interface SavedTeam extends Omit<Team, 'unresolvedReceipts'> {
   deliveryReceipts?: DeliveryReceipt[];
   /** A sub-session's standing approvals, kept on the Relay only (sub-session-approvals.ts). */
   subSessionApprovals?: SubSessionApproval[];
+  /** The current assignment's fallback wake message id, or its confirmed delivery beyond receipt retention. */
+  delegationWake?: string;
+  /** Keep a rejected assignment discoverable until its owner has received the failure or sends new work. */
+  rejectedWork?: string;
 }
 
 /** Teams an account may hold. Each is stored as its own record, and a commit encodes only the Teams it changed. */
@@ -29,7 +33,7 @@ const receiptBytes = 32 * 1024;
 export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
-  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, ...value } = team;
+  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, ...value } = team;
   return value;
 }
 
@@ -129,6 +133,10 @@ export function savedTeamProblem(value: unknown): string | undefined {
   const unnamed = visible.members.findIndex(member => member.creation === 'ready' && !member.nativeSessionId);
   if (unnamed >= 0) return `/members/${unnamed}: a ready member names its native session`;
   if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return '/subSessionApprovals: only a task keeps them, each valid';
+  for (const key of ['delegationWake', 'rejectedWork'] as const) {
+    const id = team[key];
+    if (id !== undefined && (!team.task || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) && !(key === 'delegationWake' && id === 'delivered'))) return `/${key}: invalid task evidence`;
+  }
   const receipts = team.deliveryReceipts;
   if (receipts !== undefined) {
     if (!Array.isArray(receipts) || receipts.length > receiptCount || Buffer.byteLength(JSON.stringify(receipts)) > receiptBytes) return `/deliveryReceipts: at most ${receiptCount} receipts in ${receiptBytes} bytes`;

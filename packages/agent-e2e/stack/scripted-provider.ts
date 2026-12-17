@@ -20,7 +20,7 @@
  * `failOpens(id, code)` makes every later open of that session fail with the runtime error `code`, as a CLI that does not answer does; no code lets it open again.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentRuntimeError, UNDECLARED_PROVIDER_BEHAVIOUR, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentBackgroundTask, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
+import { AgentOperationRejectedError, AgentRuntimeError, UNDECLARED_PROVIDER_BEHAVIOUR, type AgentMessageOptions, type AgentRuntimeErrorCode, type AgentBackgroundTask, type AgentGoalRequest, type AgentSessionGoal, type AgentSessionTool, parseAgentPreparedTextInput, serializeAgentPreparedTextInput, type AgentInteractionResponse, type AgentProviderAdapter, type AgentToolDetail, type AgentSessionNativeEvidence, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import type { AgentHostDirectory, AgentHostProviderRegistration } from '@orchardworks/agent-remote-controller';
 import { NativeSessionOwnerError, type NativeOwnerIdentity } from '@orchardworks/agent-remote-controller/testing';
 import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
@@ -95,6 +95,8 @@ export interface ScriptedProviderOptions {
   providerId?: string;
   displayName?: string;
   answer?(text: string): string;
+  /** A definitive refusal before the session accepts or records the input. */
+  rejectInput?(text: string): string | undefined;
   /** Steps of the turn a sent text starts; when it returns steps, they replace `answer` for that text, and undefined leaves the text to `answer`. */
   turns?(text: string): ScriptedStep[] | undefined;
   replyDelayMs?: number;
@@ -409,6 +411,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       ...(options.succession ? { nativeEvidence: evidence(options.succession.workspace) } : options.background ? { nativeEvidence: backgroundCount() } : {}),
       sendMessage: (async (text: string, sendOptions?: AgentMessageOptions) => {
         await held;
+        const refusal = options.rejectInput?.(text);
+        if (refusal) throw new AgentOperationRejectedError('input_rejected', refusal);
         const accept = (disposition: 'started' | 'handled') => { try { sendOptions?.onAcceptance?.({ disposition }); } catch { /* Observers cannot fail the session. */ } };
         sent.push(text);
         // As Claude Code and Codex say: input folded into the running turn is handled by it; any other starts a turn.

@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 37 | 2 | 37 | 0 |
+| 38 | 2 | 38 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
@@ -87,6 +87,8 @@ Open: the Codex, Copilot and pi adapters report `session` totals. Whether a resu
 
 Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never described the heartbeat (they say nothing of its interval or its message), so bots are not re-sent them.
 
+- W39. Each standing bot checks outstanding sub-session assignments on a separate 30-minute schedule, independent of the board and its backoff. Only a read-only Codex triage using `gpt-6-luna` may run this check. It receives delivery, activity and result evidence and can request a wake for anomalies. A changed snapshot, a completed assignment or an earlier wake for the same evidence prevents a duplicate wake. The assignment remembers the queued wake and its confirmation across restarts, clock loss and run history rotation. A missing or rejected wake can be retried. A new assignment starts with no previous wake. An empty check stops the schedule. Board notifications alone do not start checks.
+
 | Clause | Test(s) that prove it |
 |---|---|
 | W1 | `work-routine.test.ts` |
@@ -125,3 +127,4 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W36 | `routines.test.ts` |
 | W37 | `routines.test.ts`, `team-dispatch.test.ts` |
 | W38 | `routines.test.ts`, `work-routine.test.ts` |
+| W39 | `work-routine.test.ts` |

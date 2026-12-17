@@ -163,6 +163,7 @@ describe('bot inbox handoff', () => {
             ...(n < 19 ? { state: 'done' as const } : { chain: 'c_' + String(i).repeat(16), outcome: 'triage' as const,
               ...(i ? { state: 'running' as const } : { state: 'waiting' as const, tried: 1 }) }) })) },
         { ...base, id: 'review', name: 'review', review: true, runCount: 3, runs: [] },
+        { ...base, id: 'delegations', name: 'Delegation check', schedule: { kind: 'every', minutes: 30 }, runCount: 2, runs: [], dueAt: 50 + i },
         { ...base, id: 'daily-' + i, name: 'daily-' + i, by: 'person', prompt: 'Note ' + i, runCount: 0, runs: [] },
       ];
       team.inbox!.reviewLog = [{ run: 3, at: i, kind: 'memory', op: 'add', after: 'note-' + i }];
@@ -172,8 +173,9 @@ describe('bot inbox handoff', () => {
     await f.poll();
     const [retired, active] = f.inboxes().map(team => team.inbox!);
     expect(active!.reviewLog!.map(row => row.run)).toEqual([3, 6]);
-    expect(active!.routines!.map(row => row.id)).toEqual(['work', 'review', 'daily-0', 'daily-1']);
-    expect(retired!.routines!.map(row => row.id)).toEqual(['work', 'review']);
+    expect(active!.routines!.map(row => row.id)).toEqual(['work', 'review', 'delegations', 'daily-0', 'daily-1']);
+    expect(retired!.routines!.map(row => row.id)).toEqual(['work', 'review', 'delegations']);
+    expect(active!.routines![2]).toMatchObject({ dueAt: 50, runCount: 4 });
     const work = active!.routines![0]!, archive = retired!.routines![0]!;
     expect(work).toMatchObject({ runCount: 40, maxUsdPerDay: 2, dueAt: 30, usage: [{ usd: 1, tokens: 20, runs: 2 }],
       beat: { step: 0, wokeAt: 6, judged: [{ key: 1, run: 20 }, { key: 2, run: 40 }] } });
@@ -184,7 +186,7 @@ describe('bot inbox handoff', () => {
     expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
   });
 
-  it.each(['communication', 'future-system'])('joins %s beside work and review once across restarts', async id => {
+  it.each(['communication', 'future-system'])('joins %s beside work, review and renamed delegation checks once across restarts', async id => {
     const f = fixture('Check messages.');
     await f.poll();
     const current = f.inboxes()[0]!, old = structuredClone(current);
@@ -201,6 +203,9 @@ describe('bot inbox handoff', () => {
           usage: [{ day: '2026-12-16', runs: 1, usd: 1, tokens: 10 }],
           runs: [{ n: 1, chain: 'c_' + String(i).repeat(16), trigger: 'schedule', dueAt: i,
             ...(i ? { state: 'running' as const, startedAt: 1 } : { state: 'waiting' as const, tried: 1, reportFacts: '{"delegatedLastDay":1}' }) }] },
+        { ...base, id: 'delegations', name: i ? 'Delegation check' : 'Delegation check*', schedule: { kind: 'every', minutes: 30 },
+          model: 'gpt-6-luna', dueAt: 80 + i },
+        ...(!i ? [{ ...base, by: 'person' as const, id: 'mine', name: 'Delegation check', prompt: 'Keep this schedule.' }] : []),
       ];
       team.inbox!.firstReplies = [i + 10];
       team.inbox!.busyViolations = Array.from({ length: 30 }, (_, n) => i * 30 + n);
@@ -212,7 +217,9 @@ describe('bot inbox handoff', () => {
     await restored.poll();
     await restored.poll();
     const [retired, active] = restored.inboxes();
-    expect(active!.inbox!.routines!.map(row => [row.id, row.runCount])).toEqual([['work', 2], ['review', 2], [id, 2]]);
+    expect(active!.inbox!.routines!.map(row => [row.id, row.runCount])).toEqual([['work', 2], ['review', 2], [id, 2], ['delegations', 2], ['mine', 1]]);
+    expect(active!.inbox!.routines![3]).toMatchObject({ name: 'Delegation check*', dueAt: 80, model: 'gpt-6-luna' });
+    expect(active!.inbox!.routines![4]).toMatchObject({ name: 'Delegation check', by: 'person' });
     expect(active!.inbox!.routines![2]).toMatchObject({ model: 'gpt-6', dueAt: 50, usage: [{ runs: 2, usd: 2, tokens: 20 }],
       runs: [old.inbox!.routines![2]!.runs[0], { ...current.inbox!.routines![2]!.runs[0], n: 2 }] });
     expect(active!.inbox!.firstReplies).toEqual([10, 11]);

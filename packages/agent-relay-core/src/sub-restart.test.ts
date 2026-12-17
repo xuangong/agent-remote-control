@@ -63,6 +63,21 @@ describe('a sub-session whose Controller restarted', () => {
     expect(JSON.stringify(f.toOwner().at(-1))).toContain('2 background tasks');
   });
 
+  it.each([false, true])('separates a late delivery receipt from a new foreground turn (new turn: %s)', async foreground => {
+    const f = await fixture(), messageId = f.sub().messages[0]!.id;
+    await f.call({ action: 'claim', messageId });
+    await f.call({ action: 'presence', activity: 'busy' });
+    await f.call({ action: 'sub_turn_end', outcome: 'finished', text: 'Two jobs left.', background: 2 });
+    await f.call({ action: 'settle', messageId, outcome: 'accepted', acceptance: 'started' });
+    await f.call({ action: 'presence', activity: 'idle' });
+    expect(taskView(f.sub()).state).toBe('working');
+    if (foreground) await f.call({ action: 'presence', activity: 'busy' });
+    await f.restarted();
+    const lost = foreground ? 'running turn and 2 background tasks' : '2 background tasks';
+    expect(f.toWorker()).toEqual([expect.stringContaining(`Your ${lost}`)]);
+    expect(f.sub().task!.result).toMatchObject({ outcome: 'interrupted', text: expect.stringContaining(`Its ${lost}`) });
+  });
+
   it('that waited on an approval in its lost turn no longer waits on it', async () => {
     const f = await fixture();
     f.took();

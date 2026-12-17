@@ -221,6 +221,8 @@ describe('sub-sessions of a bot', () => {
     await f.start();
     f.settle();
     const pending = () => f.sub().messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? []);
+    await f.call(f.worker(), 'sub_update', { notice: 'silent', currentStep: 'Background check' });
+    expect(pending()).toEqual([]);
     for (const notice of ['progress', 'blocked']) {
       for (let index = 0; index < 3; index++) await f.call(f.worker(), 'sub_update', { notice, currentStep: notice + index });
       expect(pending()).toMatchObject([{ kind: notice, body: notice + '0' }]);

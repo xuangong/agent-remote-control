@@ -95,7 +95,7 @@ export const TeamHostCall = Type.Union([
     text: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
   Type.Object({ action: Type.Literal('sub_update'), owner: BotCaller, currentStep: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT })),
-    notice: Type.Optional(Type.Union([Type.Literal('progress'), Type.Literal('blocked')])),
+    notice: Type.Optional(withFallback(enumOf('progress', 'blocked', 'silent'), 'silent')),
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
   // A sub-session's turn ended: its Host sends the outcome and the final text, never the model.
   Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, reportId: Type.Optional(id), outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),

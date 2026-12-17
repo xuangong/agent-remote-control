@@ -294,7 +294,7 @@ export class BotCalls {
   /** A sub-session reports what it is doing now, or the result of the piece of work it finished (communicate_update). */
   async subUpdate(hostId: string, call: Call<'sub_update'>) {
     const self = this.caller(hostId, call.owner), team = self.task ?? fail('Only a sub-session reports with communicate_update.');
-    await this.tasks.update(hostId, { teamId: team.id, memberId: team.members[0]!.id, ...(call.notice ? { notice: call.notice } : {}), ...(call.currentStep ? { currentStep: call.currentStep } : {}), ...(call.finalSummary ? { finalSummary: call.finalSummary } : {}) });
+    await this.tasks.update(hostId, { teamId: team.id, memberId: team.members[0]!.id, ...(call.notice && call.notice !== 'silent' ? { notice: call.notice } : {}), ...(call.currentStep ? { currentStep: call.currentStep } : {}), ...(call.finalSummary ? { finalSummary: call.finalSummary } : {}) });
     // A sub-session's first report on the items it was handed is its plan (operating model 2.6).
     const owner = this.ownerOf(self)?.standing, id = subSessionId(team.id), text = call.finalSummary ?? call.currentStep;
     if (owner && text) for (const item of this.board.read(owner)?.items.filter(entry => entry.assignee === id && entry.awaitingPlan) ?? []) await this.board.planned(owner, id, item.key, clip(text, 300));

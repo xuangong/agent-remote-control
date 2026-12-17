@@ -110,9 +110,11 @@ describe('a standing bot\'s routines', () => {
     expect(lines).toContain('Sub-session "Run tests" · working · last: Run tests · now: Reading the suite');
     expect(lines.some(line => line.includes('Look it up'))).toBe(false);
   });
-  it('keeps a work routine that wakes the bot, with the signal, when an open item has stood without an update', async () => {
+  it('keeps the ordinary work signal for an existing open item without an owner schedule', async () => {
     const f = fixture();
     await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release notes', status: 'working' }] });
+    // A persisted item from before owner follow-up still uses the quiet routine.
+    f.edit(teams => { delete teams.find(t => t.inbox?.botId === ids.chief)!.inbox!.board!.items[0]!.followUp; });
     expect(isTeam(f.inbox())).toBe(true);
     f.read();
     f.advance(WORK_QUIET_MS - 1); await f.fire();
@@ -133,7 +135,7 @@ describe('a standing bot\'s routines', () => {
   });
   it('pushes a quiet routine back with every message, waits longer while the work waits, and drops it once the work is done', async () => {
     const f = fixture();
-    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release notes' }] });
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Release notes', followUp: 'hold' }] });
     f.advance(WORK_QUIET_MS - 1);
     await f.broker.hostCall('mac', { action: 'bot_message', owner: f.as('tracker'), operationId: 'm1', to: 'Chief', text: 'Build is green.' });
     f.read(); f.advance(2); await f.fire();

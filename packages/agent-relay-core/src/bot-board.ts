@@ -157,6 +157,8 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
       const item: BoardItem = { key, title, status: 'open', assignee: 'self', links: [], version: 1, changedAt: {}, updatedBy: by, updatedAt: now };
       board.items.push(item);
       apply(item, { ...edit, version: undefined }, by, now);
+      // Persist the default at creation. Reading an older board must never enlist parked items.
+      if (item.assignee === 'self' && boardItemOpen(item.status)) item.followUp ??= 'owner';
       holdForPlan(item, item.assignee !== 'self', true);
       // The item is one write whatever fields it had.
       item.version = 1; item.changedAt = {};

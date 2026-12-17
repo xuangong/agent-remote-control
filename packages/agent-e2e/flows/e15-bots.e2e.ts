@@ -129,7 +129,7 @@ it('E15: a bot hands an item of its board to another bot, which reads the item n
   const { context } = await openPage(browser, stack.sessionUrl('chief'));
   await team(context);
   await hasTools('chief'); await hasTools('tracker');
-  const written = await stack.provider.useTool('chief', 'update_board', { items: [{ title: 'Watch the build', followUp: 'owner' }] }) as { items: Array<{ key: number; version: number }> };
+  const written = await stack.provider.useTool('chief', 'update_board', { items: [{ title: 'Watch the build' }] }) as { items: Array<{ key: number; version: number }> };
   expect(written.items).toEqual([{ key: 1, version: 1 }]);
   // The item is assigned by a board write; the message only names it.
   await stack.provider.useTool('chief', 'update_board', { items: [{ key: 1, version: 1, assignee: 'Tracker', status: 'working', brief: 'Tell me when main is red.' }] });

@@ -6,7 +6,7 @@ import {
   type ClientMessage, type SessionChannelClientMessage,
 } from '@orchardworks/agent-remote-protocol';
 import type { WebSocketLike } from './http-websocket-transport.js';
-import { notifyFeedReopened } from './feed-reopen.js';
+import { announceFeedReopen, refreshFeedLists } from './feed-reopen.js';
 import { noteListSignals, notifyListsChanged } from './list-signals.js';
 import type { ChannelLink } from './relay-link.js';
 import { watchPageResume, pageHidden } from '../page-lifecycle.js';
@@ -84,9 +84,9 @@ const foregroundProbeTimeoutMs = 4_000;
 /** Well inside the Relay's idle limit even when a browser throttles hidden-page timers to once a minute. */
 const hiddenKeepaliveMs = 60_000;
 
-/** Owns physical channels while existing session clients own reconnect and replay decisions. */
 /** Over how long the page's lists are read again after its feed reopened. */
 export const FEED_REOPEN_SPREAD_MS = 3_000;
+/** Owns physical channels while existing session clients own reconnect and replay decisions. */
 export class SessionChannelPool {
   private readonly channels = new Map<Mode, Channel>();
   private readonly legacyModes = new Set<Mode>();
@@ -363,9 +363,13 @@ export class SessionChannelPool {
           // Every page's lists are read again after the feed was lost; spread over a few seconds, a Relay that just restarted is not asked
           // for all of them by every page at once.
           if (this.feedOpened) {
+            announceFeedReopen();
             const spread = this.dependencies.feedReopenSpreadMs ?? FEED_REOPEN_SPREAD_MS, delay = Math.floor(Math.random() * spread);
             clearTimeout(this.feedReopenTimer);
-            if (delay > 0) this.feedReopenTimer = setTimeout(notifyFeedReopened, delay); else notifyFeedReopened();
+            if (channel.active && !this.disposed) {
+              if (delay > 0) this.feedReopenTimer = setTimeout(refreshFeedLists, delay);
+              else refreshFeedLists();
+            }
           }
           this.feedOpened = true;
         }
@@ -539,6 +543,7 @@ export class SessionChannelPool {
 
   private stopChannel(channel: Channel): void {
     channel.active = false;
+    if (channel.mode === 'activity') clearTimeout(this.feedReopenTimer);
     if (this.channels.get(channel.mode) === channel) this.channels.delete(channel.mode);
     channel.subscriptions.clear();
     this.pauseDeadlines(channel);

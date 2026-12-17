@@ -63,14 +63,14 @@ describe('shared session states', () => {
     await vi.waitFor(() => expect(harness.urls).toHaveLength(2));
     expect(harness.urls[1]).not.toContain('states=');
     expect(reopened).not.toHaveBeenCalled();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    cleanups.push(() => random.mockRestore(), stopFeed, stop);
     harness.sockets[0]!.terminate();
     await vi.waitFor(() => expect(harness.urls.filter(url => url.includes('states=2'))).toHaveLength(2), { timeout: 4000 });
     harness.sockets.at(-1)!.send(JSON.stringify({ protocolVersion: version, type: 'session_states', snapshot: true, hosts: [{ hostId: 'host', online: false }] }));
     await vi.waitFor(() => expect(views.at(-1)!(thread)).toBe('offline'));
-    // Lists refetch when the feed reopens after a loss, and not when it opened the first time.
+    // The reopen signal precedes the fresh snapshot even when list reads are staggered.
     expect(reopened).toHaveBeenCalledTimes(1);
-    stopFeed();
-    stop();
   });
 });
 

@@ -7,9 +7,20 @@ import { watchPagePolling } from './page-polling.js';
  * While it stays open, becoming visible again refetches nothing.
  */
 const listeners = new Set<() => void>();
+const refreshListeners = new Set<() => void>();
 
-/** Called by the channel pool each time the feed socket becomes ready again after it was lost. */
+/** Explicit notifications refresh immediately. The channel pool staggers only the refresh phase. */
 export function notifyFeedReopened(): void {
+  announceFeedReopen();
+  refreshFeedLists();
+}
+
+export function refreshFeedLists(): void {
+  for (const listener of [...refreshListeners]) listener();
+}
+
+/** Announce readiness synchronously, before the new feed can deliver a snapshot. */
+export function announceFeedReopen(): void {
   for (const listener of [...listeners]) listener();
 }
 
@@ -19,15 +30,16 @@ export function watchFeedReopen(listener: () => void): () => void {
 }
 
 /**
- * Refreshes when the feed reopens: at once for a visible page; for a hidden one, once when the page is shown again (the list is due). A page that
+ * Refreshes when the feed catch-up is due: at once for a visible page; for a hidden one, once when the page is shown again (the list is due). A page that
  * becomes visible with a live feed refreshes nothing.
  */
 export function watchFeedRefresh(refresh: () => unknown): () => void {
   let due = false;
-  const stopFeed = watchFeedReopen(() => { if (pageHidden()) due = true; else void refresh(); });
+  const catchUp = () => { if (pageHidden()) due = true; else void refresh(); };
+  refreshListeners.add(catchUp);
   const visible = () => { if (due && !pageHidden()) { due = false; void refresh(); } };
   const unwatch = watchPageVisibility(visible);
-  return () => { stopFeed(); unwatch(); };
+  return () => { refreshListeners.delete(catchUp); unwatch(); };
 }
 
 /**

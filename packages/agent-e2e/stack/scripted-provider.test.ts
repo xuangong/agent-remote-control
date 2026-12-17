@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { resolveAgentProviderBehaviour, UNDECLARED_PROVIDER_BEHAVIOUR, type ProviderObservation } from '@orchardworks/agent-provider-sdk';
+import { resolveAgentProviderBehaviour, UNDECLARED_PROVIDER_BEHAVIOUR, type ProviderObservation, type ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
 import { scriptedProvider, type ScriptedStep } from './scripted-provider.js';
 
 /** A session of the provider, its live observations collected as they arrive, and a way to send a text through the provider's own path. */
@@ -104,4 +104,29 @@ it('declares a short resume deadline only when asked, and says when its slow res
     await opening;
     await provider.registration.directory.close();
   } finally { vi.useRealTimers(); }
+});
+
+it('keeps the first turn in native history and gives identical input a new turn after reopening', async () => {
+  const { directory } = scriptedProvider({ providerId: 'codex', sessions: { s1: { title: 'One', history: [] } }, turns: () => [{ reply: 'Done' }] }).registration;
+  async function play() {
+    const session = await directory.open('s1') as unknown as {
+      observe(): AsyncIterable<ProviderStreamItem>; sendMessage(text: string): Promise<void>; dispose(): Promise<void>;
+    };
+    const history: string[] = [];
+    try {
+      await session.sendMessage('repeat');
+      for await (const item of session.observe()) {
+        if (item.type !== 'observation') continue;
+        const { delivery, event, sourceKey } = item;
+        if (delivery === 'history' && event.type === 'timeline' && event.turnId) history.push(event.turnId);
+        if (delivery === 'live' && event.type === 'turn_completed') return { id: event.turnId, sourceKey, history };
+      }
+      throw new Error('No terminal observation');
+    } finally { await session.dispose(); }
+  }
+  const first = await play();
+  const second = await play();
+  expect(second.id).not.toBe(first.id);
+  expect(second.sourceKey).not.toBe(first.sourceKey);
+  expect(second.history).toEqual([first.id, first.id]);
 });

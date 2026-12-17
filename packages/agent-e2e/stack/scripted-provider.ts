@@ -28,7 +28,7 @@ import { ScriptedSession } from '@orchardworks/agent-remote-fixtures';
 export const SCRIPTED_PROVIDER = 'scripted';
 
 /** `key` names the row for good: it keeps its item key when the rows before it change. Without one the key is the row's position. */
-export interface ScriptedRow { role: 'user' | 'assistant'; text: string; key?: string }
+export interface ScriptedRow { role: 'user' | 'assistant'; text: string; key?: string; turnId?: string }
 /** One entry of a native history: a plain row, or an observation a real CLI produced (see `recordedHistory`). */
 export type HistoryEntry = ScriptedRow | { observation: ProviderObservation };
 
@@ -41,7 +41,7 @@ export function recordedHistory(recording: { reread: ProviderObservation[] }): H
 export function row(providerId: string, delivery: 'history' | 'live', key: string, entry: ScriptedRow, sequence: number, completes = true, piece = 0): ProviderObservation {
   return {
     type: 'observation', sourceKey: `${delivery}:${key}:${piece}`, occurredAt: 1_725_000_000_000 + sequence, delivery,
-    event: { type: 'timeline', provider: providerId, turnId: `turn-${Math.ceil(sequence / 2)}`,
+    event: { type: 'timeline', provider: providerId, turnId: entry.turnId ?? `turn-${Math.ceil(sequence / 2)}`,
       item: { type: entry.role === 'user' ? 'user_message' : 'assistant_message', text: entry.text, messageId: key } },
     itemIdentity: completes ? { key, completes: true } : { key },
   };
@@ -237,7 +237,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     };
     /** A scripted turn: the rows and state events of a real provider's turn, under one turn id. */
     const pendingApprovals = new Map<string, (response: AgentInteractionResponse) => void>();
-    let turnCount = 0, eventCount = 0, status: 'idle' | 'running' = 'idle', backgroundTasks = 0;
+    let eventCount = 0, status: 'idle' | 'running' = 'idle', backgroundTasks = 0;
     /** Input that joined the running turn, and the step waiting for it. */
     const steered: string[] = [], joined: string[] = [];
     let steerArrived: (() => void) | undefined;
@@ -259,9 +259,10 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     const runtimeInfo = () => ({ providerId, sessionId: nativeSessionId, status, ...(backgroundOf.get(nativeSessionId)?.length ? { backgroundTasks: structuredClone(backgroundOf.get(nativeSessionId)!) } : {}), ...(childrenOf.get(nativeSessionId)?.length ? { childSessions: childrenOf.get(nativeSessionId)!.map(child => ({ nativeSessionId: child.id, title: child.title, createdAt: new Date(startedAt).toISOString(), status: 'running' as const, observation: 'live' as const })) } : {}), ...(goals.has(nativeSessionId) ? { goal: structuredClone(goals.get(nativeSessionId)!) } : {}), ...(options.model ? { model: options.model } : {}), ...(options.succession ? { cwd: options.succession.workspace } : options.workspaceRoot ? { cwd: startedIn.get(nativeSessionId) ?? options.workspaceRoot } : options.cwd ? { cwd: startedIn.get(nativeSessionId) ?? options.cwd } : {}),
       persistence: { providerId, sessionId: nativeSessionId, opaque: '{}' } });
     const playTurn = async (text: string, steps: ScriptedStep[]) => {
-      const turnId = `${nativeSessionId}-turn-${++turnCount}`;
+      // A turn belongs to the native transcript across runtime restarts. Only new turns get a new identity.
+      const turnId = randomUUID();
       const emit = (event: ProviderObservation['event'], sourceKey: string, itemIdentity?: ProviderObservation['itemIdentity']) =>
-        base.push({ type: 'observation', sourceKey: `live:${sourceKey}:${++eventCount}`, occurredAt: Date.now(), delivery: 'live', event, ...(itemIdentity ? { itemIdentity } : {}) });
+        base.push({ type: 'observation', sourceKey: `live:${turnId}:${sourceKey}:${++eventCount}`, occurredAt: Date.now(), delivery: 'live', event, ...(itemIdentity ? { itemIdentity } : {}) });
       const running = (next: typeof status) => {
         status = next;
         emit({ type: 'runtime_updated', provider: providerId, runtimeInfo: runtimeInfo(), activeTurnId: next === 'running' ? turnId : null }, `runtime-${next}`);
@@ -269,7 +270,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
       running('running');
       const message = (role: ScriptedRow['role'], body: string) => {
         const key = `${nativeSessionId}:h${saved.history.length + 1}`;
-        saved.history.push({ role, text: body }); saved.updatedAt = new Date().toISOString();
+        saved.history.push({ role, text: body, turnId }); saved.updatedAt = new Date().toISOString();
         emit({ type: 'timeline', provider: providerId, turnId, item: { type: role === 'user' ? 'user_message' : 'assistant_message', text: body, messageId: key } }, key, { key, completes: true });
       };
       let used: Extract<ScriptedStep, { usage: unknown }>['usage'] | undefined;
@@ -282,7 +283,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
         if ('fail' in step) { emit({ type: 'turn_failed', provider: providerId, turnId, error: step.fail }, 'turn-failed'); running('idle'); return; }
         if ('reply' in step && step.streamMs) {
           const key = `${nativeSessionId}:h${saved.history.length + 1}`, item = { type: 'assistant_message' as const, text: step.reply, messageId: key };
-          const entry: HistoryEntry = { role: 'assistant', text: step.reply, key: key.slice(nativeSessionId.length + 1) };
+          const entry: HistoryEntry = { role: 'assistant', turnId, text: step.reply, key: key.slice(nativeSessionId.length + 1) };
           saved.history.push(entry); streaming.add(entry);
           emit({ type: 'timeline', provider: providerId, turnId, item: { ...item, text: step.reply.slice(0, Math.ceil(step.reply.length / 2)) } }, `${key}:piece`, { key });
           await pause(step.streamMs);

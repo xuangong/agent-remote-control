@@ -126,9 +126,9 @@ test('--gate-passed with a Linux and a Mac receipt of the release commit skips t
 });
 
 test("the release uploads the timings its receipts kept, per platform, as timing-baseline.json; a release whose receipts kept none has no such asset", async () => {
-  const budgets = ms => [{ scenario: 'M1', check: 'first-paint-from-device-store', label: 'claude 300 ms 2% loss', valueMs: ms, budgetMs: 300 }];
+  const budgets = ms => [{ scenario: 'M1', check: 'first-paint-from-device-store', label: 'codex 300 ms 2% loss', valueMs: ms, budgetMs: 300 }];
   const receipt = (covers, patch = {}) => JSON.stringify({ version: 1, commit: 'bbb', tree: 'tree-bbb', dirty: false, base: 'controller-v0.3.8', plan: ['verify', 'smoke', 'e2e-webkit'], covers,
-    tiers: covers.map(tier => ({ tier, code: 0 })), ...patch });
+    smoke: covers.includes('smoke') ? { profile: 'codex', scenarios: ['M1', 'M2', 'M4', 'M7'], sessions: 3 } : undefined, tiers: covers.map(tier => ({ tier, code: 0 })), ...patch });
   const files = { 'linux.json': receipt(['verify', 'smoke'], { budgets: budgets(276), machine: { platform: 'linux' }, finishedAt: '2026-12-12T01:00:00Z' }), 'mac.json': receipt(['e2e-webkit'], { budgets: [], machine: { platform: 'darwin' } }) };
   const h = harness({ files });
   const written = {};

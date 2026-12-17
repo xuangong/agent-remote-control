@@ -1,3 +1,4 @@
+import { inventory, changeHold } from './team-maintenance.js';
 import { TeamBroker } from './teams.js';
 import { isChainAction, isMoveTarget, isPresenceActionRequest, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
@@ -36,6 +37,17 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
   const { access, brokerState, teams, presence } = ports;
   const { hostAllowed, requireOwner, requireAccess } = access;
   return async (request, context, url, subject) => {
+    const maintenance = /^\/v1\/remote\/teams\/maintenance\/([a-zA-Z0-9_-]{1,128})$/.exec(url.pathname);
+    if (maintenance) {
+      requireOwner(subject);
+      const hostId = maintenance[1]!;
+      if (!brokerState.hosts.has(hostId)) throw new BrokerError(404, 'host_unknown', 'Unknown Host.');
+      if (request.method === 'GET') return json(200, inventory(brokerState, hostId));
+      if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+      const input = await readBody(request);
+      requireOwner(principal(context));
+      return json(200, await changeHold(brokerState, hostId, input));
+    }
     if (url.pathname === '/v1/remote/teams' || url.pathname === '/v1/remote/teams/create' || url.pathname === '/v1/remote/teams/ask' || url.pathname === '/v1/remote/teams/action') {
       requireOwner(subject);
       if (url.pathname === '/v1/remote/teams' && request.method === 'GET') {

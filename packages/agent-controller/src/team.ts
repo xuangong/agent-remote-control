@@ -39,6 +39,7 @@ export interface TeamRuntimeAccess {
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
+  liveSnapshot?(provider: string, sessionId: string): ReturnType<RemoteHostSessionLease['agent']['snapshot']>['payload'] | undefined;
   resident?(provider: string, sessionId: string): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
   workspace?(provider: string, sessionId: string): Promise<string | undefined>;
@@ -343,6 +344,25 @@ export class TeamRuntime implements SessionRole {
   private anchor(seat: TeamSeat): NativeSessionRef {
     if (!seat.member.nativeSessionId) throw new Error('Team recipient is not attached.');
     return { controllerId: this.access.controllerId, providerId: seat.member.providerId, nativeSessionId: seat.member.nativeSessionId };
+  }
+  /** Inspect already resident sessions only. A missing live snapshot is unknown. */
+  maintenanceStatus() {
+    const seats = this.records.map(record => {
+      const { member, teamId } = record.seat;
+      const status = { teamId, memberId: member.id, creation: record.creation, reports: record.reports?.length ?? 0,
+        heldReports: record.heldReports?.length ?? 0, pendingIds: record.reports?.map(item => item.reportId), unsaved: this.unsaved.has(record), sending: this.reporting.has(record),
+        usagePending: this.needsUsage(record), goalApplied: record.goalApplied?.want };
+      try {
+        const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
+        const live = this.access.liveSnapshot?.(target.providerId, target.nativeSessionId);
+        const key = createHash('sha256').update(JSON.stringify([target.providerId, target.nativeSessionId])).digest('hex');
+        return { ...status, key, unsettled: this.hasUnsettledRecipient(target), live: live ? {
+          active: !!live.activeTurn, pending: live.pendingInteractions.length, goal: live.runtimeInfo.goal?.status,
+          background: live.runtimeInfo.backgroundTasks?.filter(task => task.status === 'running').length ?? 0, children: live.runtimeInfo.childSessions?.filter(child => child.observation === 'live' && child.status === 'running').length ?? 0,
+        } : null };
+      } catch { return { ...status, unresolved: true }; }
+    });
+    return { seats, chains: this.chainReports.maintenanceStatus(), creating: this.creations.size, claiming: this.claiming.size };
   }
   hasUnsettledRecipient(target: NativeSessionRef): boolean {
     if (this.claiming.has(nativeSessionRefKey(target))) return true;

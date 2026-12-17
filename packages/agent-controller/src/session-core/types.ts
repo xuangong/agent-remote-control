@@ -262,6 +262,7 @@ export interface AgentHostRuntime {
   /** What the person may be told of the keep-warm set: its limit and how many sessions are resident ahead of them. */
   warmView(): import('./warm-keeper.js').WarmView;
   /** What the fixed maintenance actions need of the runtime: the native processes it tracks, releasing a session, admission and what a diagnostics bundle reads. */
+  teamStatus(): Promise<Record<string, unknown> | undefined>;
   maintenanceAccess: Omit<import('../maintenance/wiring.js').HostMaintenanceAccess, 'hostId'>;
   beginControllerRestart(): boolean;
   cancelControllerRestart(): void;

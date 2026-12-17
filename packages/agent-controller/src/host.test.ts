@@ -208,6 +208,7 @@ describe('Agent Host runtime', () => {
       await host.ready;
       await expect.poll(() => broker.received.find(message => message.type === 'register')?.providerExecutables).toBe(true);
       const choice = { command: 'providers', action: 'path', providerId: 'claude', path: '/tmp/claude' };
+      expect(await host.command('host', { command: 'team-status' }, { kind: 'session' } as never)).toMatchObject({ error: { code: 'forbidden' } });
       expect(await host.command('host', choice, { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never)).toMatchObject({ error: { code: 'forbidden' } });
       expect(await host.command('host', { ...choice, host: 'other' }, { kind: 'session', ref: { providerId: 'codex', nativeSessionId: 's' } } as never)).toMatchObject({ error: { code: 'forbidden' } });
     } finally { await host.close(); await broker.close(); }

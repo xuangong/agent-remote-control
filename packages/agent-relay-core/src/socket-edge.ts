@@ -1,3 +1,4 @@
+import { blocksInput } from './team-maintenance.js';
 /**
  * Where a WebSocket upgrade becomes something: a Controller uplink, or a browser session stream.
  *
@@ -136,7 +137,11 @@ export function createSocketEdge(ports: SocketEdgePorts) {
           diagnostic: details => diagnostic(host, details),
         }),
       });
-      client.onMessage((raw, binary) => { if (admit(raw, binary)) stream.receive(raw); });
+      client.onMessage((raw, binary) => {
+        if (!admit(raw, binary)) return;
+        if (blocksInput(brokerState, binding, raw.toString())) return client.close(1008, 'Team maintenance');
+        stream.receive(raw);
+      });
       client.onClose(() => stream.close());
     } };
   }
@@ -196,6 +201,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
       const admit = admitClientMessages(client, context, subject, expiry);
       client.onMessage((raw, binary) => {
         if (!admit(raw, binary)) return;
+        if (blocksInput(brokerState, binding, raw.toString())) return client.close(1008, 'Team maintenance');
         if (stream.control!.admitRaw(raw.toString())) return;
         let outgoing: string;
         try { outgoing = withoutItemKeysFlag(sessionIdentityMessage(raw.toString(), stream.publicAgentId, stream.runtimeAgentId, 'client')); }

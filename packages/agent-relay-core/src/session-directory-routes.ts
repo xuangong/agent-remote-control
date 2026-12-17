@@ -1,3 +1,4 @@
+import { teamInputHeld } from './team-maintenance.js';
 import { SESSION_REQUEST_ID_HEADER } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
 import { required, readBody, principal, type RouteGroup } from './request-input.js';
@@ -64,6 +65,11 @@ export function createSessionDirectoryRoutes(ports: SessionDirectoryRoutesPorts)
       const input = await readBody(request);
       const command = input.request as Record<string, unknown> | undefined;
       if (!command || typeof command !== 'object' || Array.isArray(command) || Object.keys(input).some(key => key !== 'request')) throw new BrokerError(400, 'invalid_request', 'A session command is required.');
+      if (command.command === 'send' && typeof command.target === 'string') {
+        const [, providerId, ...native] = command.target.split('/');
+        if (providerId && teamInputHeld(brokerState, { hostId: host.id, providerId, nativeSessionId: native.join('/') }))
+          throw new BrokerError(409, 'team_maintenance', 'Team input is paused for maintenance.');
+      }
       return rawJson(await rpc(host, 'POST', '/remote/session/call', undefined, JSON.stringify({ request: command })));
     }
     const rename = /^\/v1\/remote\/hosts\/([^/]+)\/session\/rename$/.exec(url.pathname);

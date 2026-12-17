@@ -110,6 +110,7 @@ export class BrokerError extends Error {
     readonly resetsAt?: number) { super(message); }
 }
 export interface RemoteHostBrokerState {
+  teamHolds?: import('./team-maintenance.js').TeamHold[];
   teams?: SavedTeam[];
   /** The account's chains (bots design 7). */
   chains?: BotChain[];

@@ -29,3 +29,25 @@ describe('a row read without item keys (smart reading off)', () => {
     expect(taken?.item).toMatchObject({ text: 'after' });
   });
 });
+
+describe('a long reply rebuilt from history', () => {
+  const reply = (seq: number, turnId = 'turn') => row(seq, '', { providerId: 'codex', turnId,
+    item: { type: 'assistant_message', messageId: 'long', text: Array.from({ length: 150 }, (_, i) => i + 1).join('\n') } });
+
+  it('keeps the reading key while adopting the replacement sequences, including a second replacement', () => {
+    const live = { ...reply(7), seqEnd: 306, sourceSeqRanges: [{ startSeq: 7, endSeq: 306 }] };
+    const original = timelineEntryKey(live);
+    const replacement = absorbWindow([live], [reply(4)]);
+    expect(replacement.map(timelineEntryKey)).toEqual([original]);
+    expect(JSON.parse(JSON.stringify(replacement))).toEqual([reply(4)]);
+    expect(absorbWindow(replacement, [reply(3)]).map(timelineEntryKey)).toEqual([original]);
+  });
+
+  it('does not conflate split messages, reused ids or an explicit key with a retained reading key', () => {
+    const moved = absorbWindow([reply(7)], [reply(4)]);
+    for (const offered of [[reply(2), reply(3)], [reply(4, 'other')], [reply(3), row(5, 'explicit', { itemKey: timelineEntryKey(reply(7)) })]]) {
+      expect(absorbWindow(moved, offered).map(timelineEntryKey)).toEqual(offered.map(timelineEntryKey));
+    }
+    expect(absorbWindow([reply(2), reply(3)], [reply(4)]).map(timelineEntryKey)).toEqual([timelineEntryKey(reply(4))]);
+  });
+});

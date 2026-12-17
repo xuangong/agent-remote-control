@@ -1,6 +1,6 @@
 import type { ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 
-import { timelineEntryKey } from './timeline-entry-key.js';
+import { timelineEntryKey, withReadingKey } from './timeline-entry-key.js';
 
 /**
  * Absorbing an item window: the replica's side of the window decision. A Relay journal replaced by a new epoch sends its
@@ -16,13 +16,41 @@ export function absorbWindow(
   offered: readonly ProjectedTimelineEntry[],
 ): ProjectedTimelineEntry[] {
   const heldByKey = new Map(held.map((entry) => [timelineEntryKey(entry), entry]));
+  const previous = uniqueMessages(held);
+  const current = uniqueMessages(offered);
+  const reserved = new Set(offered.map(timelineEntryKey));
   const seen = new Set<string>();
   return offered.flatMap((incoming) => {
     const key = timelineEntryKey(incoming);
     if (seen.has(key)) return [];
     seen.add(key);
-    return [absorbEntry(heldByKey.get(key), incoming)];
+    // A live reply can span hundreds of sequences and become a single row
+    // on replay. Keep the reader's row only for an unambiguous match in both
+    // windows. The replacement owns its sequences and all transport metadata.
+    const id = messageIdentity(incoming);
+    const prior = id && current.get(id) === incoming ? previous.get(id) : undefined;
+    if (prior && !reserved.has(timelineEntryKey(prior)) && sameContent(prior, incoming)) {
+      return [withReadingKey(structuredClone(incoming), timelineEntryKey(prior))];
+    }
+    const existing = heldByKey.get(key);
+    return [absorbEntry(existing?.itemKey === incoming.itemKey ? existing : undefined, incoming)];
   });
+}
+
+function messageIdentity(entry: ProjectedTimelineEntry): string | undefined {
+  const { item, turnId, providerId } = entry;
+  if (entry.itemKey === undefined && turnId && (item.type === 'assistant_message' || item.type === 'user_message') && item.messageId) {
+    return JSON.stringify([providerId, turnId, item.type, item.messageId]);
+  }
+}
+
+function uniqueMessages(entries: readonly ProjectedTimelineEntry[]) {
+  const messages = new Map<string, ProjectedTimelineEntry | undefined>();
+  for (const entry of entries) {
+    const id = messageIdentity(entry);
+    if (id) messages.set(id, messages.has(id) ? undefined : entry);
+  }
+  return messages;
 }
 
 /** A held row an `after` page updates: its content and last sequence change, its first sequence and so its place do not. */

@@ -3,6 +3,7 @@ import { createStateCommitLog } from './state-commit-log.js';
 import { createRuntimeCostLog, routeKey } from './runtime-cost-log.js';
 import { SqliteAttachmentStorage } from './attachment-storage.js';
 import { createHmac } from 'node:crypto';
+import { initialTeamDrain } from './initial-team-drain.js';
 import { SqliteRelayStore } from './storage.js';
 import { SqliteDiagnosticStore } from './diagnostic-storage.js';
 import { WorkerRelaySocket } from './socket.js';
@@ -23,6 +24,7 @@ export interface RelayEnvironment extends HostedAuthEnvironment, PushEnvironment
   JOURNALS?: DurableObjectNamespace;
   /** Set to `1` to keep Host session journals in the journal partitions; otherwise no Controller is granted journals. */
   AGENT_REMOTE_JOURNALS?: string;
+  AGENT_REMOTE_INITIAL_TEAM_DRAIN?: string;
 }
 
 const STATE_CACHE_VERIFY_EVERY = 500;
@@ -37,17 +39,19 @@ export class RelayObject {
   constructor(private readonly context: DurableObjectState, private readonly env: RelayEnvironment) {
     this.costs = createRuntimeCostLog({ runtimeInstanceId: this.runtimeInstanceId, ...(env.CF_VERSION_METADATA?.id ? { workerVersionId: env.CF_VERSION_METADATA.id } : {}) });
     this.ready = context.blockConcurrencyWhile(async () => {
-      try { this.initialize('runtime_start'); } catch (error) { reportFailure('Relay initialization failed; the Relay stays unavailable.', error); }
+      try { await this.initialize('runtime_start'); } catch (error) { reportFailure('Relay initialization failed; the Relay stays unavailable.', error); }
     });
   }
   /** The deadlines of a connected Host's registration and heartbeat; the defaults are the Relay's. */
   protected hostLiveness(): NonNullable<Parameters<typeof createHostedRelay>[0]['hostLiveness']> { return {}; }
-  private initialize(startReason: 'runtime_start' | 'core_recovery') {
+  private async initialize(startReason: 'runtime_start' | 'core_recovery') {
     const auth = hostedAuthFromEnv(this.env);
     let log: ReturnType<typeof createStateCommitLog> | undefined;
     // A complete encoding checks each record cache every so many commits; a difference is logged and that encoding used.
     const verification = (cache: 'store' | 'capacity') => ({ verifyEvery: STATE_CACHE_VERIFY_EVERY, onMismatch: (kinds: HostedRecordKind[]) => log?.mismatch(cache, kinds) });
-    const storage = new SqliteRelayStore(this.context.storage, auth, { cache: verification('store') });
+    const open = () => new SqliteRelayStore(this.context.storage, auth, { cache: verification('store') });
+    const selection = this.env.AGENT_REMOTE_INITIAL_TEAM_DRAIN;
+    const storage = selection === undefined ? open() : await initialTeamDrain(selection, auth, open);
     log = createStateCommitLog({ runtimeInstanceId: this.runtimeInstanceId, ...(this.env.CF_VERSION_METADATA?.id ? { workerVersionId: this.env.CF_VERSION_METADATA.id } : {}) }, storage.loaded);
     this.costs.started(startReason, { records: storage.loaded.records, bytes: storage.loaded.bytes });
     const scheduler: RelayScheduler = {
@@ -114,7 +118,7 @@ export class RelayObject {
     await this.ready;
     try {
       if (this.recoveryRequired) await this.discardCore();
-      if (!this.core) { this.recoveryRequired = false; this.initialize('core_recovery'); }
+      if (!this.core) { this.recoveryRequired = false; await this.initialize('core_recovery'); }
       await this.core!.refresh();
     } catch (error) {
       reportFailure('Relay refresh failed; background retry scheduled.', error);

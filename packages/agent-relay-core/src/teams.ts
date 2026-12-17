@@ -139,9 +139,17 @@ export class TeamBroker {
     if (ports.assistants) {
       const lent = { ports, change: <T>(update: (teams: SavedTeam[]) => T) => this.change(update), provision: (teamId: string, memberId: string) => this.provision(teamId, memberId) };
       this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone), () => this.work?.arm()); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
+      const workerProvider = (owner: string) => this.prefersCodex() ? 'codex' : owner;
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(), nameOf: key => accountDirectory(ports.assistants!.groups()).find(item => item.key === key)?.name,
         review: { available: (hostId, providerId) => ports.tasks?.readOnly?.(hostId, providerId) === true, on: () => this.unattended.settings().reflection !== false,
-          models: seat => ports.assistants!.models?.(seat.hostId, seat.providerId, seat.nativeSessionId ?? '') ?? Promise.resolve(undefined), prices: () => this.unattended.settings(),
+          provider: workerProvider,
+          models: async (owner, provider = workerProvider(owner.providerId)) => {
+            // Native ids are local to a provider. Only a session on the worker's Host can describe the models it offers.
+            const seat = provider === owner.providerId ? owner : accountDirectory(ports.assistants!.groups())
+              .find(bot => bot.hostId === owner.hostId && bot.providerId === provider);
+            return seat?.nativeSessionId ? ports.assistants!.models?.(owner.hostId, provider, seat.nativeSessionId) : undefined;
+          },
+          prices: () => this.unattended.settings(),
           prompt: (inbox, lastAt) => {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });

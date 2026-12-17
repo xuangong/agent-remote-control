@@ -215,3 +215,17 @@ it('never treats a writable profile marker as provider authorization or lets a b
   await f.act({ action: 'launch_policy_set', policy: 'inherit' });
   expect((await f.enable()).library.launchPolicy).toBeUndefined();
 });
+
+it('honors an explicit Claude delegation under the account exception', async () => {
+  const f = fixture();
+  await f.act({ action: 'launch_policy_set', policy: 'codex-with-claude' });
+  await f.call({ action: 'create_sub_session', owner: f.as('Chief'), operationId: 'claude', name: 'Worker', prompt: 'Check.', provider: 'claude', model: 'claude-haiku-4-5' });
+  expect(f.state().find(team => team.task)?.members[0]).toMatchObject({ providerId: 'claude', model: 'claude-haiku-4-5' });
+});
+
+it('rejects a Claude model on an implicit Codex worker before creating the worker', async () => {
+  const f = fixture();
+  await f.act({ action: 'launch_policy_set', policy: 'codex-with-claude' });
+  await expect(f.call({ action: 'create_sub_session', owner: f.as('Chief'), operationId: 'mismatch', name: 'Worker', prompt: 'Check.', model: 'claude-haiku-4-5' })).rejects.toThrow(/model.*Codex/i);
+  expect(f.state().some(team => team.task)).toBe(false);
+});

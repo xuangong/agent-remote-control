@@ -971,3 +971,12 @@ describe('the owner turn after local acceptance', () => {
     expect(f.wakes()).toHaveLength(1);
   });
 });
+
+it('does not price a Codex triage from a Claude owner list when Codex lists no models', async () => {
+  const f = fixture({ models: ['claude-haiku-4-5'] });
+  await f.act({ action: 'launch_policy_set', policy: 'codex' });
+  await f.legacyBoard(working); await f.tick(5 * MIN);
+  expect(f.triages()).toEqual([]);
+  expect(f.work().runs[0]).toMatchObject({ state: 'skipped', reason: 'no cheap model (no model list)' });
+  expect(f.broker.unattended.usageOf(ids.chief).today.tokens).toBe(0);
+});

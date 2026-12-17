@@ -188,6 +188,7 @@ export class BotCalls {
     const standing = self.standing ?? fail('Only a standing bot starts sub-sessions.');
     const items = (call.trackedTaskKeys ?? []).map(key => this.ownItem(self, key));
     const place = await this.chosenPlace(hostId, call);
+    if (call.model) await this.work.checkWorkerModel({ ...call.owner, hostId: place?.hostId ?? hostId }, call.provider ?? call.owner.providerId, call.model);
     const first = items[0];
     // The prompt is the sub-session's task. What the items it takes up said before is context only: it comes first, marked as such, and
     // the task comes last, so a stale brief is never read as the work to do. The prompt then becomes the items' brief.
@@ -512,11 +513,9 @@ export class BotCalls {
     if (action.action === 'routine_delete') return this.work.delete(bot, action.name);
     if (action.action === 'routine_test') return this.work.test(bot, action.name);
     if (action.action === 'routine_rotate_hook') return this.work.rotateHook(bot, action.name);
-    // The model is one the bot's provider offers, as for the bot's own tool; a Host that cannot list them leaves the choice standing.
-    const report = this.work.list(bot.key).some(item => item.name === action.name && isCommunicationReport(item));
-    if (typeof action.model === 'string' && (!report || bot.providerId === 'codex')) {
-      const offered = await this.ports.models?.(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => undefined);
-      if (offered?.length && !offered.includes(action.model)) fail(`"${action.model}" is not a model this provider offers. Choose one of: ${offered.join(', ')}.`);
+    if (typeof action.model === 'string') {
+      const report = this.work.list(bot.key).some(item => item.name === action.name && isCommunicationReport(item));
+      await this.work.validateModel(bot, action.model, report ? 'codex' : undefined);
     }
     const { botId: _bot, action: _action, ...spec } = action;
     return this.saveRoutine(bot, spec, 'person');

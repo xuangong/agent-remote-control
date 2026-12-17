@@ -17,7 +17,8 @@ import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
 import { BotRoutines, type HookCall } from './routines.js';
 import { BotReviews } from './bot-review.js';
-import { reviewPrompt } from './review.js';
+import { cheapestModel, reviewPrompt } from './review.js';
+import { backgroundOptions, resolveBackgroundModel } from './background-model.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
@@ -27,7 +28,9 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, type UnattendedState, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TeamPollDelta, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, type UnattendedState, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TeamPollDelta, type TurnCause, type BotChain, type ChainAction, type ChainView, type BackgroundModelChoices } from '@orchardworks/agent-remote-protocol';
+
+const MODEL_LISTS_MAX_AGE_MS = 5 * 60_000;
 
 export interface TurnLedgers { receipts: Record<string, { id: string; sequence: number; chain: string }>; chains: BotChain[]; unattended: UnattendedState }
 export interface TeamBrokerPorts {
@@ -149,7 +152,7 @@ export class TeamBroker {
               .find(bot => bot.hostId === owner.hostId && bot.providerId === provider);
             return seat?.nativeSessionId ? ports.assistants!.models?.(owner.hostId, provider, seat.nativeSessionId) : undefined;
           },
-          prices: () => this.unattended.settings(),
+          settings: () => this.unattended.settings(),
           prompt: (inbox, lastAt) => {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
@@ -338,6 +341,21 @@ export class TeamBroker {
   async fireHook(token: string, payload: string, call: HookCall = {}) { return (this.work ?? fail(unavailableAssistants)).receive(token, payload, call); }
   /** The person runs a routine of a bot now. */
   routineTest(botKey: string, name: string) { return (this.bots ?? fail(unavailableAssistants)).personRoutine({ action: 'routine_test', botId: botKey, name }); }
+  /** Asks the Hosts what each provider of the account's bots offers, now; the view shows what was last said. */
+  refreshBackgroundModels(): Promise<void> { return this.work?.refreshModelLists() ?? Promise.resolve(); }
+  /** What each provider offers for background work, with the cost of a reference run, what automatic would choose, and why it would choose none. */
+  private backgroundModels(): Record<string, BackgroundModelChoices> {
+    const known = this.work?.knownModelLists(), settings = this.unattended.settings(), out: Record<string, BackgroundModelChoices> = {};
+    if (!known) return out;
+    const label = (providerId: string) => this.ports.assistants?.providerLabel?.(providerId);
+    for (const providerId of new Set([...known.providers, ...Object.keys(settings.backgroundModels ?? {})])) {
+      const models = known.lists.get(providerId) ?? [], automatic = cheapestModel(models, settings), resolved = resolveBackgroundModel({ models, account: settings.backgroundModels?.[providerId], prices: settings });
+      out[providerId] = { ...(label(providerId) ? { label: label(providerId)! } : {}), listed: models.length > 0, models: backgroundOptions(models, settings),
+        ...(automatic.model ? { automatic: automatic.model } : { flag: automatic.flag as 'no priced model' | 'no model list' }),
+        resolved: { ...(resolved.model ? { model: resolved.model } : {}), source: resolved.source as 'account' | 'automatic' | 'fallback', ...(resolved.flags ? { flags: resolved.flags } : {}) } };
+    }
+    return out;
+  }
   /** The account's chains, newest first, and the names of the bots they name. */
   chainView(): ChainView {
     const chains = this.chains.list(), wanted = new Set(chains.flatMap(chain => chain.bots)), names: Record<string, string> = {};
@@ -347,7 +365,9 @@ export class TeamBroker {
     for (const team of this.ports.read()) if (team.inbox && team.status === 'active' && team.inbox.routines?.length) routines[team.inbox.botId] = this.work?.list(team.inbox.botId) ?? [];
     for (const team of this.ports.read()) if (team.inbox?.reviewLog?.length && team.status === 'active') reviews[team.inbox.botId] = structuredClone(team.inbox.reviewLog);
     void this.unattended.touch()?.catch(() => undefined);
-    return { chains, names, unattended: this.unattended.view(), library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.status === 'active' && team.inbox?.paused).map(team => team.inbox!.botId), routines };
+    void this.work?.refreshModelLists(MODEL_LISTS_MAX_AGE_MS).catch(() => undefined);
+    const backgroundModels = this.backgroundModels();
+    return { chains, names, unattended: { ...this.unattended.view(), ...(this.work ? { backgroundModels, ...(this.prefersCodex() ? { workerProvider: 'codex' } : {}) } : {}) }, library: { ...this.library.view(), ...(this.unattended.settings().timeZone ? { timeZone: this.unattended.settings().timeZone } : {}) }, ...(Object.keys(reviews).length ? { reviews } : {}), thresholds: this.chains.thresholds(), paused: this.ports.read().filter(team => team.status === 'active' && team.inbox?.paused).map(team => team.inbox!.botId), routines };
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }

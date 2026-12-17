@@ -6,6 +6,7 @@ import { Button, DataTable, EmptyState, Field, MoneyInput, NumberInput, SaveBar,
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { workspaceFetch } from '../../kernel/workspace-access.js';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
+import { BackgroundModelSettings } from './BackgroundModelSettings.js';
 import { SettingsBody, SettingsFields, SettingsForm, SettingsLoading, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../../ui/SettingsRow.js';
 
 type SetUnattended = Extract<ChainAction, { action: 'set_unattended' }>['patch'];
@@ -54,6 +55,7 @@ export function UnattendedSettings({ baseUrl, client: given }: { baseUrl: string
         {t('routines.unattended.tripped', { scope: item.scope === 'account' ? t('routines.unattended.tripped.account') : name(item.scope), period: t(`routines.unattended.tripped.${item.period}` as const) })}</SettingsNote>)}
       {failed ? <SettingsNote tone="danger">{t('routines.unattended.failed')}</SettingsNote> : null}
     </SettingsSection>
+    {state.backgroundModels ? <BackgroundModelSettings choices={state.backgroundModels} settings={settings} busy={busy} choose={(provider, model) => void patch({ backgroundModels: { [provider]: model } })} /> : null}
     <Budget key={JSON.stringify(settings.budget ?? {})} saved={settings.budget ?? {}} busy={busy} confirmed={confirmed === 'budget'} save={budget => void patch({ budget }, 'budget')} />
     <SettingsSection title={t('routines.unattended.usage')}>
       <SettingsBody>

@@ -130,7 +130,7 @@ export class Unattended {
   }
   /** The person's patch of the settings. */
   patch(patch: { timeZone?: string; paused?: boolean; reflection?: boolean; absenceDays?: number; budget?: UnattendedBudget | null; defaultPrice?: ModelRates | null; prices?: Record<string, ModelRates | null>;
-    bots?: Record<string, { paused?: boolean; budget?: UnattendedBudget | null }>; allowMoreToday?: number }): Promise<UnattendedSettings> {
+    bots?: Record<string, { paused?: boolean; budget?: UnattendedBudget | null; model?: string | null }>; backgroundModels?: Record<string, string | null>; allowMoreToday?: number }): Promise<UnattendedSettings> {
     return this.store.change(state => {
       const settings = state.settings;
       if (patch.timeZone !== undefined) settings.timeZone = patch.timeZone;
@@ -146,9 +146,13 @@ export class Unattended {
         const entry = (settings.bots ??= {})[bot] ??= {};
         if (change.paused !== undefined) { if (change.paused) entry.paused = true; else delete entry.paused; }
         if (change.budget !== undefined) { const next = mergeBudget(entry.budget, change.budget); if (next) entry.budget = next; else delete entry.budget; }
-        if (!entry.paused && !entry.budget) delete settings.bots[bot];
+        if (change.model !== undefined) { if (change.model) entry.model = change.model; else delete entry.model; }
+        if (!entry.paused && !entry.budget && !entry.model) delete settings.bots[bot];
       }
       if (settings.bots && !Object.keys(settings.bots).length) delete settings.bots;
+      for (const [provider, model] of Object.entries(patch.backgroundModels ?? {})) {
+        if (model) (settings.backgroundModels ??= {})[provider] = model; else if (settings.backgroundModels) { delete settings.backgroundModels[provider]; if (!Object.keys(settings.backgroundModels).length) delete settings.backgroundModels; }
+      }
       if (patch.allowMoreToday !== undefined) { const day = this.day(); settings.extraToday = { day, usd: (settings.extraToday?.day === day ? settings.extraToday.usd : 0) + patch.allowMoreToday }; }
       return settings;
     });

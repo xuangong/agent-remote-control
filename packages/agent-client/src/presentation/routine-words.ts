@@ -47,7 +47,8 @@ export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Trans
       : run.state === 'done' && run.reason === 'silent: nothing for the bot' ? t('routines.reason.silent') : t(`routines.state.${run.state}` as never),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
-    ...costLine(run, locale, t)];
+    ...costLine(run, locale, t),
+    ...(run.modelSource ? [modelWords(run, t)!] : [])];
   return parts.join(' · ');
 }
 const REASONS = new Set(['no signal', 'overlap', 'paused', 'bot paused', 'budget', 'provider limit', 'absence', 'daily limit', 'daily cap']);
@@ -66,4 +67,26 @@ export const workWords = (minutes: number, t: Translate): string => t('routines.
 export function costWords(usd: number, locale: Locale): string {
   const digits = usd >= 10 ? 0 : usd >= 0.1 ? 2 : usd > 0 ? 3 : 2;
   return `≈ $${new Intl.NumberFormat(tag(locale), { minimumFractionDigits: digits === 0 ? 0 : 2, maximumFractionDigits: digits }).format(usd)}`;
+}
+
+/** Why a run used its model, as the run row says it: the model (or the bot's own) and which rule chose it. */
+export function modelWords(run: Pick<RoutineRun, 'model' | 'modelSource'>, t: Translate): string | undefined {
+  if (!run.modelSource) return run.model ? t('routines.model.is', { model: run.model }) : undefined;
+  const why = t(`routines.modelSource.${run.modelSource}` as never);
+  return run.model ? t('routines.run.model', { model: run.model, why }) : t('routines.run.modelOwn', { why });
+}
+/** A run's flag in the person's language; one this client does not know is shown as the Relay wrote it. */
+export function flagWords(flag: string, t: Translate): string {
+  return /^(routine|bot|account) model not listed$|^no (priced model|model list)$/.test(flag) ? t(`routines.flag.${flag.replace(/ /g, '_')}` as never) : flag;
+}
+/** The options of a provider's model choice, each with the cost of a reference run where it has a price. */
+export function backgroundOptionLabel(option: { value: string; usd?: number }, locale: Locale, t: Translate, label = option.value): string {
+  return `${label} · ${option.usd !== undefined ? costWords(option.usd, locale) : t('routines.background.unpriced')}`;
+}
+/**
+ * The warning for a provider whose list has no priced light model, while nothing the person chose decides (no routine, bot or account choice, or a choice
+ * that is no longer listed); `ownModel` is the model the bot itself uses, when known.
+ */
+export function noPricedWords(provider: string, ownModel: string | undefined, t: Translate): string {
+  return t('routines.background.noPriced', { provider, model: ownModel ?? t('routines.background.ownModel') });
 }

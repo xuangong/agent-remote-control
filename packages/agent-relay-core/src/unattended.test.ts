@@ -111,3 +111,26 @@ describe('the budget in estimated cost', () => {
     expect(f.account.view().limits).toEqual([{ provider: 'mac/claude', resetsAt: T0 + 5 * 3_600_000 }]);
   });
 });
+
+describe('the model for background work', () => {
+  it('keeps one choice per provider and one override per bot, and null removes each', async () => {
+    const f = fixture();
+    await f.account.patch({ backgroundModels: { codex: 'gpt-5-mini', claude: 'claude-haiku-4-5' }, bots: { b_1: { model: 'gpt-5-codex' } } });
+    expect(f.account.settings()).toMatchObject({ backgroundModels: { codex: 'gpt-5-mini', claude: 'claude-haiku-4-5' }, bots: { b_1: { model: 'gpt-5-codex' } } });
+    await f.account.patch({ backgroundModels: { claude: null }, bots: { b_1: { model: null } } });
+    expect(f.account.settings().backgroundModels).toEqual({ codex: 'gpt-5-mini' });
+    expect(f.account.settings().bots).toBeUndefined();
+    await f.account.patch({ backgroundModels: { codex: null } });
+    expect(f.account.settings().backgroundModels).toBeUndefined();
+  });
+
+  it('leaves a bot\'s pause and budget alone when its model changes, and a model alone does not pause or cap the bot', async () => {
+    const f = fixture();
+    await f.account.patch({ bots: { b_1: { paused: true, budget: { perDay: 1 } } } });
+    await f.account.patch({ bots: { b_1: { model: 'gpt-5-mini' } } });
+    expect(f.account.settings().bots!.b_1).toEqual({ paused: true, budget: { perDay: 1 }, model: 'gpt-5-mini' });
+    await f.account.patch({ bots: { b_1: { paused: false, budget: null } } });
+    expect(f.account.settings().bots!.b_1).toEqual({ model: 'gpt-5-mini' });
+    expect(f.account.refuse('b_1', 'mac/codex', routine, f.now())).toBeUndefined();
+  });
+});

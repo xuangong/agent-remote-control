@@ -1,29 +1,20 @@
 /**
  * Pure parts of a bot's self-review (reflection design R2, R5, R8): when it is due, which model it uses, and the prompt its sub-session gets.
  */
-import { REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, REVIEW_WRITES, TASK_BRIEF_LIMIT, priceOf, type AboutFact, type BotFact, type ReviewCount, type Skill, type UnattendedSettings } from '@orchardworks/agent-remote-protocol';
+import { REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, REVIEW_WRITES, TASK_BRIEF_LIMIT, type AboutFact, type BotFact, type ReviewCount, type Skill, type UnattendedSettings } from '@orchardworks/agent-remote-protocol';
+import { cheapestPriced } from './background-model.js';
 
 /** Whether enough work happened since the last review, and enough time passed, for one to run now. */
 export function reviewEligible(count: ReviewCount | undefined, now: number): boolean {
   return (count?.turns ?? 0) >= REVIEW_MIN_TURNS && (count?.at === undefined || now - count.at >= REVIEW_MIN_GAP_MS);
 }
 
-/** The reference review the cheapest model is chosen for: this many input and output tokens. */
-const REFERENCE = { input: 20_000, output: 1_000 };
 /**
- * The model a review uses when the person named none: the one of the provider's list with the lowest price for a reference review. A model without a price
- * row is never chosen; with no list the bot's own model is used, which the run says.
+ * The cheapest priced model of the provider's list: the automatic rule of the background model policy. A model without a price row is never chosen; with
+ * no list the bot's own model is used, which the run says.
  */
 export function cheapestModel(models: readonly string[] | undefined, prices: Pick<UnattendedSettings, 'prices' | 'defaultPrice'> = {}): { model?: string; flag?: string } {
-  if (!models?.length) return { flag: 'no model list' };
-  let best: { model: string; cost: number } | undefined;
-  for (const model of models) {
-    const { rates, source } = priceOf(model, prices);
-    if (source === 'default') continue;
-    const cost = REFERENCE.input * rates.input + REFERENCE.output * rates.output;
-    if (!best || cost < best.cost) best = { model, cost };
-  }
-  return best ? { model: best.model } : { flag: 'no priced model' };
+  return cheapestPriced(models, prices);
 }
 
 const fence = (text: string) => text.replace(/\s+/g, ' ').trim();

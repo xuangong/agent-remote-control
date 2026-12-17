@@ -10,7 +10,7 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { parseTaskInput, TASK_BRIEF_LIMIT, COMMUNICATION_REPORT, isCommunicationReport as isReport, defaultRoutineModel, firstReplySummary, WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type BoardItem, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInput, TASK_BRIEF_LIMIT, COMMUNICATION_REPORT, isCommunicationReport as isReport, defaultRoutineModel, firstReplySummary, WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type UnattendedSettings, type BoardItem, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -18,9 +18,10 @@ import type { BotInboxes } from './inboxes.js';
 import { routineChainId, type BotChains } from './chains.js';
 import { chainScope, inChain, subSessionId } from './chain-scope.js';
 import { ownerTasks, delegation, resultText, taskAction } from './tasks.js';
-import { cheapestModel, reviewEligible } from './review.js';
+import { reviewEligible } from './review.js';
 import { eventMatches, githubEvent, newSigning, openSigning, sealSigning, verifyGithub, verifySigned } from './routine-events.js';
 import { boardWatch, ownerFollowUp, signalText, triagePrompt, workFloor, workSignals, type WorkFacts, type WorkSignal } from './work-signals.js';
+import { resolveBackgroundModel, type BackgroundChoice } from './background-model.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 const needsCodexConfirmation = (ownerProvider: string, model: string) => ownerProvider !== 'codex' || /^(?:claude|sonnet|haiku|opus)(?:[-.:/]|$)/i.test(model);
@@ -44,7 +45,7 @@ export interface ReviewOptions {
   on(): boolean;
   provider(ownerProvider: string): string;
   models(seat: { hostId: string; providerId: string; nativeSessionId?: string }, workerProvider?: string): Promise<string[] | undefined>;
-  prices(): Parameters<typeof cheapestModel>[1];
+  settings(): UnattendedSettings;
   prompt(inbox: SavedTeam, lastAt: number | undefined): string;
 }
 export interface RoutineOptions {
@@ -189,8 +190,11 @@ export class BotRoutines {
   private timer: unknown;
   /** Runs a change decided to send to sub-sessions; they start once the change has committed. */
   private subs: SubStart[] = [];
-  /** The model each review about to start was resolved to, by inbox, and when the previous review began. */
-  private reviewModels = new Map<string, { model?: string; flag?: string }>();
+  /** The model each run about to start was resolved to (by inbox and routine, with the reason), and when the previous review began. */
+  private choices = new Map<string, BackgroundChoice>();
+  /** What each provider's Host last listed, by provider id, for the view's options and for choices to be judged against. */
+  private lists = new Map<string, { models: string[]; at: number }>();
+  private fetching = new Map<string, Promise<void>>();
   private lastReview = new Map<string, number>();
   constructor(private readonly broker: AssistantBrokerPorts, private readonly inboxes: BotInboxes, private readonly chains?: BotChains, private readonly options: RoutineOptions = {}) {}
   private zone(routine?: { timeZone?: string }): string { return routine?.timeZone ?? this.options.zone?.() ?? 'UTC'; }
@@ -441,7 +445,7 @@ export class BotRoutines {
   /** The person starts a routine now: the same prompt and frame, marked as a test. It ignores the schedule and every pause, not an active run. */
   async test(bot: Assistant, name: string): Promise<{ run: number }> {
     const started: Array<{ id: string; bot: string }> = [];
-    await this.resolveReviewModels({ botKey: bot.key });
+    await this.resolveBackgroundModels({ botKey: bot.key, name });
     const result = await this.change(bot, (inbox, now) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
       if (delegationCheck(routine)) fail('Delegation checks follow outstanding work.');
@@ -647,9 +651,10 @@ export class BotRoutines {
     const seat = inbox.members[0]!, chain = routineChainId(inbox.id, routine.id, now, routine.runCount + 1);
     // A check of the work routine goes through a triage when the provider can run one and a signal started it; the person's test wakes the bot directly.
     const triage = delegationCheck(routine) || routine.work === true && trigger !== 'test' && this.triageOn(inbox);
-    const chosen = routine.review || triage ? (routine.model ? { model: routine.model } : this.reviewModels.get(inbox.id) ?? {}) : { model: routine.model };
+    const ownSession = !(routine.review || triage || routine.model || routine.schedule.kind === 'event');
+    const chosen: BackgroundChoice | undefined = ownSession ? undefined : this.choices.get(`${inbox.id}:${routine.id}`) ?? (routine.model ? { model: routine.model, source: 'routine' } : { source: 'fallback' });
     const signal = delegationCheck(routine) ? this.checkSignal(this.pending(inbox, teams)) : routine.work ? (signals ? signalText(signals) : 'started by hand') : undefined;
-    const run: RoutineRun = { n: ++routine.runCount, trigger, dueAt, state: 'waiting', chain, ...(chosen.model ? { model: chosen.model } : {}), ...(chosen.flag ? { flags: [chosen.flag] } : {}), ...(missed ? { missed } : {}),
+    const run: RoutineRun = { n: ++routine.runCount, trigger, dueAt, state: 'waiting', chain, ...(chosen?.model ? { model: chosen.model } : {}), ...(chosen ? { modelSource: chosen.source } : {}), ...(chosen?.flags ? { flags: chosen.flags } : {}), ...(missed ? { missed } : {}),
       ...(routine.work || delegationCheck(routine) ? { outcome: triage ? 'triage' as const : 'woke' as const, signal: signal!, reason: signal!.slice(0, 120) } : {}),
       ...(event ? { events: Math.max(1, event.events.length), payloads: event.events, ...(event.dropped ? { left: event.dropped } : {}) } : {}) };
     const text = this.frame(inbox, teams, routine, run, now);
@@ -799,22 +804,57 @@ export class BotRoutines {
       await this.options.started?.(chain.bot).catch(() => undefined);
     }
   }
-  /** The model of each review that is about to start, from what its provider lists: asked before the change, which cannot wait for a Host. */
-  private async resolveReviewModels(forced?: { botKey: string }): Promise<void> {
+  /**
+   * The model of each run that is about to start in a sub-session, by the background model policy (component `background-model`): asked before the change,
+   * which cannot wait for a Host. A run by hand is resolved whatever the gate says; a scheduled one only when it is due and, for a review, eligible, and
+   * for a work check, when a signal stands and a triage will run (the person's test of it wakes the bot directly).
+   */
+  private async resolveBackgroundModels(forced?: { botKey: string; name: string }): Promise<void> {
     const review = this.options.review, now = this.broker.ports.now();
-    this.reviewModels.clear();
+    this.choices.clear();
     if (!review) return;
-    const teams = this.broker.ports.read();
+    const teams = this.broker.ports.read(), settings = review.settings();
     for (const team of plain(teams)) {
       if (!team.inbox || team.status !== 'active') continue;
-      // A review the person starts by hand is resolved whatever the gate says; a scheduled one only when it is due and eligible. A work check
-      // needs the model when a signal stands and a triage will run; the person's test of it wakes the bot directly.
-      const due = (team.inbox.routines ?? []).filter(item => (item.review || item.work) && !item.model && (forced ? item.review === true && team.inbox!.botId === forced.botKey : !item.paused && item.dueAt !== undefined && item.dueAt <= now));
-      const wanted = due.some(item => item.review ? forced !== undefined || reviewEligible(team.inbox!.review, now) : this.triageOn(team) && this.workSignals(team, teams, item, now).length > 0);
-      if (!wanted) continue;
-      const models = await review.models(team.members[0]!).catch(() => undefined);
-      this.reviewModels.set(team.id, cheapestModel(models, review.prices()));
+      const box = team.inbox, own = (item: Routine) => forced ? box.botId === forced.botKey && item.name === forced.name : !item.paused && item.dueAt !== undefined && item.dueAt <= now;
+      const wanted = (box.routines ?? []).filter(item => own(item) && !delegationCheck(item) && !isReport(item) && (item.review ? forced !== undefined || reviewEligible(box.review, now)
+        : item.work ? !forced && this.triageOn(team) && this.workSignals(team, teams, item, now).length > 0
+        : item.schedule.kind === 'event' ? forced !== undefined || (item.events?.length ?? 0) > 0 : item.model !== undefined));
+      if (!wanted.length) continue;
+      const owner = team.members[0]!, providerId = review.provider(owner.providerId);
+      // A provider's model list belongs to its own session on this Host. Never query a different provider with the owner's native id.
+      const models = await review.models(owner, providerId).catch(() => undefined);
+      if (models) this.lists.set(providerId, { models, at: now });
+      for (const item of wanted) this.choices.set(`${team.id}:${item.id}`, resolveBackgroundModel({ models, routine: item.model, bot: settings.bots?.[box.botId]?.model, account: settings.backgroundModels?.[providerId], prices: settings }));
     }
+  }
+  /** What the Hosts list for each provider of the account's bots, refreshed when it is older than `maxAgeMs`; a Host that cannot answer leaves the last list. */
+  async refreshModelLists(maxAgeMs = 0): Promise<void> {
+    const review = this.options.review, now = this.broker.ports.now();
+    if (!review) return;
+    const seats = new Map<string, { hostId: string; providerId: string; nativeSessionId?: string }>();
+    for (const team of this.broker.ports.read()) if (team.inbox && team.status === 'active') {
+      const owner = team.members[0]!, worker = review.provider(owner.providerId);
+      if (!seats.has(owner.providerId) || seats.get(owner.providerId)?.providerId !== owner.providerId) seats.set(owner.providerId, owner);
+      if (!seats.has(worker)) seats.set(worker, owner);
+    }
+    await Promise.all([...seats].map(([provider, seat]) => {
+      const known = this.lists.get(provider);
+      if (known && now - known.at < (known.models.length ? maxAgeMs : Math.min(maxAgeMs, 30_000))) return undefined;
+      const pending = this.fetching.get(provider) ?? review.models(seat, provider).then(models => { this.lists.set(provider, { models: models ?? known?.models ?? [], at: now }); }).catch(() => undefined).finally(() => this.fetching.delete(provider));
+      this.fetching.set(provider, pending);
+      return pending;
+    }));
+  }
+  /** The model lists the Hosts gave so far, by provider id, and the providers of the account's bots that have none yet. */
+  knownModelLists(): { lists: ReadonlyMap<string, readonly string[]>; providers: string[] } {
+    const providers = new Set<string>();
+    for (const team of this.broker.ports.read()) if (team.inbox && team.status === 'active') {
+      const provider = team.members[0]!.providerId;
+      providers.add(provider);
+      providers.add(this.options.review?.provider(provider) ?? provider);
+    }
+    return { lists: new Map([...this.lists].map(([provider, entry]) => [provider, entry.models])), providers: [...providers] };
   }
   /**
    * The work routine came due. The Relay looks first, without a model: with no signal the check is a skipped run and the interval doubles; with one, a triage
@@ -837,8 +877,8 @@ export class BotRoutines {
     if (now < heldUntil && !signals.some(signal => signal.urgent)) { this.skipOnce(routine, now, now, 'held for the next wake'); routine.dueAt = heldUntil; return; }
     beat.step = Math.min(beat.step + 1, 10);
     // A triage runs on a cheap model or not at all: with none priced in the provider's list the check is skipped, said once, and never falls back to the bot's own model.
-    const cheap = routine.model ?? this.reviewModels.get(inbox.id)?.model;
-    if (this.triageOn(inbox) && !cheap) { this.skipOnce(routine, now, now, `no cheap model (${this.reviewModels.get(inbox.id)?.flag ?? 'no model list'})`); next(); return; }
+    const choice = this.choices.get(`${inbox.id}:${routine.id}`);
+    if (this.triageOn(inbox) && !(choice ? choice.model : routine.model)) { this.skipOnce(routine, now, now, `no cheap model (${choice?.flags?.at(-1) ?? 'no model list'})`); next(); return; }
     // A message is a signal once: the run that names it marks it, whatever the run then decides.
     const named = new Set(signals.flatMap(signal => signal.messageId ? [signal.messageId] : []));
     for (const entry of box.recent ?? []) if (named.has(entry.id)) entry.signalled = true;
@@ -907,7 +947,7 @@ export class BotRoutines {
     this.queue(inbox, teams, routine, now, now, 'schedule', 0, started);
   }
   private async due(): Promise<void> {
-    await this.resolveReviewModels();
+    await this.resolveBackgroundModels();
     // Each run starts a chain of its own (bots design 7).
     const started: Array<{ id: string; bot: string }> = [];
     await this.broker.change(teams => {

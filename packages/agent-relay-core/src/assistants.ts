@@ -37,6 +37,8 @@ export interface AssistantPorts {
   providerAvailable?(hostId: string, providerId: string): boolean | undefined;
   /** The models a session's provider offers (its model setting), or undefined when the Host cannot say; the person's routine takes one of them. */
   models?(hostId: string, providerId: string, nativeSessionId: string): Promise<string[] | undefined>;
+  /** The name a Host gives a provider (`Codex`, `Claude Code`), or undefined when none of the account's Hosts declares it. */
+  providerLabel?(providerId: string): string | undefined;
   /** Places a bot another bot created in a group of the account. */
   placeBot?(groupId: string, view: { id: string; binding: WindowSessionBinding }, details: WindowBotDetails): Promise<void>;
   /** Records a standing bot's mission and guidance, which the bot or its chief set (operating model 2.7); `guidance: null` clears it. */

@@ -9,7 +9,7 @@ import { useSharedStates } from '../kernel/shared-feeds.js';
 import { HostUninstallationsContext } from '../kernel/host-uninstallations.js';
 import type { StatusLogChoice } from './assistant/StatusLog.js';
 import type { MoveChoice } from './assistant/MoveDialog.js';
-import { delegatedWork, sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
+import { noPricedWords, delegatedWork, sessionFiles, timelineEntryKey, type AgentReplicaState, type RemoteSessionState, type RemoteSessionStatus } from '@orchardworks/agent-client';
 import { FilePreviewContext, lazySurface, useTaskDirectory, useTranslate, type AgentChildSessionView } from '@orchardworks/agent-client-web/react';
 import type { AssistantRef } from './assistant/AssistantDetails.js';
 import { LazySubagentDetails } from './assistant/lazy-subagent-details.js';
@@ -56,10 +56,17 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   const routinesOf = detailsShown && botId ? directory?.routinesOf?.(botId) : undefined;
   const [account, reloadAccount] = useAccountUnattended(routinesOf ? directory?.unattendedOf : undefined);
   const botPaused = !!(botId && account?.settings.bots?.[botId]?.paused);
-  const models = state?.agent?.runtimeInfo.settings?.find(setting => setting.id === 'model' && setting.category === 'model')?.options.map(option => ({ value: option.value, label: option.label }));
+  const worker = account?.workerProvider ?? providerId;
+  const modelSetting = worker === providerId ? state?.agent?.runtimeInfo.settings?.find(setting => setting.id === 'model' && setting.category === 'model') : undefined, ownModel = modelSetting?.options.find(option => option.value === modelSetting.value)?.label ?? modelSetting?.value ?? undefined;
+  const models = modelSetting?.options.map(option => ({ value: option.value, label: option.label }))
+    ?? (worker ? account?.backgroundModels?.[worker]?.models.map(({ value }) => ({ value, label: value })) : undefined);
   const hold = account?.settings.paused ? 'paused' : account?.absent ? 'absence' : botPaused ? 'bot_paused' : account?.tripped.some(item => item.scope === 'account' || item.scope === botId) ? 'budget' : undefined;
+  const backgroundChoices = worker ? account?.backgroundModels?.[worker] : undefined;
+  const backgroundWarning = botId && backgroundChoices && !account?.settings.bots?.[botId]?.model && backgroundChoices.resolved.source === 'fallback' && backgroundChoices.flag === 'no priced model'
+    ? noPricedWords(backgroundChoices.label ?? worker!, ownModel, t) : undefined;
   const dayCap = botId ? account?.settings.bots?.[botId]?.budget?.perDay ?? account?.settings.budget?.perDay : undefined;
   const routines: RoutinesChoice | undefined = routinesOf && directory?.routineAct && botId ? { routines: routinesOf, zone: account?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, ...(hold ? { hold } : {}), ...(dayCap !== undefined ? { dayCap } : {}), botPaused, ...(providerId ? { providerId } : {}), ...(models?.length ? { models } : {}),
+    ...(backgroundWarning ? { backgroundWarning } : {}),
     ...(directory?.setUnattended ? { pauseBot: async (paused: boolean) => { await directory.setUnattended!({ bots: { [botId]: { paused } } }); reloadAccount(); } } : {}),
     ...(directory.hookUrl ? { hookUrl: directory.hookUrl } : {}),
     save: async spec => hookOf(await directory.routineAct!({ action: 'routine_set', botId, ...spec, ...(providerId === 'codex' && !spec.model ? { model: null } : {}) })),
@@ -67,8 +74,14 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     setWorkCap: async usd => { await directory.routineAct!({ action: 'routine_set', botId, name: 'work', schedule: { kind: 'quiet', minutes: 5 }, ...(usd !== undefined ? { maxUsdPerDay: usd } : {}) }); },
     remove: async name => { await directory.routineAct!({ action: 'routine_delete', botId, name }); }, test: async name => { await directory.routineAct!({ action: 'routine_test', botId, name }); } } : undefined;
   const reviewRoutine = routinesOf?.find(routine => routine.review);
-  const review: ReviewChoice | undefined = routines && botId && directory?.routineAct ? { bot: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...(reviewRoutine ? { routine: reviewRoutine } : {}), entries: directory.reviewOf?.(botId) ?? [], ...(models?.length ? { models } : {}),
-    setPaused: routines.pause.bind(null, 'review') as ReviewChoice['setPaused'], setModel: async model => { await directory.routineAct!({ action: 'routine_set', botId, name: 'review', schedule: reviewRoutine?.schedule ?? { kind: 'quiet', minutes: 10 }, ...(model ? { model } : {}) }); },
+  const review: ReviewChoice | undefined = routines && botId && directory?.routineAct && directory.setUnattended ? { bot: details?.name ?? assistant?.name ?? t('conversation.assistant'), ...(reviewRoutine ? { routine: reviewRoutine } : {}), entries: directory.reviewOf?.(botId) ?? [], ...(models?.length ? { models } : {}),
+    ...(worker ? { background: { provider: backgroundChoices?.label ?? worker, ...(account?.settings.bots?.[botId]?.model ? { override: account.settings.bots[botId]!.model! } : {}),
+      ...(backgroundChoices ? { choices: backgroundChoices } : {}), ...(ownModel ? { ownModel } : {}) } } : {}),
+    setPaused: routines.pause.bind(null, 'review') as ReviewChoice['setPaused'],
+    ...(reviewRoutine?.model ? { clearReviewModel: async () => {
+      await directory.routineAct!({ action: 'routine_set', botId, name: 'review', schedule: reviewRoutine.schedule, paused: !!reviewRoutine.paused, model: null });
+    } } : {}),
+    setModel: async model => { await directory.setUnattended!({ bots: { [botId]: { model: model || null } } }); reloadAccount(); },
     undo: async index => directory.undoReview ? directory.undoReview(botId, index) : false } : undefined;
   useWatchTeamRoster(!!board);
   const workLog = detailsShown && botId && directory?.workLog ? directory.workLog(botId) : [];

@@ -101,6 +101,32 @@ describe('a bot\'s routines in its details', () => {
     expect(specOf({ name: 'Summary', kind: 'every', minutes: '60', time: '', days: [], at: '', prompt: '', model: '', maxRuns: '', maxUsd: '2.5', writable: false, source: 'webhook', on: 'both', branches: '', workflows: '' }, 'UTC'))
       .toEqual({ name: 'Summary', schedule: { kind: 'every', minutes: 60 }, maxUsdPerDay: 2.5 });
   });
+  it('names the model each run used and why, with what was skipped, in the history of a run', async () => {
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 10 }, dueAt: Date.now() + 60_000, runs: [
+      { n: 1, trigger: 'schedule', dueAt: T, state: 'done', outcome: 'triage', model: 'gpt-5-mini', modelSource: 'account' },
+      { n: 2, trigger: 'schedule', dueAt: T + 1, state: 'done', outcome: 'triage', model: 'gpt-5-codex', modelSource: 'automatic', flags: ['bot model not listed'] },
+      { n: 3, trigger: 'schedule', dueAt: T + 2, state: 'running', outcome: 'triage', modelSource: 'fallback', flags: ['no priced model'] }] });
+    const container = await render(<RoutinesList choice={choice([work]).value} />);
+    const row = container.querySelector('li[data-routine="work"]')!;
+    await choose(row, 'History');
+    const lines = [...row.querySelectorAll('.lab-routine-history li')].map(item => item.textContent);
+    expect(lines[0]).toContain('own model (no priced model) · no priced model');
+    expect(lines[1]).toContain('gpt-5-codex (cheapest priced) · bot model not listed');
+    expect(lines[2]).toContain('gpt-5-mini (account setting)');
+  });
+  it('warns on the work routine\'s row, and on a webhook routine that names no model, when no priced light model exists for the provider', async () => {
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 10 }, runs: [] });
+    const hook = routine({ id: 'h', name: 'Deploy failed', schedule: { kind: 'event' }, runs: [] }), named = routine({ id: 'n', name: 'Named', schedule: { kind: 'event' }, model: 'gpt-5', runs: [] });
+    const warning = 'No priced light model for Codex. Triage skips this check. Reviews and event routines use gpt-5. Add a price or choose a model.';
+    const container = await render(<RoutinesList choice={choice([work, hook, named, routine({ id: 'p', name: 'Plain' })], { backgroundWarning: warning }).value} />);
+    const rows = (name: string) => container.querySelector(`li[data-routine="${name}"]`)!.querySelector('[data-background-warning]');
+    expect(rows('work')!.textContent).toBe(warning);
+    expect(rows('Deploy failed')!.textContent).toBe(warning);
+    expect(rows('Named')).toBeNull();
+    expect(rows('Plain')).toBeNull();
+    const quiet = await render(<RoutinesList choice={choice([work]).value} />);
+    expect(quiet.querySelector('[data-background-warning]')).toBeNull();
+  });
   it('says the work routine is idle once every item is finished', async () => {
     const container = await render(<RoutinesList choice={choice([routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })].map(item => { const { dueAt: _due, ...rest } = item; return rest; })).value} />);
     expect(container.querySelector('li[data-routine="work"] .lab-routine-when')!.textContent).toContain('Idle: no open items');

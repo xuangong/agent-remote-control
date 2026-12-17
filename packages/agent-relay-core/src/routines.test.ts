@@ -592,7 +592,7 @@ describe('a standing bot\'s routines', () => {
     expect(f.state().find(team => team.id === second.id)!.messages.filter(message => message.status === 'queued' && message.text.includes('Item 4 is blocked'))).toHaveLength(1);
   });
   it('carries what a run found, and the time it read up to, to the next run, which reads only what changed since (W35)', async () => {
-    const f = fixture();
+    const f = fixture(); f.models.list = ['claude-haiku-4-5', 'claude-sonnet-4-5'];
     await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Summary', schedule: everyTen, prompt: 'Summarise what changed.', model: 'claude-haiku-4-5' });
     f.read(); f.advance(600_000); await f.fire();
     const end = async (text: string) => { const sub = f.state().filter(team => team.task).at(-1)!; f.settleSubs(); await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', text }); };
@@ -600,7 +600,10 @@ describe('a standing bot\'s routines', () => {
     expect(f.state().filter(team => team.task).at(-1)!.task!.brief).not.toContain('read up to');
     await end('Items 1-3 open; item 2 waits on the tracker.');
     expect(f.broker.routines(ids.chief)[0]!.carry).toEqual({ run: 1, at: firstRead, summary: 'Items 1-3 open; item 2 waits on the tracker.' });
+    await f.broker.chainAction({ action: 'set_unattended', patch: { bots: { [ids.chief]: { model: 'claude-sonnet-4-5' } } } });
     f.advance(600_000); await f.fire();
+    expect(f.state().filter(team => team.task).at(-1)!.members[0]!.model).toBe('claude-haiku-4-5');
+    expect(f.broker.routines(ids.chief)[0]!.runs[1]).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'routine' });
     const brief = f.state().filter(team => team.task).at(-1)!.task!.brief;
     expect(brief).toContain('Run 1 of this routine read up to');
     expect(brief).toContain('> Items 1-3 open; item 2 waits on the tracker.');
@@ -1063,4 +1066,28 @@ it('blocks a legacy Claude choice even after the owner moved to Codex without a 
   f.read(); f.advance(600_000); await f.fire();
   expect(f.state().some(team => team.task)).toBe(false);
   expect(f.broker.routines(ids.chief)[0]).toMatchObject({ model: 'claude-haiku-4-5', runs: [{ state: 'failed', reason: expect.stringMatching(/model.*codex/i) }] });
+});
+
+describe('the model of a routine run', () => {
+  it('runs an event routine without a model of its own on the account\'s background model, and a routine naming one on that one', async () => {
+    const f = fixture(); f.models.list = ['haiku', 'sonnet', 'claude-opus-4-1'];
+    await f.broker.chainAction({ action: 'set_unattended', patch: { backgroundModels: { claude: 'sonnet' } } });
+    const made = await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Deploy failed', schedule: { kind: 'event' }, prompt: 'Triage it.' }) as { hook: { token: string } };
+    f.read(); await f.broker.fireHook(made.hook.token, '{}'); await f.fire();
+    expect(f.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ trigger: 'event', model: 'sonnet', modelSource: 'account' });
+    expect(f.state().find(team => team.task)!.members[0]).toMatchObject({ model: 'sonnet' });
+    await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Named', schedule: { kind: 'event' }, prompt: 'Go.', model: 'haiku' });
+    expect((await f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Named' }) as { run: number }).run).toBe(1);
+    expect(f.broker.routines(ids.chief).find(routine => routine.name === 'Named')!.runs[0]).toMatchObject({ model: 'haiku', modelSource: 'routine' });
+  });
+
+  it('keeps a scheduled routine without a model in the bot\'s own session on its own model, and records no model source', async () => {
+    const f = fixture(); f.models.list = ['haiku', 'sonnet'];
+    await f.broker.chainAction({ action: 'set_unattended', patch: { backgroundModels: { claude: 'haiku' } } });
+    await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Plain', schedule: everyTen, prompt: 'Look around.' });
+    f.read(); await f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Plain' });
+    expect(f.state().filter(team => team.task)).toEqual([]);
+    const run = f.broker.routines(ids.chief)[0]!.runs[0]!;
+    expect(run.model).toBeUndefined(); expect(run.modelSource).toBeUndefined();
+  });
 });

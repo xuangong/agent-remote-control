@@ -4,7 +4,7 @@ import { Value } from '@sinclair/typebox/value';
 import { AboutFact, isAccountLibrary, Skill } from './account-library.js';
 import { BotFact, standingDelta, toldOf } from './bots.js';
 import { isChainAction } from './chains.js';
-import { isRoutine } from './routines.js';
+import { isRoutine, RoutineRun } from './routines.js';
 import { isRecordReview, ReviewLogEntry, reviewReason, REVIEW_LOG_KEPT, REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, REVIEW_QUIET_MINUTES, REVIEW_READ_CHARS, REVIEW_RUNS_PER_DAY, REVIEW_WRITES } from './review.js';
 import { isTeamHostCall } from './team-host.js';
 import { isUnattendedSettings } from './unattended.js';
@@ -59,5 +59,19 @@ describe('what a review leaves in the records', () => {
     const text = (delta as { text: string }).text;
     expect(text).toContain('+ f0a1b2c3d · on review · The repo uses pnpm workspaces.');
     expect(text).toContain('+ f0000000a · on review · Lives in Berlin.');
+  });
+});
+
+describe('the model for background work', () => {
+  const policy = JSON.parse(readFileSync(new URL('./fixtures/background-model.v1.json', import.meta.url), 'utf8'));
+  it('is a setting by provider and by bot, removed by null in the patch', () => {
+    expect(isUnattendedSettings(policy.settings)).toBe(true);
+    expect(isChainAction(policy.patch)).toBe(true);
+    for (const settings of policy.rejected.settings) expect(isUnattendedSettings(settings)).toBe(false);
+    for (const patch of policy.rejected.patch) expect(isChainAction(patch)).toBe(false);
+  });
+  it('is said by each run, which an older run without it still passes', () => {
+    for (const run of policy.runs) expect(Value.Check(RoutineRun, run)).toBe(true);
+    for (const run of policy.rejected.runs) expect(Value.Check(RoutineRun, run)).toBe(false);
   });
 });

@@ -173,6 +173,7 @@ export function createTeamService(ports: TeamServicePorts) {
         return { resident: state?.resident === true, ...(state?.openFailure ? { openFailure: state.openFailure } : {}) };
       },
       providerAvailable: (hostId: string, providerId: string) => { const host = brokerState.hosts.get(hostId); return host ? host.providers.some(provider => provider.providerId === providerId) : undefined; },
+      providerLabel: (providerId: string) => [...brokerState.hosts.values()].flatMap(host => host.providers).find(provider => provider.providerId === providerId)?.displayName,
       models: async (hostId: string, providerId: string, nativeSessionId: string) => {
         const result = await ports.rpc(ports.requireHost(hostId), 'POST', '/remote/team/session-models', undefined, JSON.stringify({ providerId, nativeSessionId }));
         if (result.status !== 200) return undefined;

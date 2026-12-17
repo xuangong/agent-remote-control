@@ -308,6 +308,10 @@ describe('the provider running a review', () => {
   it.each(['mac', 'other'])('queries only the target provider on the same Host (Codex on %s)', async hostId => {
     const f = fixture({ models: ['claude-haiku-4-5'], codex: { hostId, models: ['gpt-5', 'gpt-5-mini'] } });
     await f.act(policy); await f.startReview();
+    await f.broker.refreshBackgroundModels();
+    expect(f.view().unattended).toMatchObject({ workerProvider: 'codex', backgroundModels: {
+      codex: { automatic: 'gpt-5-mini' }, claude: { automatic: 'claude-haiku-4-5' },
+    } });
     const team = f.reviewTeam()[0]!, seat = team.members[0]!;
     expect(seat).toMatchObject({ providerId: 'codex', access: 'read_only' });
     expect(seat.model).toBe(hostId === 'mac' ? 'gpt-5-mini' : undefined);
@@ -345,5 +349,78 @@ describe('the provider running a review', () => {
     await expect(f.act(set('claude-haiku-4-5'))).rejects.toThrow(/codex/i);
     await f.act({ action: 'routine_test', botId: chief, name: 'review' });
     expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'codex', model });
+  });
+});
+
+describe('the model for background work', () => {
+  const list = ['claude-opus-4-1', 'claude-haiku-4-5', 'claude-sonnet-4-5', 'mystery-model'];
+  const reviewRun = (f: ReturnType<typeof fixture>) => ({ ...f.review()!.runs[0]!, member: f.reviewTeam()[0]!.members[0]! });
+
+  it('uses the cheapest priced model and records that it was automatic', async () => {
+    const f = fixture({ models: list }); await f.startReview();
+    expect(reviewRun(f)).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'automatic', member: { model: 'claude-haiku-4-5' } });
+    expect(reviewRun(f).flags).toBeUndefined();
+  });
+
+  it('uses the account\'s choice for the bot\'s provider, and another provider\'s choice does not apply', async () => {
+    const f = fixture({ models: list });
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { codex: 'gpt-5-mini', claude: 'claude-sonnet-4-5' } } });
+    await f.startReview();
+    expect(reviewRun(f)).toMatchObject({ model: 'claude-sonnet-4-5', modelSource: 'account', member: { model: 'claude-sonnet-4-5' } });
+    const other = fixture({ models: list });
+    await other.act({ action: 'set_unattended', patch: { backgroundModels: { codex: 'gpt-5-mini' } } });
+    await other.startReview();
+    expect(reviewRun(other)).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'automatic' });
+  });
+
+  it('uses the bot\'s override before the account\'s choice, and the routine\'s own model before both', async () => {
+    const f = fixture({ models: list }); await f.turn();
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-sonnet-4-5' }, bots: { [chief]: { model: 'claude-opus-4-1' } } } });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(reviewRun(f)).toMatchObject({ model: 'claude-opus-4-1', modelSource: 'bot' });
+    f.advance(5 * 3_600_000);
+    await f.act({ action: 'routine_set', botId: chief, name: 'review', schedule: { kind: 'quiet', minutes: 10 }, model: 'claude-haiku-4-5' });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.review()!.runs[1]).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'routine' });
+    f.advance(5 * 3_600_000);
+    await f.act({ action: 'routine_set', botId: chief, name: 'review', schedule: { kind: 'quiet', minutes: 10 }, model: null });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.review()!.runs[2]).toMatchObject({ model: 'claude-opus-4-1', modelSource: 'bot' });
+  });
+
+  it('falls back to the bot\'s own model in the small review session when nothing is priced, and says so', async () => {
+    const f = fixture({ models: ['mystery-model', 'other-model'] }); await f.startReview();
+    const run = reviewRun(f);
+    expect(run).toMatchObject({ modelSource: 'fallback', flags: ['no priced model'], state: 'running' });
+    expect(run.model).toBeUndefined();
+    expect(f.reviewTeam()[0]!.members[0]!.model).toBeUndefined();
+    expect(f.reviewTeam()[0]!.task).toMatchObject({ review: true });
+  });
+
+  it('skips a choice the Host no longer lists, flags the run, and still starts', async () => {
+    const f = fixture({ models: list }); await f.turn();
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-sonnet-4-5' }, bots: { [chief]: { model: 'claude-gone-9' } } } });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(reviewRun(f)).toMatchObject({ model: 'claude-sonnet-4-5', modelSource: 'account', flags: ['bot model not listed'], state: 'running' });
+  });
+
+  it('offers each provider\'s models with the cost of a reference run, the automatic choice and the warning when nothing is priced', async () => {
+    const f = fixture({ models: list }); await f.turn();
+    expect((await f.broker.refreshBackgroundModels(), f.view().unattended!.backgroundModels)).toEqual({ claude: { listed: true, automatic: 'claude-haiku-4-5', resolved: { model: 'claude-haiku-4-5', source: 'automatic' },
+      models: [{ value: 'claude-opus-4-1', usd: 0.375 }, { value: 'claude-haiku-4-5', usd: 0.025 }, { value: 'claude-sonnet-4-5', usd: 0.075 }, { value: 'mystery-model' }] } });
+    f.models.list = undefined;
+    await f.broker.refreshBackgroundModels();
+    expect(f.view().unattended!.backgroundModels!.claude!.listed).toBe(true);
+    f.models.list = [];
+    await f.broker.refreshBackgroundModels();
+    expect(f.view().unattended!.backgroundModels!.claude).toMatchObject({ listed: false, models: [], flag: 'no model list' });
+    const none = fixture({ models: ['mystery-model'] }); await none.turn(); await none.broker.refreshBackgroundModels();
+    expect(none.view().unattended!.backgroundModels!.claude).toMatchObject({ listed: true, flag: 'no priced model', resolved: { source: 'fallback', flags: ['no priced model'] }, models: [{ value: 'mystery-model' }] });
+    expect(none.view().unattended!.backgroundModels!.claude!.automatic).toBeUndefined();
+    expect(none.view().unattended!.backgroundModels!.claude!.resolved.model).toBeUndefined();
+    await none.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'mystery-model' } } });
+    expect(none.view().unattended!.backgroundModels!.claude!.resolved).toEqual({ model: 'mystery-model', source: 'account' });
+    await none.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'gone-model' } } });
+    expect(none.view().unattended!.backgroundModels!.claude!.resolved).toEqual({ source: 'fallback', flags: ['account model not listed', 'no priced model'] });
   });
 });

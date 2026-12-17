@@ -23,6 +23,7 @@ import { eventMatches, githubEvent, newSigning, openSigning, sealSigning, verify
 import { boardWatch, signalText, triagePrompt, workFloor, workSignals, type WorkFacts, type WorkSignal } from './work-signals.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
+const needsCodexConfirmation = (ownerProvider: string, model: string) => ownerProvider !== 'codex' || /^(?:claude|sonnet|haiku|opus)(?:[-.:/]|$)/i.test(model);
 const fail = (message: string): never => { throw new Error(message); };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** The work routine's first interval and its floor while every open item waits. */
@@ -40,7 +41,8 @@ export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?:
 export interface ReviewOptions {
   available(hostId: string, providerId: string): boolean;
   on(): boolean;
-  models(seat: { hostId: string; providerId: string; nativeSessionId?: string }): Promise<string[] | undefined>;
+  provider(ownerProvider: string): string;
+  models(seat: { hostId: string; providerId: string; nativeSessionId?: string }, workerProvider?: string): Promise<string[] | undefined>;
   prices(): Parameters<typeof cheapestModel>[1];
   prompt(inbox: SavedTeam, lastAt: number | undefined): string;
 }
@@ -53,7 +55,7 @@ export interface RoutineOptions {
   /** A run was queued for the bot: the account counts it. */
   started?: (bot: string) => Promise<void>;
   /** Starts a sub-session of the bot's own, with the model a routine names, to do a run's work; its result reaches the bot as a sub-session's does. */
-  startSub?: (start: { hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only'; review?: true; triage?: true; quiet?: true }) => Promise<void>;
+  startSub?: (start: { workerProvider?: string; hostId: string; providerId: string; nativeSessionId: string; title: string; operationId: string; name: string; prompt: string; model?: string; workspace?: 'read_only'; review?: true; triage?: true; quiet?: true }) => Promise<void>;
   /** The name of a bot by its key, for a signal that names who wrote. */
   nameOf?: (botKey: string) => string | undefined;
 }
@@ -570,13 +572,36 @@ export class BotRoutines {
     if (inbox.messages.some(item => item.id === message.id)) return;
     try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the run stays recorded. */ }
   }
+  /** A transferred bot can still carry a Claude choice even when its owner now runs on Codex. */
+  async checkWorkerModel(owner: { hostId: string; providerId: string; nativeSessionId: string }, provider: string, model: string): Promise<void> {
+    if (provider !== 'codex') return;
+    if (needsCodexConfirmation(owner.providerId, model))
+      await this.validateModel(owner, model, provider);
+  }
+  /** Validate against the worker, including a saved choice from before a provider change. Never substitute another model. */
+  async validateModel(owner: { hostId: string; providerId: string; nativeSessionId: string }, model: string, workerProvider?: string): Promise<void> {
+    const review = this.options.review;
+    if (!review) return;
+    const provider = workerProvider ?? review.provider(owner.providerId);
+    const offered = await review.models(owner, provider).catch(() => undefined);
+    if (offered?.length) {
+      if (!offered.includes(model)) fail(`Model not offered by ${provider}. Choose one of: ${offered.join(', ')}.`);
+      return;
+    }
+    // With no catalog, only carry recognizable Codex choices across providers. Custom ids need a confirming list.
+    if (provider === 'codex' && needsCodexConfirmation(owner.providerId, model)
+      && !/^(?:gpt-\d|codex(?:-|$)|o[134](?:-|$))/i.test(model))
+      fail('Cannot confirm model for Codex. Check the worker model.');
+  }
   /** Starts the sub-sessions of the runs the last change decided on; one that cannot start ends its run as failed. */
   private async startSubs(): Promise<void> {
     const subs = this.subs; this.subs = [];
     for (const item of subs) {
       const scope = chainScope(item.chain); scope.bots.add(item.bot);
       try {
-        await inChain(scope, () => this.options.startSub!({ hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, title: item.title,
+        const workerProvider = this.options.review?.provider(item.providerId);
+        if (item.model && workerProvider) await this.checkWorkerModel(item, workerProvider, item.model);
+        await inChain(scope, () => this.options.startSub!({ ...(workerProvider ? { workerProvider } : {}), hostId: item.hostId, providerId: item.providerId, nativeSessionId: item.nativeSessionId, title: item.title,
           operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}), ...(item.quiet ? { quiet: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);

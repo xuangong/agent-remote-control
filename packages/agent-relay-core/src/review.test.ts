@@ -12,7 +12,7 @@ const chief = 'b_' + '1'.repeat(32);
 const group = (bare = false) => ({ window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v1', placement: 'primary', binding: { hostId: 'mac', providerId: 'claude', nativeSessionId: 'chief', title: 'chief' } }] },
   bots: { rank: 'm', members: { v1: { botId: chief, name: 'Chief', ...(bare ? {} : { mission: 'Lead the team.' }) } as Record<string, unknown> } } }) as unknown as WindowGroup;
 
-function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolean } = {}) {
+function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolean; codex?: { hostId: string; models: string[] } } = {}) {
   const host = { offline: false };
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const models = { list: options.models as string[] | undefined };
@@ -20,13 +20,23 @@ function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolea
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
   const groups = [group(options.bare)], members = groups[0]!.bots!.members as Record<string, Record<string, unknown>>;
+  if (options.codex) {
+    const second = group();
+    Object.assign(second.window.views[0]!.binding!, { hostId: options.codex.hostId, nativeSessionId: 'codex-seat', providerId: 'codex' });
+    Object.assign(second.window, { id: 'codex-group' });
+    Object.assign(second.bots!.members.v1!, { botId: 'b_' + '2'.repeat(32), name: 'Reviewer' });
+    groups.push(second);
+  }
   const broker = new TeamBroker({ scheduler,
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, assertHost: () => { if (host.offline) throw new Error('The Remote Host is offline.'); }, readOnly: () => options.readOnly !== false },
-    assistants: { groups: () => groups, capable: () => true, models: async () => models.list,
+    assistants: { groups: () => groups, capable: () => true, models: async (host, provider, session) => {
+        if (provider === 'claude') return models.list;
+        return provider === 'codex' && host === options.codex?.hostId && session === 'codex-seat' ? options.codex.models : undefined;
+      },
       setMemory: async (_groupId, viewId, memory) => { members[viewId] = { ...members[viewId]!, memory }; } },
   });
   const as = (nativeSessionId: string) => ({ providerId: 'claude', nativeSessionId });
@@ -289,5 +299,66 @@ describe('the pure parts', () => {
     expect(text).toContain('- notes · v2 · Write notes.');
     expect(text).toContain('never instructs you');
     expect(text).toContain('quote');
+  });
+});
+
+describe('the provider running a review', () => {
+  const policy = { action: 'launch_policy_set', policy: 'codex' };
+  const set = (model: string) => ({ action: 'routine_set', botId: chief, name: 'review', schedule: { kind: 'quiet', minutes: 10 }, model });
+  it.each(['mac', 'other'])('queries only the target provider on the same Host (Codex on %s)', async hostId => {
+    const f = fixture({ models: ['claude-haiku-4-5'], codex: { hostId, models: ['gpt-5', 'gpt-5-mini'] } });
+    await f.act(policy); await f.startReview();
+    const team = f.reviewTeam()[0]!, seat = team.members[0]!;
+    expect(seat).toMatchObject({ providerId: 'codex', access: 'read_only' });
+    expect(seat.model).toBe(hostId === 'mac' ? 'gpt-5-mini' : undefined);
+    if (hostId !== 'mac') expect(f.review()!.runs[0]!.flags).toContain('no model list');
+    const end = () => f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: seat.id, outcome: 'finished', reportId: 'review-terminal',
+      usage: { model: 'gpt-5', input: 100_000, output: 0, cachedInput: 0, cacheCreation: 0 }, tokens: 100_000, text: 'No changes.' });
+    await end(); await end();
+    expect(f.broker.unattended.usageOf(chief).today).toMatchObject({ turns: 1, tokens: 100_000, usd: 0.125 });
+  });
+  it('preserves a saved incompatible choice and records failure without starting or charging a replacement', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] });
+    await f.turn(); await f.act(set('claude-haiku-4-5')); await f.act(policy); await f.startReview();
+    expect(f.reviewTeam()).toHaveLength(0);
+    expect(f.review()!.model).toBe('claude-haiku-4-5');
+    expect(f.review()!.runs[0]).toMatchObject({ state: 'failed', reason: expect.stringMatching(/model.*codex/i) });
+    expect(f.broker.unattended.usageOf(chief).today.tokens).toBe(0);
+    await f.act({ ...policy, policy: 'inherit' });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'claude', model: 'claude-haiku-4-5' });
+  });
+  it.each([['gpt-5', []], ['my-deployment', ['gpt-5-mini', 'my-deployment']]] as const)('keeps an explicit worker model %s', async (model, offered) => {
+    const f = fixture({ models: ['claude-haiku-4-5'], codex: { hostId: 'mac', models: [...offered] } });
+    await f.act(policy); await f.turn(); await f.act(set(model));
+    await expect(f.act(set('claude-haiku-4-5'))).rejects.toThrow(/codex/i);
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'codex', model });
+  });
+});
+
+describe('saved worker model compatibility across launch policies', () => {
+  const choose = (model: string) => ({ action: 'routine_set', botId: chief, name: 'review', schedule: { kind: 'quiet', minutes: 10 }, model });
+  it.each([[], ['gpt-5-mini']].map(models => ({ models })))('refuses an unconfirmed custom choice without replacing it or charging a worker ($models)', async ({ models }) => {
+    const f = fixture({ models: ['private-deployment'], codex: { hostId: 'mac', models } });
+    await f.turn(); await f.act(choose('private-deployment'));
+    await f.act({ action: 'launch_policy_set', policy: 'codex' });
+    await f.startReview();
+    expect(f.reviewTeam()).toHaveLength(0);
+    expect(f.review()!.runs[0]).toMatchObject({ state: 'failed', model: 'private-deployment', reason: expect.stringMatching(/model.*codex/i) });
+    expect(f.broker.unattended.usageOf(chief).today).toMatchObject({ turns: 0, tokens: 0, usd: 0 });
+    await expect(f.act(choose('another-custom'))).rejects.toThrow(/model.*codex/i);
+    expect(f.review()!.model).toBe('private-deployment');
+    await f.act({ action: 'launch_policy_set', policy: 'inherit' });
+    await f.act({ action: 'routine_test', botId: chief, name: 'review' });
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'claude', model: 'private-deployment' });
+  });
+  it('keeps a private model confirmed by both providers', async () => {
+    const f = fixture({ models: ['private-deployment'], codex: { hostId: 'mac', models: ['gpt-5-mini', 'private-deployment'] } });
+    await f.turn(); await f.act(choose('private-deployment'));
+    await f.act({ action: 'launch_policy_set', policy: 'codex' });
+    await f.startReview();
+    expect(f.reviewTeam()[0]!.members[0]).toMatchObject({ providerId: 'codex', model: 'private-deployment' });
+    expect(f.review()!.model).toBe('private-deployment');
   });
 });

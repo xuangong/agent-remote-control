@@ -138,9 +138,17 @@ export class TeamBroker {
     if (ports.assistants) {
       const lent = { ports, change: <T>(update: (teams: SavedTeam[]) => T) => this.change(update), provision: (teamId: string, memberId: string) => this.provision(teamId, memberId) };
       this.inboxes = new BotInboxes(lent, ports.assistants, providerId => this.library.context(providerId, this.unattended.settings().timeZone)); this.assistants = new AssistantMessages(lent, ports.assistants, this.inboxes); this.rooms = new Rooms(lent, ports.assistants);
+      const workerProvider = (owner: string) => this.prefersCodex() ? 'codex' : owner;
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(), nameOf: key => accountDirectory(ports.assistants!.groups()).find(item => item.key === key)?.name,
         review: { available: (hostId, providerId) => ports.tasks?.readOnly?.(hostId, providerId) === true, on: () => this.unattended.settings().reflection !== false,
-          models: seat => ports.assistants!.models?.(seat.hostId, seat.providerId, seat.nativeSessionId ?? '') ?? Promise.resolve(undefined), prices: () => this.unattended.settings(),
+          provider: workerProvider,
+          models: async (owner, provider = workerProvider(owner.providerId)) => {
+            // Native ids are local to a provider. Only a session on the worker's Host can describe the models it offers.
+            const seat = provider === owner.providerId ? owner : accountDirectory(ports.assistants!.groups())
+              .find(bot => bot.hostId === owner.hostId && bot.providerId === provider);
+            return seat?.nativeSessionId ? ports.assistants!.models?.(owner.hostId, provider, seat.nativeSessionId) : undefined;
+          },
+          prices: () => this.unattended.settings(),
           prompt: (inbox, lastAt) => {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
@@ -148,7 +156,7 @@ export class TeamBroker {
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(this.prefersCodex() ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.workerProvider ? { provider: start.workerProvider } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {

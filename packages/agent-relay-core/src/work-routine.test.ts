@@ -583,3 +583,11 @@ describe('a Relay reading newer inboxes', () => {
     expect(restored.subs()).toHaveLength(0);
   });
 });
+it('does not price a Codex triage from a Claude owner list when Codex lists no models', async () => {
+  const f = fixture({ models: ['claude-haiku-4-5'] });
+  await f.act({ action: 'launch_policy_set', policy: 'codex' });
+  await f.board(working); await f.tick(5 * MIN);
+  expect(f.triages()).toEqual([]);
+  expect(f.work().runs[0]).toMatchObject({ state: 'skipped', reason: 'no cheap model (no model list)' });
+  expect(f.broker.unattended.usageOf(ids.chief).today.tokens).toBe(0);
+});

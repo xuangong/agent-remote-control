@@ -921,3 +921,21 @@ it.each(['chains', 'unattended', 'teams', 'chainReceipts', 'ack', 'concurrent', 
     expect(commits).toBe(beforeReplay);
   }
 });
+
+it('does not replace a named routine model when the worker policy changes', async () => {
+  const f = fixture();
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Check', schedule: everyTen, model: 'claude-haiku-4-5' });
+  await f.broker.chainAction({ action: 'launch_policy_set', policy: 'codex' });
+  f.read(); f.advance(600_000); await f.fire();
+  expect(f.state().some(team => team.task)).toBe(false);
+  expect(f.broker.routines(ids.chief)[0]).toMatchObject({ model: 'claude-haiku-4-5', runs: [{ state: 'failed', reason: expect.stringMatching(/model.*codex/i) }] });
+  expect(f.broker.unattended.usageOf(ids.chief).today.tokens).toBe(0);
+});
+
+it('blocks a legacy Claude choice even after the owner moved to Codex without a model list', async () => {
+  const f = fixture(false, 'codex');
+  await f.broker.hostCall('mac', { action: 'set_routine', owner: f.as('chief'), name: 'Check', schedule: everyTen, model: 'claude-haiku-4-5' });
+  f.read(); f.advance(600_000); await f.fire();
+  expect(f.state().some(team => team.task)).toBe(false);
+  expect(f.broker.routines(ids.chief)[0]).toMatchObject({ model: 'claude-haiku-4-5', runs: [{ state: 'failed', reason: expect.stringMatching(/model.*codex/i) }] });
+});

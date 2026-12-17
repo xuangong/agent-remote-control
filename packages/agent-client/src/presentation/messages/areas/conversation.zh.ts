@@ -316,6 +316,7 @@ export const conversation: AreaMessages<typeof english> = {
   'details.boardField.links': '链接',
   'details.boardField.brief': '说明',
   'details.boardField.result': '结果',
+  'details.boardField.followUp': '跟进安排',
   'details.boardField.plan': '计划说明',
   'details.boardSaveFailed': '看板没有保存成功。',
   'details.boardPrevious': '旧看板（只读）',

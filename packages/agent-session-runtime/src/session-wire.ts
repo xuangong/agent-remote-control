@@ -569,7 +569,7 @@ export function createSessionWire(
       : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status;
     const background = agent.attention?.background;
     activityBackground = background ? { id: background.id, kind: background.kind, status: background.status } : undefined;
-    activityTasks = tellsTasks ? runningBackgroundTasks(agent.runtimeInfo.backgroundTasks) : 0;
+    activityTasks = tellsTasks ? runningBackgroundTasks(agent.runtimeInfo.backgroundTasks, agent.runtimeInfo.childSessions) : 0;
     if (!rebuildingTimeline && (agent.attention?.cursor ?? cursor)) advanceActivityCursor((agent.attention?.cursor ?? cursor)!);
     if (lastActivity !== activityStatus || lastTasks !== activityTasks || lastBackground !== JSON.stringify(activityBackground)) publishActivity();
     else if (!rebuildingTimeline) scheduleActivity();

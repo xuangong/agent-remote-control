@@ -104,6 +104,11 @@ function transferHistory(before: TeamInbox, after: TeamInbox, retired: TeamInbox
     const at = Math.max(before.review.at ?? -1, after.review?.at ?? -1);
     after.review = { turns: before.review.turns + (after.review?.turns ?? 0), ...(at >= 0 ? { at } : {}) };
   }
+  if (before.nativeViolations) {
+    const merged = [...new Map([...before.nativeViolations, ...after.nativeViolations ?? []].map(row => [row.key, row])).values()].sort((a, b) => a.at - b.at);
+    after.nativeViolations = merged.slice(-BUSY_VIOLATIONS_KEPT);
+    if (merged.length > BUSY_VIOLATIONS_KEPT) retired.nativeViolations = merged.slice(0, -BUSY_VIOLATIONS_KEPT);
+  }
   if (before.busyViolations) {
     const starts = [...before.busyViolations, ...after.busyViolations ?? []].sort((a, b) => a - b);
     after.busyViolations = starts.slice(-BUSY_VIOLATIONS_KEPT);

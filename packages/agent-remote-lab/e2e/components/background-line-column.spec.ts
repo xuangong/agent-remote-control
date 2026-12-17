@@ -52,3 +52,12 @@ test('in a Window pane the background line and its commands use the pane\'s mess
   await page.goto('/e2e/fixtures/window-tiles.html?tiles=2&background=1');
   expectInColumn(await columns(page));
 });
+
+test('an idle parent keeps its two live working children visible apart from waiting and saved children', async ({ page }) => {
+  await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&empty=1&children=many');
+  const line = page.locator('.agent-background-line:visible');
+  await line.locator('summary').click();
+  await expect(line.locator('[data-native-child]')).toHaveCount(2);
+  await expect(line.locator('[data-native-child="child-0"]')).toBeVisible();
+  await expect(line.locator('[data-native-child="child-1"]')).toBeVisible();
+});

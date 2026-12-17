@@ -66,7 +66,7 @@ export function TaskInputItem({ inputs, resourceContext }: { readonly inputs: re
     ...changes.map((change, index) => <details key={`change:${index}`} className="agent-assistant-messages" data-item-change={change.kind}>
       <summary>{change.kind === 'item_changed' ? t('timeline.itemChanged', { title: change.title }) : change.kind === 'stopped' ? t('timeline.stopped', { by: change.by }) : t('timeline.chiefChanged')}</summary>
       <MarkdownContent markdown={change.kind === 'item_changed' ? change.what : change.body} resourceContext={resourceContext} /></details>),
-    ...busy.map((input, index) => <p key={`busy:${index}`} className="agent-assistant-messages" data-busy-turn={input.turnMinutes}>{t('timeline.busyMainSession', { turn: input.turnMinutes, step: input.stepMinutes })}</p>),
+    ...busy.map((input, index) => <p key={`busy:${index}`} className="agent-assistant-messages" data-busy-turn={input.turnMinutes}>{input.nativeSeconds ? t(input.nativeSeconds === 60 ? 'timeline.nativeRequired' : 'timeline.nativeReminder') : t('timeline.busyMainSession', { turn: input.turnMinutes, step: input.stepMinutes })}</p>),
     ...routines.map((routine, index) => <details key={`routine:${index}`} className="agent-assistant-messages" data-routine={routine.name}>
       <summary>{t(routine.quiet ? 'timeline.routineQuiet' : 'timeline.routineDue', { name: routine.name })}</summary>{routine.body ? <MarkdownContent markdown={routine.body} resourceContext={resourceContext} /> : null}</details>),
   ];

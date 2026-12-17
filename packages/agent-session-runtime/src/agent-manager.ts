@@ -349,7 +349,7 @@ export class AgentManager {
     return { connected: !state.runtimeInfo.connection || state.runtimeInfo.connection.state === 'connected',
       synchronized: this.boundarySeen, closed: this.closed, status: state.status, activeTurn: state.activeTurn !== null,
       pendingInteractions: state.pendingInteractions.length, commandWork: this.pendingCommandExecutions,
-      settingWork: this.settingChanges.hasUnsettledWork(), backgroundTasks: state.runtimeInfo.backgroundTasks ?? [] };
+      settingWork: this.settingChanges.hasUnsettledWork(), backgroundTasks: state.runtimeInfo.backgroundTasks ?? [], childSessions: state.runtimeInfo.childSessions ?? [] };
   }
 
   /** Small safety predicate without cloning the potentially large snapshot. */
@@ -359,6 +359,7 @@ export class AgentManager {
       && this.pendingCommandExecutions === 0 && (state.status === 'idle' || state.status === 'closed') && state.activeTurn === null
       && state.pendingInteractions.length === 0
       // Background work its CLI still runs after the turn is work in progress: releasing the runtime would end it (conversation-column V28).
+      && !state.runtimeInfo.childSessions?.some(child => child.observation === 'live' && child.status === 'running')
       && !state.runtimeInfo.backgroundTasks?.some(task => task.status === 'running')
       && (!state.runtimeInfo.connection || state.runtimeInfo.connection.state === 'connected');
   }

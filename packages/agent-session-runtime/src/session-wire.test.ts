@@ -682,7 +682,7 @@ it('produces the activity frames of the shared fixture from its runtimes, 2 to 1
     for (const step of backgroundFixture.sequence) {
       const snapshot = agent.snapshot();
       snapshot.payload.status = step.runtime.status;
-      snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, status: step.runtime.status, backgroundTasks: step.runtime.backgroundTasks };
+      snapshot.payload.runtimeInfo = { ...snapshot.payload.runtimeInfo, ...step.runtime };
       emit({ type: 'agent_state', agentId: agent.agentId, snapshot, cursor: { epoch: 'epoch-1', seq: 3 } });
       const { cursor: _cursor, agentId: _agentId, ...payload } = output.at(-1).payload;
       expect(payload, step.name).toEqual(step.payload);

@@ -134,7 +134,7 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
     return () => { opened?.end(); setShown(undefined); };
   }, [feeds, shownKey, statesShared]);
   // A turn that ended while its CLI's background work runs reads as that, never idle, from the line's own source (conversation-column V28).
-  const liveActivity = session.connection === 'ready' && state?.agent ? sessionStateWithBackground(state.agent.status, state.agent.runtimeInfo.backgroundTasks) : undefined;
+  const liveActivity = session.connection === 'ready' && state?.agent ? sessionStateWithBackground(state.agent.status, state.agent.runtimeInfo.backgroundTasks, state.agent.runtimeInfo.childSessions) : undefined;
   useEffect(() => { shown?.live(liveActivity); }, [shown, liveActivity]);
   const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
   const timelineNotice = notice && (notice.kind === 'unavailable' || notice.kind === 'agent_unavailable' || notice.kind === 'failed' && !failureInTimeline) ? notice : undefined;

@@ -277,6 +277,15 @@ export class CodexAppServerSession implements AgentSession {
   }
   receiveTermination(error: Error): void { this.handleTransportTermination(error); }
   notifyChildrenChanged(): void { this.nativeEvidence.invalidate(); this.emitRuntimeUpdate(); }
+  private nativeRun?: { id: string; startedAt: string };
+  childRun() { return this.nativeRun; }
+  private restoreRun(turn: Record<string, unknown>) {
+    this.activeTurnId = readString(turn.id);
+    if (!this.activeTurnId || this.nativeRun?.id === this.activeTurnId) return;
+    const time = typeof turn.startedAt === 'number' && turn.startedAt >= 0 && turn.startedAt <= 8_640_000_000_000 ? turn.startedAt * 1000 : Date.now();
+    this.nativeRun = { id: this.activeTurnId, startedAt: new Date(time).toISOString() };
+  }
+
   childActivityStatus(): AgentRuntimeInfo['status'] {
     return this.pendingInteractions.size > 0 && this.runtimeStatus !== 'closed' && this.runtimeStatus !== 'failed'
       ? 'waiting' : this.runtimeStatus;
@@ -375,7 +384,7 @@ export class CodexAppServerSession implements AgentSession {
     if (child.runtimeStatus === 'closed') child.disableInteractions();
     if (Array.isArray(thread.turns)) {
       const active = [...thread.turns].reverse().find((turn) => isRecord(turn) && turn.status === 'inProgress');
-      if (isRecord(active)) child.activeTurnId = readString(active.id);
+      if (isRecord(active)) child.restoreRun(active);
     }
     child.olderHistoryCursor = isRecord(history) ? readString(history.historyCursor) : undefined;
     child.bufferedNotifications.push(...buffered);
@@ -1429,7 +1438,8 @@ export class CodexAppServerSession implements AgentSession {
     this.activeTurnId = undefined;
     if (Array.isArray(snapshot.thread.turns)) {
       const active = [...snapshot.thread.turns].reverse().find(turn => isRecord(turn) && turn.status === 'inProgress');
-      if (isRecord(active)) this.activeTurnId = readString(active.id);
+      if (isRecord(active)) this.restoreRun(active);
+      else this.nativeRun = undefined;
     }
     this.restoreInteractions();
     this.refreshInputCapabilities();
@@ -1497,6 +1507,7 @@ export class CodexAppServerSession implements AgentSession {
       this.usageLimit = undefined;
       this.latestFailure = undefined;
       this.activeTurnId = observation.event.turnId;
+      if (this.activeTurnId && this.nativeRun?.id !== this.activeTurnId) this.nativeRun = { id: this.activeTurnId, startedAt: new Date(observation.occurredAt).toISOString() };
       this.statusRevision += 1;
       this.runtimeStatus = 'running';
     }
@@ -1512,6 +1523,7 @@ export class CodexAppServerSession implements AgentSession {
       this.statusRevision += 1;
       this.runtimeStatus = 'idle';
       this.activeTurnId = undefined;
+      this.nativeRun = undefined;
     }
   }
 

@@ -20,7 +20,7 @@ const row = (itemKey: string, text: string) => ({
   item: { type: 'assistant_message' as const, text, messageId: itemKey },
 });
 const backgroundFixture = JSON.parse(readFileSync(new URL('../../agent-remote-protocol/src/fixtures/agent-activity-background.v1.json', import.meta.url), 'utf8')) as {
-  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[] }; payload: Record<string, unknown>; activity: string }>;
+  negotiate: Record<string, unknown>; sequence: Array<{ name: string; runtime: { status: 'idle' | 'running'; backgroundTasks: any[]; childSessions?: AgentSnapshotPayload['runtimeInfo']['childSessions'] }; payload: Record<string, unknown>; activity: string }>;
 };
 const snapshot = (status: 'idle' | 'running' = 'idle', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): AgentSnapshotPayload => ({
   id: 'native-id', providerId: 'codex', createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:01.000Z', status, activeTurn: null,
@@ -127,8 +127,10 @@ function fixture(options: FixtureOptions = {}) {
       const stamped = journal.append(at(), row(itemKey, text))!;
       return published([{ kind: 'row', row: stamped }]);
     },
-    setHead(status: 'idle' | 'running', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks']): JournalPublished {
-      journal.setHead(at(), { snapshot: snapshot(status, backgroundTasks), observedAt: 6 });
+    setHead(status: 'idle' | 'running', backgroundTasks?: AgentSnapshotPayload['runtimeInfo']['backgroundTasks'], childSessions?: AgentSnapshotPayload['runtimeInfo']['childSessions']): JournalPublished {
+      const head = snapshot(status, backgroundTasks);
+      if (childSessions) head.runtimeInfo.childSessions = childSessions;
+      journal.setHead(at(), { snapshot: head, observedAt: 6 });
       return published([{ kind: 'head', head: journal.head! }]);
     },
     async negotiated(raw = negotiate) { this.stream.receive(raw); await settle(() => expect(this.sent.length).toBeGreaterThanOrEqual(2)); },
@@ -463,7 +465,7 @@ describe('a journal-served session stream', () => {
     f.stream.receive(message(backgroundFixture.negotiate));
     await settle(() => expect(f.types()).toEqual(['negotiated', 'agent_activity']));
     for (const step of backgroundFixture.sequence) {
-      f.stream.deliver(f.setHead(step.runtime.status, step.runtime.backgroundTasks));
+      f.stream.deliver(f.setHead(step.runtime.status, step.runtime.backgroundTasks, step.runtime.childSessions));
       const { cursor: _cursor, agentId: _agentId, ...payload } = f.sent.at(-1)!.payload as Record<string, unknown>;
       expect(payload, step.name).toEqual(step.payload);
     }

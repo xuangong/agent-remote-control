@@ -34,6 +34,22 @@
       ] },
       "payload": { "status": "idle" },
       "activity": "idle"
+    },
+    {
+      "name": "a native child runs after the parent ends",
+      "runtime": { "status": "idle", "backgroundTasks": [], "childSessions": [
+        { "nativeSessionId": "child", "title": "Review", "createdAt": "2026-12-14T10:01:00.000Z", "status": "running", "observation": "live", "activeRun": { "id": "review", "startedAt": "2026-12-14T10:12:00.000Z" } }
+      ] },
+      "payload": { "status": "idle", "backgroundTasks": 1 },
+      "activity": "background"
+    },
+    {
+      "name": "saved child history is not active",
+      "runtime": { "status": "idle", "backgroundTasks": [], "childSessions": [
+        { "nativeSessionId": "child", "title": "Review", "createdAt": "2026-12-14T10:01:00.000Z", "status": "running", "observation": "saved_history" }
+      ] },
+      "payload": { "status": "idle" },
+      "activity": "idle"
     }
   ],
   "invalid": [

@@ -881,12 +881,18 @@ it('runs a daily aggregate-only report on read-only Codex without switching the 
   const f = fixture(false, 'claude', true);
   await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'person', messageId: 'm' }, tokens: 4, firstReplyMs: 70 });
   f.advance(86_400_000);
+  await f.take('chief');
+  const key = 'a'.repeat(32);
+  for (const elapsedMs of [120_001, 120_002]) await f.broker.hostCall('mac', { action: 'presence', teamId: f.inbox().id,
+    memberId: f.inbox().members[0]!.id, activity: 'idle', nativeRuns: [{ key, elapsedMs }] });
   await f.fire();
   const report = f.state().find(team => team.task?.title === 'Communication report');
   expect(report?.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna', access: 'read_only' });
   expect(report?.task).toMatchObject({ quiet: true, brief: expect.stringContaining('"medianMs":70') });
   expect(report?.task?.brief).toContain('"delegatedLastDay":0');
   expect(report?.task?.brief).toContain('"occupancyViolationsLastDay":0');
+  expect(report?.task?.brief).toContain('"nativeChildViolationsLastDay":1');
+  expect(report?.task?.brief).not.toContain(key);
   await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Communication report', model: 'gpt-6', schedule: everyTen, prompt: 'Wake the main session.' });
   expect(f.broker.routines(ids.chief).find(item => item.id === 'communication')).toMatchObject({ model: 'gpt-6', by: 'system', schedule: { kind: 'every', minutes: 1440 } });
   expect(f.routineInputs()).toEqual([]);

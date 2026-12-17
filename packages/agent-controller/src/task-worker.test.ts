@@ -767,3 +767,57 @@ it('blocks a forbidden provider before any session is created and restores the b
   await expect(h.host({ ...blocked, operationId: 'again' })).rejects.toThrow('requires Codex');
   expect(h.created).toHaveLength(2);
 });
+
+it('tracks live child turns past idle, deduplicates reconnects and drops pending notices on completion', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const h = await harness();
+    const session = h.sessions.get('worker')!;
+    const info = session.payload.runtimeInfo;
+    delete info.cwd;
+    await h.host({ action: 'bot_told', owner, text: 'Start', cause: { kind: 'person', messageId: 'first' } });
+    await h.host({ action: 'bot_enablement' });
+    const start = Date.now(), startedAt = new Date(start).toISOString();
+    info.childSessions = [{ nativeSessionId: 'child', title: 'Review', status: 'running', observation: 'live', createdAt: startedAt, activeRun: { id: 'first', startedAt } }];
+    h.busy('worker', true);
+    await h.runtime.tick();
+    h.busy('worker', false);
+    const inbox = () => h.teams().find(t => t.inbox)!;
+    const notes = () => session.deliveries.filter(d => d.text.startsWith('[Native child')).map(d => parseTaskInputs(d.text)?.[0]);
+    const sample = async (elapsed: number) => {
+      vi.setSystemTime(start + elapsed);
+      await h.runtime.tick(); await h.runtime.tick();
+    };
+    await sample(29_999);
+    expect(notes()).toEqual([]);
+    vi.setSystemTime(start + 30_000);
+    await h.runtime.tick();
+    info.connection = { state: 'reconnecting' };
+    await h.runtime.tick();
+    expect(notes()).toEqual([]);
+    info.connection = { state: 'connected' };
+    await sample(30_000);
+    expect(notes()).toMatchObject([{ nativeSeconds: 30 }]);
+    info.connection = { state: 'reconnecting' };
+    await sample(60_000);
+    expect(notes()).toHaveLength(1);
+    info.connection = { state: 'connected' };
+    await sample(60_000);
+    expect(notes()).toMatchObject([{ nativeSeconds: 30 }, { nativeSeconds: 60 }]);
+    await sample(120_000);
+    expect(inbox().inbox?.nativeViolations).toBeUndefined();
+    await sample(120_001);
+    await sample(130_000);
+    expect(inbox().inbox?.nativeViolations).toHaveLength(1);
+    expect(inbox().inbox?.busyViolations).toBeUndefined();
+    info.childSessions[0]!.activeRun = { id: 'next', startedAt: new Date(Date.now() - 31_000).toISOString() };
+    await h.runtime.tick();
+    expect(inbox().messages.some(item => item.status === 'queued' && item.text.startsWith('[Native child'))).toBe(true);
+    info.childSessions = [];
+    await sample(160_000);
+    expect(inbox().messages.some(item => item.status === 'queued' && item.text.startsWith('[Native child'))).toBe(false);
+    expect(notes()).toHaveLength(2);
+    expect(h.created).toEqual([]);
+    expect(h.cancelled).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});

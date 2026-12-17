@@ -8,7 +8,7 @@ import { accountDirectory, AssistantMessages, type AssistantPorts } from './assi
 import { roomAction, Rooms } from './rooms.js';
 import { BotInboxes } from './inboxes.js';
 import { recordReceipt } from './message-receipts.js';
-import { recordActivity } from './main-session-busy.js';
+import { recordNativeActivity, recordActivity } from './main-session-busy.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
@@ -557,6 +557,7 @@ export class TeamBroker {
         if (team.task) { self.activity = call.activity; taskPresence(team, self, before, call.interaction, now); if (before !== call.activity) self.updatedAt = now; return team.status; }
         // A bot's session waits on the person while an interaction is pending; the other bots read it.
         if (team.inbox && !!team.inbox.waiting !== !!call.interaction) { if (call.interaction) team.inbox.waiting = true; else delete team.inbox.waiting; self.updatedAt = now; }
+        if (call.nativeRuns) recordNativeActivity(team, self, now, call.nativeRuns);
         recordActivity(team, self, call.activity, now, call.stepForMs, call.turnForMs);
         if (self.activity === call.activity) return team.status; self.activity = call.activity; self.updatedAt = now; return team.status;
       }

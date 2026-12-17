@@ -487,8 +487,8 @@ export class BotRoutines {
         .filter(team => team.task!.startedBy !== 'person' && !routineRunChain(team) && team.createdAt > now - DAY_MS);
       const violations = (box.busyViolations ?? []).filter(at => at > now - DAY_MS);
       run.reportFacts ??= JSON.stringify({ firstReplyRollingMs: firstReplySummary(box.firstReplies) ?? null, delegatedLastDay: delegated.length,
-        delegatedWithResult: delegated.filter(team => team.task?.result).length, occupancyViolationsLastDay: violations.length });
-      return 'Summarize this assistant’s response latency (latest 50 measurements, null means unknown), delegation and occupancy violations (last 24 hours, retained records only, at most 50 violations). Each main turn over 120 seconds is one occupancy violation. Zero means none. Report facts only. No decisions or actions.\n' + run.reportFacts;
+        delegatedWithResult: delegated.filter(team => team.task?.result).length, occupancyViolationsLastDay: violations.length, nativeChildViolationsLastDay: box.nativeViolations?.filter(entry => entry.at > now - DAY_MS).length ?? 0 });
+      return 'Summarize this assistant’s response latency (latest 50 measurements, null means unknown), delegation and occupancy violations (last 24 hours, retained records only, at most 50 violations per category). Count main turns and native child turns over 120 seconds separately. A notice does not mean work was transferred. Zero means none. Report facts only. No decisions or actions.\n' + run.reportFacts;
     }
     if (routine.review && this.options.review) return this.options.review.prompt(inbox, this.lastReview.get(inbox.id));
     if (routine.work) {

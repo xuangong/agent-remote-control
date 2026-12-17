@@ -19,7 +19,7 @@ export function conversationActivity(state: AgentReplicaState, connection: Remot
   // As the Host's activity frame says it: idle with background work running is in the background (conversation-column V28).
   const activity = sessionStateWithBackground(agent.status === 'closed' || agent.status === 'failed' ? agent.status
     : agent.pendingInteractions.length || agent.status === 'waiting' ? 'waiting'
-    : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status, agent.runtimeInfo.backgroundTasks);
+    : agent.activeTurn || agent.status === 'running' ? 'running' : agent.status, agent.runtimeInfo.backgroundTasks, agent.runtimeInfo.childSessions);
   const background = agent.attention?.background;
   const timeline = state.timeline;
   const cursor = agent.attention?.cursor ?? (timeline.initialized && timeline.epoch ? { epoch: timeline.epoch, seq: timeline.nextSeq - 1 } : undefined);

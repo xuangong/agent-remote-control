@@ -70,3 +70,12 @@ it('accepts no ordinary Team: a Team is a task, a link, a bot\'s inbox or a room
   expect(isTeam(ordinaryTeam())).toBe(false);
   expect(isTeam({ ...ordinaryTeam(), link: { assistants: ['coordinator', 'reviewer'], recent: [] } })).toBe(false);
 });
+
+it('accepts a bounded native child sample without prompts or raw thread identities', () => {
+  const presence = { action: 'presence', teamId: 'team', memberId: 'main', activity: 'idle' };
+  const run = { key: 'a'.repeat(32), elapsedMs: 120_001 };
+  expect(isTeamHostCall({ ...presence, nativeRuns: [run] })).toBe(true);
+  expect(isTeamHostCall({ ...presence, nativeRuns: [] })).toBe(true);
+  for (const nativeRuns of [[{ ...run, key: 'thread' }], [{ ...run, elapsedMs: -1 }], [{ ...run, prompt: 'private' }], Array(51).fill(run)])
+    expect(isTeamHostCall({ ...presence, nativeRuns })).toBe(false);
+});

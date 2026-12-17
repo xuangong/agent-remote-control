@@ -79,6 +79,7 @@ export const AgentChildSession = Strict({
   description: Type.Optional(Type.String()),
   createdAt: NonEmptyString,
   updatedAt: Type.Optional(NonEmptyString),
+  activeRun: Type.Optional(Strict({ id: NonEmptyString, startedAt: NonEmptyString })),
   parentTurnId: Type.Optional(NonEmptyString),
   parentCallId: Type.Optional(NonEmptyString),
   status: AgentStatus,

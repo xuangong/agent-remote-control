@@ -35,3 +35,13 @@ it('goes away when the last running task ends', async () => {
   await rerender(container, <BackgroundTasksLine tasks={undefined} now={now} />);
   expect(container.querySelector('.agent-background-line')).toBeNull();
 });
+
+it('shows only live working children and times the current run, independent of the parent', async () => {
+  const child = { nativeSessionId: 'child', title: 'Review', status: 'running', observation: 'live', createdAt: '2026-12-13T11:00:00.000Z',
+    activeRun: { id: 'next', startedAt: '2026-12-13T12:07:00.000Z' } } as const;
+  const container = await render(<BackgroundTasksLine tasks={undefined} childrenInFlight={[child, { ...child, observation: 'saved_history' }]} now={now} />);
+  expect(container.querySelector('summary')!.textContent).toBe('1 running in the background');
+  expect(container.querySelector('[data-native-child]')!.textContent).toBe('ReviewNative agent · 3 min · Running');
+  await rerender(container, <BackgroundTasksLine tasks={undefined} childrenInFlight={[{ ...child, status: 'idle' }]} now={now} />);
+  expect(container.querySelector('details')).toBeNull();
+});

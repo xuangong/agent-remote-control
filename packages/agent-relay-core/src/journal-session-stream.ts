@@ -261,7 +261,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
     if (!activitySnapshot) return;
     const background = activitySnapshot.attention?.background;
     const status = activityStatus(activitySnapshot);
-    const tasks = tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks) : 0;
+    const tasks = tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks, activitySnapshot.runtimeInfo.childSessions) : 0;
     const payload = {
       agentId: publicAgentId, status,
       ...(activityCursor ? { cursor: activityCursor } : {}),
@@ -293,7 +293,7 @@ export function createJournalSessionStream(options: JournalSessionStreamOptions)
       status: activityStatus(activitySnapshot),
       background: background ? { id: background.id, kind: background.kind, status: background.status } : undefined,
       // Background work starting or ending changes what the observer shows (conversation-column V28).
-      tasks: tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks) : 0,
+      tasks: tellsTasks ? runningBackgroundTasks(activitySnapshot.runtimeInfo.backgroundTasks, activitySnapshot.runtimeInfo.childSessions) : 0,
     });
     if (state !== lastStatus) publishActivity();
     else scheduleActivity();

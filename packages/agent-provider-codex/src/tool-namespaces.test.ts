@@ -120,8 +120,10 @@ it('opens the session without the MCP server when the user\'s Codex config alrea
 it.each([false, true])('keeps role tools but removes shell and native writes for coordination (resume %s)', async resume => {
   const h = await harness(resume, [namespace('ok')], { declared: ['agent_remote'], execution: 'coordinate' });
   try {
-    expect(h.native.requests.find(r => r.method === (resume ? 'thread/resume' : 'thread/start'))?.params).toMatchObject({
-      config: { 'features.shell_tool': false, 'features.multi_agent': false }, sandbox: 'read-only', approvalPolicy: 'never',
+    const params = h.native.requests.find(r => r.method === (resume ? 'thread/resume' : 'thread/start'))?.params;
+    expect(params?.config).not.toHaveProperty('features.multi_agent');
+    expect(params).toMatchObject({
+      config: { 'features.shell_tool': false, 'features.sleep_tool': false }, sandbox: 'read-only', approvalPolicy: 'never',
     });
     expect(await h.call({ namespace: 'agent_remote', tool: 'call_for_support', arguments: { role: 'worker' } })).toMatchObject({ success: true });
   } finally { await h.close(); }

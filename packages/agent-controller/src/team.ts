@@ -11,7 +11,7 @@ import { botInstructions, executionInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -97,6 +97,17 @@ function pendingInteraction(state: AgentSnapshotPayload): string | undefined {
   const words = [request.summary || request.title || request.message || 'It waits for the person to answer a request.', what].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   return words.length > TASK_TOLD_LIMIT ? `${words.slice(0, TASK_TOLD_LIMIT - 1)}…` : words;
 }
+function nativeActivity(state: AgentSnapshotPayload | undefined, deliveries: readonly TeamMessage[]) {
+  if (!state || (state.runtimeInfo.connection && state.runtimeInfo.connection.state !== 'connected')) return {};
+  const nativeRuns = runningNativeChildren(state.runtimeInfo.childSessions).flatMap(child => {
+    const run = child.activeRun;
+    if (!run || !Number.isFinite(Date.parse(run.startedAt))) return [];
+    const key = createHash('sha256').update(JSON.stringify([child.nativeSessionId, run.id])).digest('hex').slice(0, 32);
+    return [{ key, elapsedMs: Math.min(7 * 24 * 60 * 60_000, Math.max(0, Date.now() - Date.parse(run.startedAt))) }];
+  }).slice(0, 50);
+  return nativeRuns.length || deliveries.some(item => nativeNoticeKey(item.text)) ? { nativeRuns } : {};
+}
+
 function idle(lease: RemoteHostSessionLease): boolean {
   const state = lease.agent.snapshot().payload;
   return state.status === 'idle' && state.activeTurn === null && !state.pendingInteractions.length && sessionOperationAvailability(state, 'send_message').allowed;
@@ -494,10 +505,15 @@ export class TeamRuntime implements SessionRole {
         if (record.seat.inbox && !current && this.access.liveSnapshot) {
           const state = this.access.liveSnapshot(member.providerId, member.nativeSessionId);
           const active = !!state?.activeTurn || !!state?.pendingInteractions.length;
-          const delivery = deliveries.some(item => active || item.status !== 'queued' || !parseTaskInputs(item.text)?.every(input => input.kind === 'busy'));
+          const native = nativeActivity(state, deliveries);
+          const delivery = deliveries.some(item => {
+            if (item.status !== 'queued') return true;
+            const key = nativeNoticeKey(item.text);
+            return key ? native.nativeRuns?.some(run => run.key === key) : active || !parseTaskInputs(item.text)?.every(input => input.kind === 'busy');
+          });
           if (!delivery) {
             const interaction = state && pendingInteraction(state), turnForMs = state && turnLength(state);
-            if (active || member.activity !== 'idle' || pending) await this.request({ action: 'presence', teamId: team.id, memberId: member.id,
+            if (active || member.activity !== 'idle' || pending || native.nativeRuns) await this.request({ action: 'presence', ...native, teamId: team.id, memberId: member.id,
               activity: active ? 'busy' : 'idle', ...(turnForMs === undefined ? {} : { turnForMs }), ...(interaction ? { interaction } : {}) }).catch(() => undefined);
             continue;
           }
@@ -535,7 +551,11 @@ export class TeamRuntime implements SessionRole {
               // A claim survived but its local effect boundary did not. Never infer it was unexecuted.
               await this.settle(team.id, member.id, message.id, { status: 'unknown', resolvedTarget: message.resolvedTarget, error: 'Delivery claim has no local receipt. Inspect this session before resolving.' }); continue;
             }
-            if (record.seat.inbox && idle(lease) && parseTaskInputs(message.text)?.every(input => input.kind === 'busy')) continue;
+            if (record.seat.inbox && message.status === 'queued') {
+              const key = nativeNoticeKey(message.text);
+              if (key ? !nativeActivity(lease.agent.snapshot().payload, deliveries).nativeRuns?.some(run => run.key === key)
+                : idle(lease) && parseTaskInputs(message.text)?.every(input => input.kind === 'busy')) continue;
+            }
             if (message.status !== 'queued' || team.status !== 'active' || !availableDelivery(lease, message.steer === true, false)) continue;
             // A queued acknowledgement reaches a seat with the input it waited for, so a worker takes them together as a main session does.
             if (member.role === 'requester' || team.messages.some(item => item.to === member.id && item.ack && item.status === 'queued')) {
@@ -547,7 +567,8 @@ export class TeamRuntime implements SessionRole {
           const interaction = working || record.seat.inbox ? pendingInteraction(lease.agent.snapshot().payload) : undefined;
           const busy = !idle(lease), stepForMs = busy && record.seat.inbox ? Math.max(0, Date.now() - (held.stepAt ?? Date.now())) : undefined;
           const turnForMs = busy && record.seat.inbox ? turnLength(lease.agent.snapshot().payload) : undefined;
-          if (!dispatched) await this.request({ action: 'presence', teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }), ...(turnForMs === undefined ? {} : { turnForMs }) });
+          const native = record.seat.inbox ? nativeActivity(lease.agent.snapshot().payload, deliveries) : {};
+          if (!dispatched) await this.request({ action: 'presence', ...native, teamId: team.id, memberId: member.id, activity: busy ? 'busy' : 'idle', ...(interaction ? { interaction } : {}), ...(stepForMs === undefined ? {} : { stepForMs }), ...(turnForMs === undefined ? {} : { turnForMs }) });
         } catch { /* Pending records remain durable; next poll retries reads and receipts, never uncertain effects. */ }
       }
       for (const batch of updates.values()) {
@@ -636,6 +657,12 @@ export class TeamRuntime implements SessionRole {
    * receipt made durable before the one native call; they settle together.
    */
   private async dispatch(items: Delivery[], lease: RemoteHostSessionLease, target: NativeSessionRef) {
+    // A child may finish while other seats in this batch are being polled.
+    items = items.filter(({ message, record }) => {
+      const key = record.seat.inbox && nativeNoticeKey(message.text);
+      return !key || nativeActivity(lease.agent.snapshot().payload, []).nativeRuns?.some(run => run.key === key);
+    });
+    if (!items.length) return;
     const first = items[0]!, seat = first.record.seat;
     // Tasks, links, rooms and inboxes deliver between turns: steering races a turn that is ending, and their work does not need it. Input
     // the Relay marks steer (a mission its chief set) joins a running turn where the agent takes input mid-turn. The Relay frames what a bot reads.

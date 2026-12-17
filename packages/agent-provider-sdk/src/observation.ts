@@ -80,6 +80,8 @@ export interface AgentChildSession {
   createdAt: string;
   /** When the child last did something, as far as the provider knows: its last transcript write or forwarded frame, or when it ended. */
   updatedAt?: string;
+  /** The native child turn, stable through a reconnect. */
+  activeRun?: { id: string; startedAt: string };
   parentTurnId?: string;
   parentCallId?: string;
   status: 'starting' | 'idle' | 'running' | 'waiting' | 'failed' | 'closed';

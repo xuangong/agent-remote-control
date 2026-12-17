@@ -13,6 +13,7 @@ export interface CodexThreadSession {
   receiveRequest(method: string, params: unknown, id: string | number): Promise<unknown>;
   receiveTermination(error: Error): void;
   notifyChildrenChanged(): void;
+  childRun?(): AgentChildSession['activeRun'];
   childActivityStatus(): AgentRuntimeInfo['status'];
   prepareObservation(): Promise<void>;
   markHistoryRefreshNeeded(uncertain?: boolean): void;
@@ -97,7 +98,7 @@ export class CodexSessionRuntime {
 
   childSessions(parentId: string): AgentChildSession[] {
     return [...this.children.values()].filter(child => child.parentId === parentId)
-      .sort((a, b) => a.discoveryOrder - b.discoveryOrder).map(({ descriptor }) => ({ ...descriptor }));
+      .sort((a, b) => a.discoveryOrder - b.discoveryOrder).map(({ descriptor }) => ({ ...descriptor, ...(descriptor.activeRun ? { activeRun: { ...descriptor.activeRun } } : {}) }));
   }
 
   async openChild(parentId: string, childId: string): Promise<CodexThreadSession> {
@@ -112,7 +113,10 @@ export class CodexSessionRuntime {
     const child = this.children.get(id);
     if (!child?.session) return;
     const status = child.session.childActivityStatus();
-    if (child.descriptor.status === status) return;
+    const run = status === 'running' ? child.session.childRun?.() : undefined;
+    if (child.descriptor.status === status && child.descriptor.activeRun?.id === run?.id) return;
+    if (run) child.descriptor.activeRun = run;
+    else delete child.descriptor.activeRun;
     child.descriptor.status = status;
     child.descriptor.observation = status === 'closed' ? 'saved_history' : 'live';
     this.sessions.get(child.parentId)?.notifyChildrenChanged();
@@ -137,6 +141,8 @@ export class CodexSessionRuntime {
       if (child.historyState === 'uncertain' || child.requiresRefresh) entry.session.markHistoryRefreshNeeded(child.historyState === 'uncertain');
       this.sessions.set(id, entry.session);
       descriptor.status = entry.session.childActivityStatus();
+      const run = entry.session.childRun?.();
+      if (descriptor.status === 'running' && run) descriptor.activeRun = run;
     }
     this.sessions.get(parentId)?.notifyChildrenChanged();
   }

@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox';
-import type { AgentBackgroundTask } from './snapshot.js';
+import type { AgentBackgroundTask, AgentChildSession } from './snapshot.js';
 import { withFallback } from './tolerant-read.js';
 
 /**
@@ -33,15 +33,20 @@ export function sessionReminder(before: SessionActivityState | undefined, state:
 }
 
 /**
- * The state a session shows from its own state and its runtime's background work (`runtimeInfo.backgroundTasks`, the one source): a session whose
+ * The state a session shows from its own state and its runtime's background tasks and live children: a session whose
  * turn ended while a background task still runs is `background`, never `idle` (conversation-column V28). Every other state stands as it is.
  */
-export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): State | 'background' {
-  return state === 'idle' && runningBackgroundTasks(backgroundTasks) > 0 ? 'background' : state;
+export function sessionStateWithBackground<State extends string>(state: State, backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined, children?: readonly AgentChildSession[]): State | 'background' {
+  return state === 'idle' && runningBackgroundTasks(backgroundTasks, children) > 0 ? 'background' : state;
 }
 /** How many of a runtime's background tasks run now; a count already taken (an activity frame's `backgroundTasks`) is read as it is. */
-export function runningBackgroundTasks(backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined): number {
-  return typeof backgroundTasks === 'number' ? backgroundTasks : backgroundTasks?.filter(task => task.status === 'running').length ?? 0;
+export function runningBackgroundTasks(backgroundTasks: readonly Pick<AgentBackgroundTask, 'status'>[] | number | undefined, children?: readonly AgentChildSession[]): number {
+  const native = runningNativeChildren(children).length;
+  return Math.min(1000, native + (typeof backgroundTasks === 'number' ? backgroundTasks : backgroundTasks?.filter(task => task.status === 'running').length ?? 0));
+}
+
+export function runningNativeChildren(children: readonly AgentChildSession[] | undefined) {
+  return children?.filter(child => child.observation === 'live' && child.status === 'running') ?? [];
 }
 
 /** A Controller confirms every state it knows at least this often. */

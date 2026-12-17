@@ -472,3 +472,19 @@ describe('Codex native children', () => {
   });
 
 });
+
+it('restores the live run clock from the thread and retires it only when that child finishes', async () => {
+  const h = await harness();
+  try {
+    h.addChild();
+    Object.assign(h.threads.get('child')!, { turns: [{ id: 'run', status: 'inProgress', startedAt: 123, items: [] }] });
+    h.spawn();
+    const current = async () => (await h.parent.runtimeInfo()).childSessions?.[0];
+    await expect.poll(current).toMatchObject({ activeRun: { id: 'run', startedAt: '1970-01-01T00:02:03.000Z' } });
+    h.notify('turn/completed', { threadId: 'parent', turn: { id: 'origin', status: 'completed', items: [] } });
+    expect((await current())?.activeRun?.id).toBe('run');
+    h.notify('turn/completed', { threadId: 'child', turn: { id: 'run', status: 'completed', items: [] } });
+    await expect.poll(current).toMatchObject({ status: 'idle' });
+    expect((await current())?.activeRun).toBeUndefined();
+  } finally { await h.parent.dispose(); }
+});

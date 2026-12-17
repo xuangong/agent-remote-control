@@ -38,6 +38,10 @@ export const TeamHostCall = Type.Union([
   Type.Object({ action: Type.Literal('presence'), teamId: id, memberId: id, activity: withFallback(enumOf('idle', 'busy', 'unknown'), 'unknown'),
     // A task worker's pending native interaction, which only the person answers.
     interaction: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_TOLD_LIMIT })),
+    // Complete live child-turn sample. Keys are opaque and no child prompt travels.
+    nativeRuns: Type.Optional(Type.Array(Type.Object({
+      key: Type.String({ pattern: '^[a-f0-9]{32}$' }), elapsedMs: Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 }),
+    }, object), { maxItems: 50 })),
     // While busy: how long since the session last did anything, the length of its current step so far.
     stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })),
     // While busy: how long the session's current turn has run, as its runtime says; a turn a Controller restart ended never counts in it.

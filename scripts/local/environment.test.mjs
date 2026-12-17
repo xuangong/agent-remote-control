@@ -82,3 +82,8 @@ test('journal limits come only from a valid ARC_LOCAL_JOURNAL_LIMITS with journa
   assert.throws(refused('{"sessionBytes":1.5}'), /positive whole number/);
   assert.throws(refused('{"sessionBits":8}'), /no limit named sessionBits/);
 });
+
+test('only the explicit local Codex switch restricts discovery', () => {
+  assert.equal(controllerEnvironment({ ARC_LOCAL_CODEX_ONLY: '1' }, instance).AGENT_HOST_CODEX_ONLY, '1');
+  assert.equal(controllerEnvironment({ AGENT_HOST_CODEX_ONLY: '1' }, instance).AGENT_HOST_CODEX_ONLY, undefined);
+});

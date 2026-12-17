@@ -6,7 +6,7 @@ import { result } from './invariants/types.js';
 import { runExitCode, scenarioStatus, summarize, writeReport, type RunReport, type ScenarioReport } from './report.js';
 
 const scenario = (extra: Partial<ScenarioReport> = {}): ScenarioReport => ({ scenario: 'M1', title: 'Bad network', status: 'passed', seed: 7, startedAt: 'now', durationMs: 61_000, schedule: [], measurements: {}, invariants: [], findings: [], ...extra });
-const run = (scenarios: ScenarioReport[]): RunReport => ({ format: 'arc-smoke-report-1', startedAt: '2026-11-18', mode: 'quick', commit: 'abc123', build: 'clean', node: 'v22', scenarios, sessions: [] });
+const run = (scenarios: ScenarioReport[]): RunReport => ({ format: 'arc-smoke-report-1', startedAt: '2026-11-18', profile: 'codex', mode: 'quick', commit: 'abc123', build: 'clean', node: 'v22', scenarios, sessions: [] });
 
 describe('run exit code', () => {
   it('is non-zero when a scenario failed a check or errored, zero when every scenario passed, was not exercised or deferred', () => {

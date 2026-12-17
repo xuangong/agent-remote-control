@@ -13,7 +13,7 @@
 // timing-baseline.json release asset, else its receipt on this machine), and one that rose by more than 20 ms is a warning too.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { keepDisplayAwake } from './lib/display-awake.mjs';
 import { DEFAULT_LIMITS, runSchedule, tierCommand, withWorkerCeilings } from './lib/gate-scheduler.mjs';
 import { processTreeMiB, readMachine } from './lib/machine-state.mjs';
-import { describeBudgets, describeGate, planGate, releasedBase, scopeTiers, selectTiers, timingBudgets } from './lib/release-gate.mjs';
+import { describeBudgets, describeGate, planGate, releasedBase, scopeTiers, selectTiers, smokeEvidence, timingBudgets } from './lib/release-gate.mjs';
 import { packageFiles, readModules, workspacePackages } from './lib/test-selection.mjs';
 import { compareWithLastRelease, downloadJson } from './lib/timing-baseline.mjs';
 
@@ -102,13 +102,23 @@ function launch(tier, { workers }) {
   const handle = { pid: undefined, logPath };
   const done = (async () => {
     let code = 0;
-    // Smoke restarts the instance with journals on; afterwards it is stopped if it was stopped, else restarted as a normal run.
-    const wasRunning = tier.id === 'smoke' && spawnSync('pnpm', ['local', 'status'], { cwd: root, stdio: 'ignore' }).status === 0;
-    for (const step of stepsOf(tier, workers)) {
-      code = await run(step, log, tier.deadlineMs, child => { handle.pid = child.pid; });
-      if (code !== 0) break;
+    // A private local instance keeps faults and provider discovery away from the developer's running instance.
+    const directory = tier.id === 'smoke' ? mkdtempSync('/tmp/arc-smoke-') : undefined;
+    const bin = directory && join(directory, 'bin');
+    const env = directory ? { ARC_LOCAL_ROOT: directory, ARC_LOCAL_BIN_DIR: bin, ARC_LOCAL_INSTANCE: '', PATH: `${bin}:${process.env.PATH}` } : {};
+    const execute = step => run({ ...step, env: { ...step.env, ...env } }, log, tier.deadlineMs, child => { handle.pid = child.pid; });
+    try {
+      for (const step of stepsOf(tier, workers)) {
+        code = await execute(step);
+        if (code !== 0) break;
+      }
+    } finally {
+      if (directory) {
+        const stopped = await execute({ command: ['pnpm', 'local', 'down'] });
+        if (!stopped) rmSync(directory, { recursive: true, force: true });
+        else { log.write(`Failed to stop the smoke instance under ${directory}\n`); code ||= stopped; }
+      }
     }
-    if (tier.id === 'smoke') await run({ command: ['pnpm', 'local', wasRunning ? 'up' : 'down'] }, log, tier.deadlineMs, child => { handle.pid = child.pid; });
     await new Promise(finish => log.end(finish));
     if (code !== 0 && !serial) {
       const tail = readFileSync(logPath, 'utf8').split('\n').slice(-40).join('\n');
@@ -136,7 +146,8 @@ for (const result of results) console.log(`  ${result.tier.padEnd(16)} exit ${re
 for (const id of notStarted) console.log(`  ${id.padEnd(16)} not started`);
 console.log(`  wall time ${Math.round((Date.now() - started) / 1000)} s; lowest available memory ${(observed.minAvailableMiB / 1024).toFixed(1)} GiB; worst pressure ${observed.worstPressure}`);
 const smokeReport = join(smokeDirectory, 'report.json');
-const budgets = existsSync(smokeReport) ? timingBudgets(JSON.parse(readFileSync(smokeReport, 'utf8'))) : [];
+const report = existsSync(smokeReport) ? JSON.parse(readFileSync(smokeReport, 'utf8')) : undefined;
+const budgets = timingBudgets(report);
 let comparedWith;
 if (budgets.length) {
   const { lines, warnings } = describeBudgets(budgets);
@@ -165,6 +176,7 @@ const sha256 = path => existsSync(path) ? createHash('sha256').update(readFileSy
 const playwright = (() => { try { return JSON.parse(readFileSync(join(root, 'packages/agent-remote-lab/node_modules/@playwright/test/package.json'), 'utf8')).version; } catch { return null; } })();
 const receipt = {
   version: 1, commit: head, tree: git('rev-parse', `${head}^{tree}`), dirty: Boolean(git('status', '--porcelain', '--untracked-files=no')), base, baseCommit, plan: plan.tiers.map(tier => tier.id), browsers, covers, deferred, maxCores: limits.maxCores ?? null, budgets, ...(comparedWith ? { comparedWith } : {}),
+  ...(covers.includes('smoke') ? { smoke: smokeEvidence(report) } : {}),
   tiers: results.map(result => ({ tier: result.tier, code: result.code, seconds: result.seconds, logSha256: sha256(logOf(result.tier)) })),
   machine: { platform: platform(), release: release(), arch: arch(), node: process.versions.node, playwright }, finishedAt: new Date().toISOString(),
 };

@@ -68,6 +68,7 @@ export async function runRestartRound(context: RunContext, plan: RoundPlan, reco
         if (!reached) await probe.page.waitForTimeout(250);
       }
       measurements.faultLandedMidTurn = reached;
+      if (!reached) throw new Error(`${label}: no mid-turn evidence before the 90 s deadline.`);
       if (plan.phase === 'tool-call') await probe.page.waitForTimeout(1500);
       recorder.mark(plan.marker, { phase: plan.phase });
       schedule.push({ t: recorder.clock(), action: plan.marker, detail: { provider: plan.provider, phase: plan.phase } });

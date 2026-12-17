@@ -40,7 +40,7 @@ describe('a scenario that does not finish', () => {
     expect(report.note).not.toContain(' at ');
     expect(transcript?.name).toBe('M4.transcript.jsonl');
     expect(report.transcript).toBe('M4.transcript.jsonl');
-    const text = summarize({ format: 'arc-smoke-report-1', startedAt: 'now', mode: 'quick', commit: 'abc', build: 'clean', node: 'v22', scenarios: [report], sessions: [] });
+    const text = summarize({ format: 'arc-smoke-report-1', startedAt: 'now', profile: 'codex', mode: 'quick', commit: 'abc', build: 'clean', node: 'v22', scenarios: [report], sessions: [] });
     expect(text).toContain('stuck in "opening page 3 of hostQuota"');
   });
 

@@ -42,7 +42,7 @@ async function fakeRelay() {
 function startController(root: string, port: number, supervisor: 'systemd' | undefined): ChildProcess & { output: string } {
   const child = spawn(process.execPath, [resolve('dist/cli.js'), '_serve'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, AGENT_HOST_STATE_DIR: root, AGENT_HOST_WORKSPACE: root, AGENT_HOST_SERVER: `http://127.0.0.1:${port}`, AGENT_HOST_REMOTE_KEY: 'maintenance-fixture-key',
-      AGENT_HOST_PROVIDERS: 'codex', AGENT_HOST_CODEX: join(root, 'codex.cjs'), AGENT_HOST_CODEX_CONNECTION: 'private', AGENT_HOST_OPENCODE_URL: 'http://127.0.0.1:1', AGENT_HOST_OPENCODE_AUTO_START: '0',
+      AGENT_HOST_PROVIDERS: 'codex', AGENT_HOST_CODEX_ONLY: '1', AGENT_HOST_CODEX: join(root, 'codex.cjs'), AGENT_HOST_CODEX_CONNECTION: 'private', AGENT_HOST_OPENCODE_URL: 'http://127.0.0.1:1', AGENT_HOST_OPENCODE_AUTO_START: '0',
       AGENT_HOST_SUPERVISOR: supervisor, AGENT_HOST_LAUNCHD: undefined, AGENT_HOST_LAUNCHER: undefined, AGENT_HOST_MANAGED_UPDATES: undefined } }) as ChildProcess & { output: string };
   child.output = '';
   child.stdout!.on('data', data => { child.output += data; }); child.stderr!.on('data', data => { child.output += data; });

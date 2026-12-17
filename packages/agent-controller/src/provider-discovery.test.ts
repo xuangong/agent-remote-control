@@ -367,3 +367,18 @@ it('refuses a saved executables map that is not paths by provider', async () => 
   await writeFile(join(stateDir, 'provider-settings.json'), JSON.stringify({ disabled: [], executables: { claude: 5 } }));
   await expect(createHostProviderDiscovery({ stateDir, env: {}, create: vi.fn() })).rejects.toThrow('refusing to discard');
 });
+
+it('never probes another native CLI when restricted to Codex, including refresh and executable checks', async () => {
+  const create = vi.fn(async (id: string) => registration(id));
+  const executables = { list: vi.fn(), validate: vi.fn() };
+  const manager = await createHostProviderDiscovery({ stateDir: await root(), env: { AGENT_HOST_CODEX_ONLY: '1' }, create, executables });
+  await manager.refresh();
+  expect(create.mock.calls).toHaveLength(1);
+  expect(create.mock.calls[0]?.[0]).toBe('codex');
+  expect(manager.snapshot().providers.filter(item => item.state === 'enabled').map(item => item.providerId)).toEqual(['codex']);
+  await manager.control({ method: 'GET', path: '/remote/provider-executable?providerId=claude' });
+  await manager.control({ method: 'POST', path: '/remote/provider-executable', body: JSON.stringify({ providerId: 'claude', path: '/bin/claude', revision: manager.snapshot().revision }) });
+  expect(executables.list).not.toHaveBeenCalled();
+  expect(executables.validate).not.toHaveBeenCalled();
+  await manager.stop();
+});

@@ -43,7 +43,7 @@ if (needsJournals.length > 0 && process.env.ARC_LOCAL_JOURNALS === '0') {
 await ensureCommandLineSignedIn({ checkout });
 const { context, close } = await createRunContext({ checkout, seed, quick, runDirectory, log });
 const info = JSON.parse(execFileSync('agent-remote-controller-dev', ['--build-info'], { cwd: checkout, encoding: 'utf8' }));
-const run: RunReport = { format: 'arc-smoke-report-1', startedAt: new Date().toISOString(), mode: quick ? 'quick' : 'full', commit: git('rev-parse', '--short=12', 'HEAD'),
+const run: RunReport = { format: 'arc-smoke-report-1', startedAt: new Date().toISOString(), profile: context.providers.profile, mode: quick ? 'quick' : 'full', commit: git('rev-parse', '--short=12', 'HEAD'),
   build: `running ${String(info.build?.revision).slice(0, 12)}${info.build?.dirty ? ' (dirty)' : ''}`, node: process.version, scenarios: [], sessions: [] };
 const transcripts: Record<string, string> = {};
 try {

@@ -6,6 +6,7 @@
   "description": "Independent agent session control and protocol workbench.",
   "scripts": {
     "smoke": "node scripts/run-smoke.mjs",
+    "smoke:claude": "node scripts/run-smoke.mjs --with-claude",
     "smoke:quick": "node scripts/run-smoke.mjs --quick",
     "timing:compare": "node scripts/timing-compare.mjs",
     "test:installer:windows": "node scripts/run-tests.mjs installer-windows",

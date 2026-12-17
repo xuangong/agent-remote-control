@@ -100,7 +100,7 @@ pnpm --filter @orchardworks/agent-remote-lab exec playwright install chromium
 
 ### Smoke runs
 
-`pnpm smoke:quick` and `pnpm smoke` run real Claude Code and Codex sessions on this checkout's instance under faults: a
+`pnpm smoke:quick` and `pnpm smoke` run real Codex sessions on this checkout's instance under faults: a
 proxy that adds latency, jitter, loss, a bandwidth cap, half-open sockets and offline periods, and restarts of the instance
 mid-turn. They check the invariants of the
 [test architecture](superpowers/specs/2026-11-18-target-architecture-and-tests.md#57-smoke-tests) against the wire and the page and
@@ -108,13 +108,21 @@ write `.arc-local/smoke/<date>/report.json`, a `summary.txt` and the wire transc
 never gate a task and are not part of `pnpm test`.
 
 ```bash
-pnpm local up                             # the instance the run uses, with journals (the default); a restart fault runs `up --no-build`
+ARC_LOCAL_CODEX_ONLY=1 pnpm local up       # limit native discovery from the first start
 pnpm smoke:quick                           # M1, M2, M4 and M7 in a few minutes
 pnpm smoke M3 --seed 7 --rounds 4          # one scenario, a replayable seed
 pnpm smoke M4 M5 --seed 7                  # quota pressure and 200 sessions: a scripted Host (no model turns) pairs with the instance; M4 restarts it with tiny journal limits and restores the defaults
 pnpm smoke M8 --duration 30                # the soak, in minutes (30 is the plan's length)
 pnpm smoke                                 # every scenario
 ```
+
+The default run limits native discovery to Codex on each restart. Use the same switch on the initial start to avoid
+other CLI version probes. A normal `pnpm local up` restores regular discovery. For optional cross-provider coverage,
+start normally and run `pnpm smoke:claude --quick` or `pnpm smoke:claude` for the original mixed matrix, including
+Claude transcript resume in full M6. Only this mixed profile accepts `--condition claude:300:0.02`.
+The default M1 runs both 300 ms / 2% conditions on separate Codex histories, five revisits each. The full matrix still
+covers 50, 300 and 1500 ms at 2% and 10% loss. M2 keeps SIGKILL and SIGTERM, M3 keeps both journal states, and M7
+uses a separate long Codex session. M4, M5 and M8 retain their scripted Hosts.
 
 A run drives only sessions it creates in the instance workspace and releases its Codex sessions at the end. The restart
 scenarios refuse to run while sessions it did not create are running or waiting, because the restart would interrupt them. A

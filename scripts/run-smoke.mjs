@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const args = process.argv.slice(2);
+// Every nested local restart inherits the same discovery policy.
+if (!args.includes('--with-claude')) process.env.ARC_LOCAL_CODEX_ONLY = '1';
 // A full run takes about two hours, half an hour of it M8's soak; each scenario has its own deadline inside.
 const outerDeadlineMs = (args.includes('--quick') ? 20 : 240) * 60_000;
 const tsx = join(root, 'packages/agent-e2e/node_modules/tsx/dist/cli.mjs');

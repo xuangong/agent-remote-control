@@ -49,6 +49,7 @@ export interface ScenarioReport {
 export interface RunReport {
   format: 'arc-smoke-report-1';
   startedAt: string;
+  profile: 'codex' | 'mixed';
   mode: 'quick' | 'full';
   commit: string;
   build: string;
@@ -73,7 +74,7 @@ const label: Record<InvariantStatus | ScenarioStatus, string> = { passed: 'PASS'
 
 /** A one-page text summary: one line per scenario and one per invariant, failures with their first violations. */
 export function summarize(run: RunReport): string {
-  const lines = [`Smoke ${run.mode} run at ${run.commit} (${run.build}), ${run.startedAt}`, ''];
+  const lines = [`Smoke ${run.mode} run (${run.profile}) at ${run.commit} (${run.build}), ${run.startedAt}`, ''];
   for (const scenario of run.scenarios) {
     lines.push(`${label[scenario.status].padEnd(6)} ${scenario.scenario}  ${scenario.title}  (${Math.round(scenario.durationMs / 1000)} s, seed ${scenario.seed})`);
     if (scenario.note) lines.push(`       ${scenario.note}`);

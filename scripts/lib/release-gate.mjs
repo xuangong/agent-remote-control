@@ -47,7 +47,7 @@ const VISUAL_TITLE = 'visual surfaces ';
  */
 const VISUAL_STEP = { part: 'visual', command: pnpm('test:components', 'e2e/components/visual-surfaces.spec.ts', '--project=chromium-desktop', '--update-snapshots=none'), env: { ARC_VISUAL_BASELINES: 'required' } };
 /** The smoke run needs the local instance with journals on; the script sets that itself and restores the instance afterwards. */
-const SMOKE_ENVIRONMENT = { ARC_LOCAL_JOURNALS: '1' };
+const SMOKE_ENVIRONMENT = { ARC_LOCAL_JOURNALS: '1', ARC_LOCAL_CODEX_ONLY: '1' };
 
 /**
  * The plan for a change: `{ touched, full, tiers }`; each tier has an id, the reason it runs, its commands (`steps`, argv arrays
@@ -56,7 +56,7 @@ const SMOKE_ENVIRONMENT = { ARC_LOCAL_JOURNALS: '1' };
  * - A client or protocol change (or a root manifest) runs every tier: components, preview, all flows in both browsers.
  *   The component and preview tiers render the client on builder states without a Relay or Controller, so only these changes reach them.
  * - A Relay or Controller change runs only the flow files whose id a changed module names in modules.json, and none if no flow does.
- *   Smoke runs for a client or Relay change.
+ *   Smoke runs for a client, Relay or smoke harness change.
  * - A changed flow file runs itself; other changes under agent-e2e/flows or stack run every flow.
  * `files` are all files under `packages/`; `flowFiles` are the file names in packages/agent-e2e/flows; `force` is `--full`.
  */
@@ -92,9 +92,10 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
     const webkitFilters = selection ? [...new Set(selection.filter(name => !CHROMIUM_ONLY_FLOWS.includes(flowIdOf(name))).map(name => `flows/${name.split('-')[0]}-`))].sort() : [];
     if (!selection || webkitFilters.length) tiers.push({ id: 'e2e-webkit', why: flowWhy, steps: [[...pnpm('test:e2e:flows'), ...webkitFilters]], env: { E2E_BROWSER: 'webkit' }, deadlineMs: 10 * 60_000 });
   }
-  if (force || touched.client || touched.relay) {
+  const smokeChanged = changed.some(path => path.startsWith('packages/agent-e2e/smoke/') || path === 'scripts/run-smoke.mjs');
+  if (force || touched.client || touched.relay || smokeChanged) {
     tiers.push({
-      id: 'smoke', why: `${force ? '--full' : touched.client ? 'client' : 'Relay'} changed: the local instance with journals on`, deadlineMs: 30 * 60_000,
+      id: 'smoke', why: `${force ? '--full' : touched.client ? 'client' : touched.relay ? 'Relay' : 'smoke harness'} changed: Codex in an isolated local instance with journals on`, deadlineMs: 30 * 60_000,
       steps: [{ command: pnpm('local', 'up'), env: SMOKE_ENVIRONMENT }, { command: pnpm('smoke:quick'), env: SMOKE_ENVIRONMENT }],
     });
   }
@@ -210,6 +211,7 @@ export function receiptProblems(receipts, { head, tree, base }) {
     const failed = (receipt.tiers ?? []).filter(tier => tier.code !== 0).map(tier => tier.tier);
     if (failed.length) problems.push(`${name}: ${failed.join(', ')} did not pass.`);
     const results = new Set((receipt.tiers ?? []).map(tier => tier.tier));
+    if (results.has('smoke') && receipt.smoke?.profile !== 'codex') problems.push(`${name}: missing Codex smoke evidence.`);
     const unrecorded = [...new Set((receipt.covers ?? []).map(part => part.split(':')[0]))].filter(id => !results.has(id));
     if (unrecorded.length) problems.push(`${name}: covers ${unrecorded.join(', ')} but has no result for ${unrecorded.length > 1 ? 'them' : 'it'}.`);
   }
@@ -223,6 +225,17 @@ export function receiptProblems(receipts, { head, tree, base }) {
 
 /** Below this share of its budget left, a timing that still passes is a warning, so a slow drift shows before it fails. */
 export const HEADROOM_WARNING = 0.1;
+
+/** Only the complete quick run with real Codex sessions can certify the smoke tier. */
+export function smokeEvidence(report) {
+  const ids = ['M1', 'M2', 'M4', 'M7'];
+  if (report?.mode !== 'quick' || report.profile !== 'codex' || !report.sessions?.length ||
+    !report.sessions.every(session => session.provider === 'codex' && session.released) ||
+    !ids.every(id => report.scenarios?.some(item => item.scenario === id && item.status === 'passed'))) {
+    throw new Error('Expected a passing Codex quick smoke report with all sessions released.');
+  }
+  return { profile: report.profile, scenarios: ids, sessions: report.sessions.length };
+}
 
 /**
  * The timing budgets a smoke report measured (each scenario's `measurements.budgets`, `{ check, label, valueMs, budgetMs }`), with

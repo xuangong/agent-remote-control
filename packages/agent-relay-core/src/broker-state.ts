@@ -1,3 +1,4 @@
+import { validTeamHolds, type TeamHold } from './team-maintenance.js';
 import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
 import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState } from './broker-types.js';
@@ -26,6 +27,7 @@ import { compactTeamDeliveries, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, val
  * Ports: `now` (Clock), `onStateChange` (the account's `AccountStateStore` commit).
  */
 export interface BrokerState {
+  teamHolds: TeamHold[];
   readonly keys: Map<string, DeviceCredential>;
   readonly hosts: Map<string, Host>;
   readonly bindings: Map<string, Binding>;
@@ -114,7 +116,10 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   let commits: Promise<unknown> = Promise.resolve();
   const listeners: Array<() => void> = [];
 
+  const teamHolds = structuredClone(initialState?.teamHolds ?? []);
+  if (!validTeamHolds(teamHolds)) throw new Error('Invalid Team maintenance state.');
   const state: BrokerState = {
+    teamHolds,
     keys, hosts, bindings, nativeBindings, completedCreations,
     pairings: structuredClone(initialState?.pairings ?? []),
     revokedHosts: structuredClone(initialState?.revokedHosts),
@@ -140,7 +145,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
       catch (error) { throw new BrokerError(409, 'host_recovery_capacity', error instanceof Error ? error.message : 'Retained Host identities are unavailable.'); }
     },
     snapshot() {
-      return { teams: state.teams, ...(state.chainReceipts ? { chainReceipts: state.chainReceipts } : {}), ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
+      return { teams: state.teams, ...(state.teamHolds.length ? { teamHolds: state.teamHolds } : {}), ...(state.chainReceipts ? { chainReceipts: state.chainReceipts } : {}), ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
         ...(state.journalDeletions.length > 0 ? { journalDeletions: [...state.journalDeletions] } : {}), ...(options.keepsAssociations ? { associations: state.associations } : {}),
         pairings: structuredClone(state.pairings), previews: structuredClone(state.previews?.snapshot() ?? []), ...(options.keepsSharing ? { sharing: state.sharing.snapshot() } : {}),
         keys: [...keys].map(([key, value]) => [key, structuredClone(value)]),

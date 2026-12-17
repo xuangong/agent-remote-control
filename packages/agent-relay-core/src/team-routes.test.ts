@@ -71,3 +71,15 @@ describe('Team routes', () => {
     expect(run.done).toEqual(['ask Reviewer']);
   });
 });
+
+it('limits Team maintenance to the owner and serializes stale decisions', async () => {
+  const run = routeFixture();
+  const route = createTeamRoutes({ access: run.access, brokerState: run.state, teams: {} as never });
+  const path = '/v1/remote/teams/maintenance/h1', request = { action: 'drain', generation: 0 };
+  await expect(run.call(route, 'GET', path, undefined, 'guest')).rejects.toMatchObject({ status: 403 });
+  await expect(run.call(route, 'POST', path, request, 'owner', 'guest')).rejects.toMatchObject({ status: 403 });
+  await expect(run.call(route, 'GET', path)).resolves.toMatchObject({ body: { phase: 'open', generation: 0 } });
+  const attempts = await Promise.allSettled([run.call(route, 'POST', path, request), run.call(route, 'POST', path, request)]);
+  expect(attempts.map(item => item.status).sort()).toEqual(['fulfilled', 'rejected']);
+  await expect(run.call(route, 'GET', path)).resolves.toMatchObject({ body: { phase: 'drain', generation: 1 } });
+});

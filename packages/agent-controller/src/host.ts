@@ -80,7 +80,7 @@ import { type SessionCaller, type SessionCallResult } from './session-routes.js'
 import { CliError } from './command-output.js';
 import { createHostConversationFolders } from './host-conversation-folders.js';
 import { hostPrivateFolders } from './provider-private-folders.js';
-import { runHostRequest } from './host-command.js';
+import { dispatchHostRequest } from './host-command.js';
 import { InputImageStore, InputResourceStore, createAgentRemoteRelay, createRemoteHostUplinkClient, type AgentRemoteHttpResult, type RemoteHostUplinkClientOptions, RemoteHostCatalog, type RemoteHostControlRequest, type RemoteHostUplinkClient, type RemoteHostUplinkDiagnostic, type SessionWireAgent, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export type { AgentHostDirectory, AgentHostProviderRegistration, AgentHostRequestDiagnostic, AgentHostRuntime, AgentHostRuntimeOptions, AgentHostWorkspace } from './session-core/types.js';
@@ -244,20 +244,10 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       if (scope === 'session') return runtime.callSession(request, caller, options.forwardCommand ? (hostId, forwarded) => options.forwardCommand!('session', hostId, forwarded) : undefined);
       if (scope === 'role') return runtime.callRole(request, caller);
       if (scope !== 'host') return { error: { code: 'invalid_request', message: `Unknown command group: ${scope}.` } };
-      if (!request || typeof request !== 'object' || Array.isArray(request)) return { error: { code: 'invalid_request', message: 'The host command is invalid.' } };
-      const command = request as Record<string, unknown>, hostId = await registeredHostId();
-      // Choosing the program a coding agent runs is the owner's decision; a session's shell must not make it, here or on another Host.
-      if (caller.kind === 'session' && command.command === 'providers' && command.action === 'path') return { error: { code: 'forbidden', message: 'Only the owner can choose the executable of a coding agent, not a session.' } };
-      // A note edit made from the command line is the person's; a session records what it learned with update_host_note, under its own name.
-      if (caller.kind === 'session' && command.command === 'note' && command.action === 'set') return { error: { code: 'forbidden', message: 'Only the owner can set a Host note from the command line; a session writes it with the update_host_note tool.' } };
-      const named = typeof command.host === 'string' && !['self', 'local', hostId].includes(command.host) ? command.host : undefined;
-      // Only the Relay keeps the account's Hosts; another Host is reached through it.
-      if (named || command.command === 'list') {
-        if (!options.forwardCommand) return { error: { code: 'host_unreachable', message: 'Other Hosts are reachable through the Relay only.' } };
-        return options.forwardCommand('host', named ?? '', command);
-      }
+      const hostId = await registeredHostId();
       const parse = (result: AgentRemoteHttpResult) => { try { return { status: result.status, data: result.body ? JSON.parse(String(result.body)) : {} }; } catch { return { status: result.status, data: {} }; } };
-      return runHostRequest(command, {
+      return dispatchHostRequest(request, caller.kind, hostId, {
+        teamStatus: runtime.teamStatus, forwardCommand: options.forwardCommand,
         id: async () => hostId,
         host: async (method, path, body) => parse(await hostControl({ requestId: randomUUID(), method, path: `/remote/${path}`, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })),
         describe: async () => ({ ...(hostId ? { id: hostId } : {}), name: options.name, online: state === 'registered', providers: describeProviders(),
@@ -838,6 +828,11 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
       }
     } },
     warmView: () => warmKeeper.view(),
+    async teamStatus() {
+      if (!team) return undefined;
+      await Promise.all([team.ready, workInFlight?.ready]);
+      return { ...team.maintenanceStatus(), work: workInFlight?.maintenanceStatus() };
+    },
     // An owner-confirmed update closes admission immediately. Shutdown and the launcher bound cleanup time; session state must not indefinitely defer it.
     maintenanceAccess: {
       tracked: (hostId: string | undefined) => trackedProcesses(hostId),

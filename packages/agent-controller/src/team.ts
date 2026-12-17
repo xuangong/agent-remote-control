@@ -358,6 +358,25 @@ export class TeamRuntime implements SessionRole {
     if (!seat.member.nativeSessionId) throw new Error('Team recipient is not attached.');
     return { controllerId: this.access.controllerId, providerId: seat.member.providerId, nativeSessionId: seat.member.nativeSessionId };
   }
+  /** Inspect already resident sessions only. A missing live snapshot is unknown. */
+  maintenanceStatus() {
+    const seats = this.records.map(record => {
+      const { member, teamId } = record.seat;
+      const status = { teamId, memberId: member.id, creation: record.creation, reports: record.reports?.length ?? 0,
+        heldReports: record.heldReports?.length ?? 0, pendingIds: record.reports?.map(item => item.reportId), unsaved: this.unsaved.has(record), sending: this.reporting.has(record),
+        usagePending: this.needsUsage(record), goalApplied: record.goalApplied?.want };
+      try {
+        const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
+        const live = this.access.liveSnapshot?.(target.providerId, target.nativeSessionId);
+        const key = createHash('sha256').update(JSON.stringify([target.providerId, target.nativeSessionId])).digest('hex');
+        return { ...status, key, unsettled: this.hasUnsettledRecipient(target), live: live ? {
+          active: !!live.activeTurn, pending: live.pendingInteractions.length, goal: live.runtimeInfo.goal?.status,
+          background: live.runtimeInfo.backgroundTasks?.filter(task => task.status === 'running').length ?? 0, children: runningNativeChildren(live.runtimeInfo.childSessions).length,
+        } : null };
+      } catch { return { ...status, unresolved: true }; }
+    });
+    return { seats, chains: this.chainReports.maintenanceStatus(), creating: this.creations.size, claiming: this.claiming.size };
+  }
   hasUnsettledRecipient(target: NativeSessionRef): boolean {
     if (this.claiming.has(nativeSessionRefKey(target))) return true;
     return this.records.some(record => Object.values(record.receipts).some(receipt => {

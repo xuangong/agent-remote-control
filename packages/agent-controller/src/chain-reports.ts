@@ -74,6 +74,10 @@ export class ChainReports {
     try { await this.save(); } catch { this.warn(k); return; }
     void this.flush(k, s);
   }
+  maintenanceStatus() {
+    return Object.entries(this.streams).map(([key, stream]) => ({ key, pending: stream.pending.length,
+      acknowledged: stream.ids.length - stream.pending.length, lastAck: stream.ids[stream.ids.length - stream.pending.length - 1], sending: this.sending.has(key) }));
+  }
   blocked(owner: Owner) { return !!this.streams[key(owner)]?.pending.length; }
   retry() {
     for (const [k, s] of Object.entries(this.streams)) if (s.pending.length) void this.flush(k, s);

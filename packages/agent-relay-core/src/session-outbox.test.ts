@@ -102,3 +102,21 @@ it('survives a restart through the stored records', async () => {
   const restarted = createSessionOutbox(createRelayState(auth, { initial: decoded, async commit() {} }, () => {}, () => {}), { canQueue: () => true, ready: () => {} });
   expect(restarted.list('alice')).toEqual({ entries: [{ ...message(1), createdAt: 1_000, status: 'waiting' }] });
 });
+
+it('keeps held Team deliveries waiting across snapshot reload while unrelated chats still claim', async () => {
+  const initial = initialState(), broker = initial.tenants[0]!.broker;
+  const member = (id: string, nativeSessionId: string) => ({ id, hostId: 'host', providerId: 'codex', nativeSessionId,
+    role: 'requester' as const, name: id, responsibility: '', creation: 'ready' as const, activity: 'idle' as const, summary: '', updatedAt: 1 });
+  broker.teams = [{ id: 'team', operationId: 'create', revision: 1, source: { hostId: 'host', providerId: 'codex', nativeSessionId: 'thread', title: 'Project' },
+    title: 'Team', status: 'active', members: [member('one', 'thread'), member('two', 'another')], messages: [], createdAt: 1, updatedAt: 1,
+    link: { assistants: ['one', 'two'], recent: [] } }];
+  broker.teamHolds = [{ hostId: 'host', generation: 1, phase: 'drain' }];
+  const f = fixture(initial);
+  await f.outbox.create('alice', message(1));
+  await f.outbox.create('alice', { ...message(2), nativeSessionId: 'unrelated' });
+  const records = [...encodeHostedSnapshot(f.saved(), auth).records.values()];
+  const reload = fixture(decodeHostedSnapshot(records.map(record => record.manifest), records.flatMap(record => record.chunks), auth));
+  await expect(reload.outbox.hostCall('host', { action: 'claim', id: uuid(1) })).rejects.toMatchObject({ code: 'team_maintenance' });
+  await expect(reload.outbox.hostCall('host', { action: 'claim', id: uuid(2) })).resolves.toMatchObject({ status: 'delivering' });
+  expect(reload.outbox.list('alice').entries.find(entry => entry.id === uuid(1))?.status).toBe('waiting');
+});

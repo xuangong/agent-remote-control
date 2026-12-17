@@ -48,6 +48,9 @@ export class WorkInFlight {
   constructor(private readonly store: WorkInFlightStore, private readonly startedAt = Date.now()) {
     this.ready = this.load();
   }
+  maintenanceStatus() {
+    return { running: this.running.size, restartReports: this.reports.length, interruptedReplies: this.cuts.size };
+  }
   /** What the earlier run left running becomes a report of this restart; reports the Relay did not take yet stay. */
   private async load(): Promise<void> {
     const saved = parse(await this.store.read().catch(() => undefined));

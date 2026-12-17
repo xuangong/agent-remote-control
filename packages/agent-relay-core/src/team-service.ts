@@ -1,3 +1,4 @@
+import { held, fenced } from './team-maintenance.js';
 /**
  * Teams on the Relay: the `TeamBroker` wired to the Relay's saved state, with the account's chains beside it.
  *
@@ -97,6 +98,8 @@ export function createTeamService(ports: TeamServicePorts) {
     rebind: (bot, binding) => rebindBot(bot.botId, binding) } : undefined;
   const teams = new TeamBroker({ chains, unattended, library, ...(options.alertChain ? { alertChain: options.alertChain } : {}),
     resolveSession: resolveRole,
+    held: member => held(brokerState, member),
+    assertWriter(hostId) { if (fenced(brokerState, hostId)) throw new BrokerError(409, 'writer_fenced', 'Team writer is isolated.'); },
     hostNotes: botHostNotes(ports.hostNotes, () => brokerState.hosts.values()),
     places,
     scheduler,

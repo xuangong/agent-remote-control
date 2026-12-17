@@ -1,3 +1,4 @@
+import { teamInputHeld } from './team-maintenance.js';
 import { isOutboxHostCall, isOutboxRequest, OUTBOX_LIMIT, type OutboxDelivery, type OutboxEntries, type OutboxEntry, type OutboxHostCall } from '@orchardworks/agent-remote-protocol';
 import { MAX_OUTBOX, type HostedRelayState, type RelayState, type SavedOutboxEntry } from './state.js';
 
@@ -25,6 +26,11 @@ const deliveryOf = (entry: SavedOutboxEntry): OutboxDelivery => ({ id: entry.id,
 export function createSessionOutbox(state: RelayState, options: SessionOutboxOptions) {
   const now = options.now ?? Date.now;
   const saved = (snapshot: HostedRelayState = state.read()) => snapshot.outbox ?? [];
+  function paused(snapshot: HostedRelayState, entry: SavedOutboxEntry) {
+    const broker = snapshot.tenants.find(item => item.subject === entry.subject)?.broker;
+    if (!broker?.teamHolds?.length) return false;
+    return teamInputHeld({ teams: broker.teams ?? [], teamHolds: broker.teamHolds, hosts: new Map(broker.hosts.map(host => [host.id, host])) }, entry);
+  }
   function own(subject: string, id: string) {
     const entry = saved().find(item => item.id === id && item.subject === subject);
     if (!entry) throw new OutboxError(404, 'outbox_missing', 'This message is no longer in the outbox.');
@@ -80,7 +86,7 @@ export function createSessionOutbox(state: RelayState, options: SessionOutboxOpt
     async hostCall(hostId: string, call: unknown): Promise<unknown> {
       if (!isOutboxHostCall(call)) throw new OutboxError(400, 'invalid_outbox_call', 'Invalid outbox call.');
       const request = call as OutboxHostCall;
-      if (request.action === 'poll') return { entries: saved().filter(entry => entry.hostId === hostId && (entry.status === 'waiting' || entry.status === 'delivering')).map(deliveryOf) };
+      if (request.action === 'poll') return { entries: saved().filter(entry => entry.hostId === hostId && (entry.status === 'waiting' && !paused(state.read(), entry) || entry.status === 'delivering')).map(deliveryOf) };
       const entry = saved().find(item => item.id === request.id && item.hostId === hostId);
       if (request.action === 'claim') {
         if (!entry) throw new OutboxError(404, 'outbox_missing', 'This message is no longer in the outbox.');
@@ -90,6 +96,7 @@ export function createSessionOutbox(state: RelayState, options: SessionOutboxOpt
           const current = draft.outbox?.find(item => item.id === request.id && item.hostId === hostId);
           if (!current) throw new OutboxError(404, 'outbox_missing', 'This message is no longer in the outbox.');
           if (current.status !== 'waiting') throw new OutboxError(409, 'outbox_not_waiting', 'This message is not waiting.');
+          if (paused(draft, current)) throw new OutboxError(409, 'team_maintenance', 'Team input is paused for maintenance.');
           current.status = 'delivering'; current.claimedAt = now();
           claimed = { ...current };
         });

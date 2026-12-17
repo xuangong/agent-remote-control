@@ -29,6 +29,8 @@ import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost
 
 export interface TurnLedgers { receipts: Record<string, { id: string; sequence: number; chain: string }>; chains: BotChain[]; unattended: UnattendedState }
 export interface TeamBrokerPorts {
+  held?(member: { hostId: string; providerId: string; nativeSessionId?: string }): boolean;
+  assertWriter?(hostId: string): void;
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
   scheduler?: { setTimeout(callback: () => void, delayMs: number): unknown; clearTimeout(timer: unknown): void };
   resolveSession(hostId: string, providerId: string, anchorNativeId: string): NativeSessionRef;
@@ -457,7 +459,7 @@ export class TeamBroker {
   /** A Host's Team call; one that takes longer than `SLOW_HOST_CALL_MS` is logged with its action, so a slow path is named when the Relay is loaded. */
   async hostCall(hostId: string, call: TeamHostCall, assertCurrent: () => void = () => {}): Promise<unknown> {
     const started = Date.now();
-    try { return await this.hostCallOnce(hostId, call, assertCurrent); }
+    try { return await this.hostCallOnce(hostId, call, () => { assertCurrent(); this.ports.assertWriter?.(hostId); }); }
     finally {
       const ms = Date.now() - started;
       if (ms >= SLOW_HOST_CALL_MS) console.log(JSON.stringify({ event: 'team_host_call_slow', action: call.action, ms }));
@@ -477,7 +479,14 @@ export class TeamBroker {
     if (call.action === 'poll') {
       const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.
-        .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now));
+        .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now))
+        .map(team => {
+          const paused = team.members.filter(member => member.hostId === hostId && this.ports.held?.(member));
+          if (!paused.length) return team;
+          const task = team.task && paused.some(member => member.role === 'leader') && team.task.goal?.want === 'active'
+            ? { ...team.task, goalRevision: undefined } : team.task;
+          return { ...team, task, messages: team.messages.filter(message => message.status !== 'queued' || !paused.some(member => member.id === message.to)) };
+        });
       // A held input goes with the next input of its session, whichever team that input comes from.
       const sessionOf = (team: SavedTeam, memberId: string) => { const seat = team.members.find(item => item.id === memberId); return seat?.nativeSessionId ? `${seat.hostId}\n${seat.providerId}\n${seat.nativeSessionId}` : undefined; };
       const given = new Set(shown.flatMap(team => team.messages.filter(message => message.status === 'queued' && !heldInput(message, now)).map(message => sessionOf(team, message.to)).filter(key => key !== undefined)));
@@ -490,6 +499,8 @@ export class TeamBroker {
       await this.inboxes!.ensure(this.assistants.hostBots(hostId));
       return { bots: this.assistants.bots(hostId), library: { ...this.library.share(this.unattended.settings().timeZone) } };
     }
+    if ((call.action === 'create_sub_session' || call.action === 'send_to_sub_session' || call.action === 'sub_session_goal' && ['set', 'resume'].includes(call.op))
+        && this.ports.held?.({ hostId, ...call.owner })) fail('Delegation is paused for maintenance.');
     if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, this.delegation(call))); }
     if (call.action === 'send_to_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.sendSub(hostId, call)); }
     if (call.action === 'get_sub_session_status') return (this.bots ?? fail(unavailableAssistants)).subStatus(hostId, call);
@@ -502,7 +513,7 @@ export class TeamBroker {
       assertCurrent();
       const published: Array<() => void> = [];
       const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call,
-        (teams, team, usage) => this.chargeSubTurn(teams, team, usage, call, published));
+        (teams, team, usage) => { assertCurrent(); return this.chargeSubTurn(teams, team, usage, call, published); });
       for (const notify of published) notify();
       return result;
     }
@@ -600,6 +611,7 @@ export class TeamBroker {
         }
         if (call.action === 'claim') {
           active(team); if (message.status !== 'queued') fail('Message is already claimed.');
+          if (this.ports.held?.(self)) fail('Team delivery is paused for maintenance.');
           if (team.inbox?.paused) fail('The person paused this bot.');
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');

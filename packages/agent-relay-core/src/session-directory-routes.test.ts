@@ -59,3 +59,16 @@ describe('the request id of a page', () => {
     expect(await open('attach', {})).toEqual([undefined]);
   });
 });
+
+it('refuses a direct send to an isolated Team seat while another session remains available', async () => {
+  const run = setup();
+  run.host.providers = [{ providerId: 'codex', displayName: 'Codex', sessionCommands: true }];
+  run.state.teams = [{ members: [{ hostId: 'h1', providerId: 'codex', nativeSessionId: 'held' }] } as never];
+  run.state.teamHolds = [{ hostId: 'h1', generation: 2, phase: 'fenced' }];
+  const send = (id: string) => run.call(run.route, 'POST', '/v1/remote/hosts/h1/session/call',
+    { request: { command: 'send', target: 'h1/codex/' + id, text: 'Fixture' } });
+  await expect(send('held')).rejects.toMatchObject({ status: 409, code: 'team_maintenance' });
+  expect(run.calls).toHaveLength(0);
+  await expect(send('other')).resolves.toMatchObject({ status: 200 });
+  expect(run.calls).toHaveLength(1);
+});

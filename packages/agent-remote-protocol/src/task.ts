@@ -279,9 +279,11 @@ export function taskBriefText(input: { taskId: string; from: string; title: stri
   return [`[Sub-session ${input.taskId} · brief · from ${heading(input.from)}]`, `Task: ${heading(input.title)}`, ...(input.tag ? [input.tag] : []), ...(input.context ? [input.context.trimEnd()] : []), quoteFrames(input.brief),
     ...(input.goal ? [`Goal, which you keep working toward until it is met: ${quoteFrames(input.goal)}`, GOAL_ADVICE] : []), TASK_GUIDANCE.brief].join('\n');
 }
+// Keep the closing line stable so older readers still recognize the frame.
+const RESULT_ACTION = 'Act on the verified result this turn. Start the next authorized step yourself or dispatch it now. A report, plan or board edit alone does not start work. Check for work already started before retrying. Ask only for a necessary decision or permission, pause only that dependency and continue independent work. Record what actually started, finished or remains blocked. Mark parked items followUp=hold.';
 /** The owner's view of a result: the sub-session's summary, labelled with its name. */
 export function taskResultText(input: { taskId: string; outcome: TaskOutcome; title: string; summary: string; tag?: string; routine?: boolean }): string {
-  const text = taskUpdateText({ taskId: input.taskId, kind: input.outcome === 'finished' ? 'done' : input.outcome, label: input.title, body: input.summary, ...(input.tag ? { tag: input.tag } : {}) });
+  const text = taskUpdateText({ taskId: input.taskId, kind: input.outcome === 'finished' ? 'done' : input.outcome, label: input.title, body: input.routine ? input.summary : `${input.summary}\n${RESULT_ACTION}`, ...(input.tag ? { tag: input.tag } : {}) });
   return input.routine ? `${text.slice(0, text.lastIndexOf('\n'))}\n${ROUTINE_RESULT_GUIDANCE}` : text;
 }
 /** What a bot reads with the result of a routine's run that worked in a sub-session of its own: the sub-session has already ended. */
@@ -540,7 +542,8 @@ function parseOne(lines: string[]): TaskInput | undefined {
     if (!from || !title || lines.length < 4) return undefined;
     return { kind, taskId, from: from[1]!, title: title[1]!, brief: lines.slice(2, -1).join('\n') };
   }
-  const body = lines.slice(1, -1).join('\n');
+  const action = (kind === 'done' || kind === 'failed' || kind === 'interrupted') && lines.at(-2) === RESULT_ACTION;
+  const body = lines.slice(1, action ? -2 : -1).join('\n');
   if (kind === 'message') { const from = /^from (.+)$/.exec(label); return from ? { kind, taskId, from: from[1]!, body } : undefined; }
   return { kind, taskId, title: label, body };
 }

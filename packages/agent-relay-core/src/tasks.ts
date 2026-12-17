@@ -228,7 +228,7 @@ const backgroundLine = (tasks: number) => `${tasks === 1 ? '1 background task' :
 const BACKGROUND_ENDED = 'Your background work has ended and no turn of yours took its result. Read what it produced and deliver your result now: report it with communicate_update (final_summary), as at the end of any piece of work.';
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
-  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text) + (routineRunChain(team) ? '' : '\nAct on the verified result this turn. Start the next authorized step yourself or dispatch it now. A report, plan or board edit alone does not start work. Check for work already started before retrying. Ask only for a necessary decision or permission, pause only that dependency and continue independent work. Record what actually started, finished or remains blocked. Mark parked items followUp=hold.'), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
+  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
 };
 
 export { taskView };

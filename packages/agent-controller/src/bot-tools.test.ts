@@ -136,6 +136,14 @@ describe('the reply a bot\'s ended turn sends', () => {
       { action: 'bot_reply', owner: { providerId: 'codex', nativeSessionId: 'chief' }, text: 'Yes, cut at noon.', cause: asked }]);
   });
 
+  it('reports a finished result turn separately from usage', async () => {
+    const resultTurn = { results: [{ taskId: 'local', bodyHash: 'a'.repeat(64) }], completedTools: ['update_board'], reply: 'Linux next.' };
+    expect(await ended({ cause: { kind: 'framed' }, tokens: 5, resultTurn }, true)).toEqual([
+      expect.objectContaining({ action: 'chain_turn' }),
+      { action: 'result_turn', owner: { providerId: 'codex', nativeSessionId: 'chief' }, ...resultTurn },
+    ]);
+  });
+
   it('carries how long the person waited for the first word of a turn they started, in whole milliseconds', async () => {
     const person = { kind: 'person' as const, messageId: 'u1' };
     expect(await ended({ cause: person, tokens: 5, firstReplyMs: 3200.4 }, true)).toEqual([

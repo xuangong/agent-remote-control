@@ -1,5 +1,5 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
+import { taskResultText, assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
@@ -99,6 +99,24 @@ describe('the causes and usage of a bot\'s turns', () => {
 const said = (text: string, messageId?: string) => event({ type: 'timeline', provider: 'fake', item: { type: 'assistant_message', text, ...(messageId ? { messageId } : {}) } });
 const tool = () => event({ type: 'timeline', provider: 'fake', item: { type: 'tool_call', callId: 'c', name: 'shell', detail: { type: 'unknown', input: null, output: null }, status: 'completed', error: null } as never });
 const message = (messageId: string, replyTo?: string, final?: boolean) => assistantMessageText({ messageId, from: 'Tracker', ...(replyTo ? { replyTo } : {}), ...(final ? { final } : {}), body: 'Is it cut?' });
+
+it('keeps result evidence only for the finished turn that took it, with completed tool names and no arguments', async () => {
+  const { session, turns, settle } = watched();
+  const frame = taskResultText({ taskId: 'local', outcome: 'finished', title: 'Local', summary: 'PASS' });
+  session.push(input(frame));
+  session.push(tool());
+  session.push(said('Linux next.'));
+  session.push(completed());
+  session.push(completed());
+  session.push(input(frame));
+  session.push(input('Stop', 'stop'));
+  session.push(completed());
+  await settle();
+  expect(turns.map(turn => turn.resultTurn)).toEqual([
+    { results: [{ taskId: 'local', bodyHash: expect.stringMatching(/^[a-f0-9]{64}$/) }], completedTools: ['shell'], reply: 'Linux next.' },
+    undefined, undefined,
+  ]);
+});
 
 describe('which message a turn answers', () => {
   it('names the one message from another bot that started the turn, unless it is a reply or shares the turn with another input', () => {

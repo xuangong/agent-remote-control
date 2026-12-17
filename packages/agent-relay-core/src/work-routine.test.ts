@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { TASK_BRIEF_LIMIT, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
@@ -834,5 +835,58 @@ describe('owner follow-up after a handoff', () => {
     expect(text).not.toMatch(/Other board|Parked|FYI|Cancelled/);
     expect(await f.wake('Review the decision deadline.')).toEqual({ woke: true });
     expect(f.state().find(t => t.inbox?.botId === ids.tracker)!.messages.some(m => m.text.includes('deadline'))).toBe(false);
+  });
+});
+
+describe('the owner turn after local acceptance', () => {
+  async function accepted() {
+    const f = fixture(), owner = f.as('chief');
+    await f.board([{ title: 'Verify locally then hand off to Linux' }]);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner, operationId: 'local', name: 'Local', prompt: 'Check locally.', trackedTaskKeys: [1] });
+    f.settleSubs();
+    const sub = f.subs()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', text: 'Local passed. Linux still needed.' });
+    const message = f.subs()[0]!.messages.find(m => m.status === 'queued' && m.text.includes('Local passed'))!;
+    const frame = parseTaskInputs(message.text)![0]!;
+    if (frame.kind !== 'done') throw Error('Missing result');
+    const address = { teamId: sub.id, memberId: message.to, messageId: message.id };
+    await f.broker.hostCall('mac', { action: 'claim', ...address });
+    await f.broker.hostCall('mac', { action: 'settle', ...address, outcome: 'accepted', acceptance: 'started' });
+    await f.board([{ key: 1, version: f.inbox().inbox!.board!.items[0]!.version, status: 'waiting', assignee: 'self', result: 'Linux next.' }]);
+    const review = { action: 'result_turn' as const, owner, results: [{ taskId: sub.id, bodyHash: createHash('sha256').update(frame.body).digest('hex') }],
+      completedTools: ['update_board'], reply: 'I plan to check Linux.' };
+    return { f, review, owner };
+  }
+  it('checks a plan once across restart, delivers a wake and accepts a single real handoff without person input', async () => {
+    const { f, review, owner } = await accepted();
+    await f.broker.hostCall('mac', review);
+    const g = fixture({}, structuredClone(f.state()), f.now());
+    await g.broker.hostCall('mac', { action: 'poll' });
+    await g.tick(5000);
+    expect(g.triages()).toHaveLength(1);
+    expect(g.triages()[0]!.task!.brief).toContain('I plan to check Linux.');
+    expect(await g.wake('Local passed but Linux has no assignment.')).toEqual({ woke: true });
+    expect(await g.wake('Duplicate')).toEqual({ woke: false });
+    expect(g.wakes()).toHaveLength(1);
+    await g.endTriage();
+    g.read();
+    await g.broker.hostCall('mac', { action: 'create_sub_session', owner, name: 'Linux', prompt: 'Verify on Linux.', operationId: 'linux', trackedTaskKeys: [1] });
+    expect(g.subs().filter(t => t.task?.title === 'Linux' && t.messages.some(m => m.text.includes('Verify on Linux.')))).toHaveLength(1);
+    await g.broker.hostCall('mac', review);
+    await g.tick(10 * MIN);
+    expect(g.triages()).toHaveLength(1);
+    expect(g.wakes()).toHaveLength(0);
+  });
+  it.each(['hold', 'done'])('stops for %s and refuses a stale wake', async stop => {
+    const { f, review } = await accepted();
+    await f.broker.hostCall('mac', review);
+    await f.tick(5000);
+    expect(f.triages()).toHaveLength(1);
+    await f.board([{ key: 1, version: f.inbox().inbox!.board!.items[0]!.version, ...(stop === 'hold' ? { followUp: 'hold', result: 'Needs permission.' } : { status: 'done' }) }]);
+    expect(await f.wake('Linux next.')).toEqual({ woke: false });
+    await f.endTriage();
+    await f.tick(60 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.wakes()).toHaveLength(0);
   });
 });

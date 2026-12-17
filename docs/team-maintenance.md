@@ -37,3 +37,32 @@ export ARC_ACCOUNTING_PEER="$PEER"
 pnpm test:unit agent-controller team-dispatch.test.ts chain-reports.test.ts legacy-turn-usage.test.ts
 pnpm test:unit agent-relay-core team-negotiation.test.ts seat-retry.test.ts sub-goal-calls.test.ts team-routes.test.ts team-poll-delta.test.ts teams.test.ts sub-sessions.test.ts routines.test.ts --maxWorkers=1
 ```
+
+## Optional Cloudflare first-load drain
+
+Set the single Worker variable `AGENT_REMOTE_INITIAL_TEAM_DRAIN` on **both** the protected release and its recovery build when a reviewed list of legacy writers needs a hold before the first reconnect. Leave it absent for ordinary deployments. Absence makes no new holds and never deletes existing holds. No live scope is checked into Wrangler configuration.
+
+Prepare a local JSON document with `count` from the independent operator inventory and `writers` containing exactly the affected registrations. Each row has `host` and `installation`, the respective lowercase SHA-256 digests of UTF-8 JSON.stringify([hostId]) and JSON.stringify([installationId]). Include offline writers and alternate registrations. Do not put raw identifiers, credentials or message data into the file. Run from the checkout root.
+
+```sh
+node packages/agent-relay-cloudflare/scripts/initial-team-drain.mjs < reviewed-scope.json
+```
+
+Require success and compare the complete output line to the planned binding on each build before deploying. A writer is the SHA-256 digest of JSON.stringify([host, installation]) on the two redacted values. The binding contains v1, the SHA-256 digest of the sorted JSON writer array, and its one to 128 entries, separated by colons. The checksum detects accidental truncation. It cannot authenticate the list, detect an omitted variable or discover registrations left off the reviewed inventory. Verify the exact count and configuration independently. Do not truncate values to fit a deployment limit.
+
+At runtime start and alarm recovery, the Relay verifies each pair matches exactly one registered Host across all tenants. Before any broker opens it commits a whole-Host drain at generation 1 for each selected Host without a hold and checks the durable state again. Existing whole-Host drains, fences and revision pins survive restarts. A blank, malformed, ambiguous, missing-registration or conflicting selection prevents the shared Relay object from serving requests. An uncertain commit also stops initialization. Restore a reviewed configuration and verify durable state on the next load. An existing partial drain or unpinned open state needs review. Do not cancel the initial drain while its setting remains active. After a verified release the stored revision pin prevents a repeated drain. Remove the bootstrap variable on both builds before rotating registrations or starting a different maintenance cycle.
+
+Verify each selected Host through the owner maintenance GET before relaxing external controls. New Team claims and repeat claims are blocked even on first reconnect. Existing settlements are accepted while draining. Registration, the management uplink and unrelated Hosts remain available. Audit any lost claim response independently. Do not force a fence, replay a terminal, rely on a successful registration as proof of drain or infer that previously delivered input stopped. This protects Team admission after the switch. Before the first disconnect still control autonomous starts and alternate paths, settle accepted work, verify terminal outcomes and budgets, preserve queue IDs and keep an independent management path.
+
+### Isolated cross-version check
+
+Use prepared checkouts with local dependencies, the previous release at d7bd65367 and a built recovery Worker. From the protected checkout, set LEGACY_ROOT and RECOVERY_ROOT to their absolute paths. Repeat from the recovery checkout with the forward Worker as its peer. The legacy fixture is test-only and must never be deployed.
+
+```sh
+scratch=$(mktemp -d)
+timeout 25 node packages/agent-relay-cloudflare/test/build-legacy-team-worker.mjs "$LEGACY_ROOT" "$scratch/seed.js" &&
+ARC_TEAM_LEGACY_WORKER="$scratch/seed.js" ARC_TEAM_RECOVERY_WORKER="$RECOVERY_ROOT/dist/cloudflare/worker.js" \
+  timeout 45 pnpm --filter @orchardworks/agent-relay-cloudflare exec vitest run --maxWorkers=1 --testTimeout=30000 test/initial-team-drain
+```
+
+Without these optional test paths, the test uses the local format-4 fixture and reopens the same build. With both provided, Miniflare loads the legacy store and alternates the two Worker entries against the same SQLite state during drain, fence and release. The accounts, keys, Controller registration frames and work are synthetic.

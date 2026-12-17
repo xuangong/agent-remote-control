@@ -113,6 +113,7 @@ async function buildBundles(options: { actualEntry?: true; completeCodec?: true;
           return super.fetch(request);
         }
       }
+      export { TestRelayObject as RelayObject };
       export default worker;
     `, resolveDir: process.cwd(), sourcefile: 'test-entry.ts', loader: 'ts' }, bundle: true, write: false, format: 'esm', platform: 'browser',
       conditions: ['workerd', 'worker', 'import'], mainFields: ['browser', 'module', 'main'], external: ['node:*', 'cloudflare:*'], plugins: [workspaceSourceEsbuild()] });
@@ -149,15 +150,16 @@ async function buildBundles(options: { actualEntry?: true; completeCodec?: true;
   return { script, journalsScript };
 }
 
-export async function fixture(options: { actualEntry?: true; completeCodec?: true; authProvider?: 'google' | 'mainsite' | 'gateway'; previewOrigin?: string; previewDomain?: string; controllerRelease?: Record<string, unknown>; workerVersionId?: string; authorityOutageGraceMs?: number; /** The Relay's heartbeat interval for connected Hosts, in ms. */ heartbeatIntervalMs?: number; journals?: { tuning?: object; withoutBinding?: true; olderPartition?: true };
+export async function fixture(options: { seedScript?: string; actualEntry?: true; completeCodec?: true; authProvider?: 'google' | 'mainsite' | 'gateway'; previewOrigin?: string; previewDomain?: string; controllerRelease?: Record<string, unknown>; workerVersionId?: string; authorityOutageGraceMs?: number; /** The Relay's heartbeat interval for connected Hosts, in ms. */ heartbeatIntervalMs?: number; journals?: { tuning?: object; withoutBinding?: true; olderPartition?: true };
   /** Serves the store conformance cases of `testing` entries from the Durable Objects. */ conformance?: true; /** The fixture lives until its file ends instead of one test. */ lifetime?: 'file';
   /** The Relay's VAPID key pair, as the variable and the secret of a deployment that sends push reminders. */ push?: { publicKey: string; privateKey: string } } = {}) {
   const owned = options.lifetime === 'file' ? fileClosers : closers;
   const directory = await mkdtemp(join(tmpdir(), 'arc-workers-'));
   owned.push(() => rm(directory, { recursive: true, force: true }));
   const bundle = await bundleFor(options);
-  const script = bundle.script;
-  const journalsScript = bundle.journalsScript;
+  let script = options.seedScript ?? bundle.script;
+  let initialDrain: string | undefined;
+  let journalsScript = bundle.journalsScript;
   const authenticatedAt = Date.now(); let authorityStatus = 200; let leaseMs = 120_000; let authorityCalls = 0;
   const runtimeErrors: string[] = [];
   const sockets: WebSocket[] = [];
@@ -169,8 +171,8 @@ export async function fixture(options: { actualEntry?: true; completeCodec?: tru
   const googleCodes = new Map<string, { nonce: string; challenge: string; redirect: string }>();
   async function start() {
     mf = new Miniflare({ handleRuntimeStdio: (_stdout, stderr) => { stderr.on('data', chunk => { runtimeErrors.push(String(chunk)); }); }, durableObjectsPersist: join(directory, 'state'), workers: [{ name: 'relay', modules: true, script, compatibilityDate: '2026-06-01', compatibilityFlags: ['nodejs_compat'],
-      durableObjects: { RELAY: { className: options.actualEntry ? 'RelayObject' : 'TestRelayObject', useSQLite: true }, ...(options.journals?.withoutBinding ? {} : { JOURNALS: { className: options.journals?.olderPartition ? 'OlderJournalPartition' : options.actualEntry ? 'JournalPartition' : 'TestJournalPartition', scriptName: 'journals', useSQLite: true } }) },
-      bindings: { ...(options.journals ? { AGENT_REMOTE_JOURNALS: '1' } : {}), ...(options.workerVersionId ? { CF_VERSION_METADATA: { id: options.workerVersionId } } : {}), ...(options.heartbeatIntervalMs !== undefined ? { FIXTURE_HEARTBEAT_MS: String(options.heartbeatIntervalMs) } : {}), ...(options.authorityOutageGraceMs !== undefined ? { AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS: String(options.authorityOutageGraceMs) } : {}), AGENT_REMOTE_RELAY_URL: origin, ...(options.previewDomain ? { AGENT_REMOTE_PREVIEW_DOMAIN: options.previewDomain } : {}), ...(options.previewOrigin ? { AGENT_REMOTE_PREVIEW_URL: options.previewOrigin } : {}), ...(options.authProvider === 'google' ? {
+      durableObjects: { RELAY: { className: options.actualEntry || options.completeCodec ? 'RelayObject' : 'TestRelayObject', useSQLite: true }, ...(options.journals?.withoutBinding ? {} : { JOURNALS: { className: options.journals?.olderPartition ? 'OlderJournalPartition' : options.actualEntry ? 'JournalPartition' : 'TestJournalPartition', scriptName: 'journals', useSQLite: true } }) },
+      bindings: { ...(initialDrain !== undefined ? { AGENT_REMOTE_INITIAL_TEAM_DRAIN: initialDrain } : {}), ...(options.journals ? { AGENT_REMOTE_JOURNALS: '1' } : {}), ...(options.workerVersionId ? { CF_VERSION_METADATA: { id: options.workerVersionId } } : {}), ...(options.heartbeatIntervalMs !== undefined ? { FIXTURE_HEARTBEAT_MS: String(options.heartbeatIntervalMs) } : {}), ...(options.authorityOutageGraceMs !== undefined ? { AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS: String(options.authorityOutageGraceMs) } : {}), AGENT_REMOTE_RELAY_URL: origin, ...(options.previewDomain ? { AGENT_REMOTE_PREVIEW_DOMAIN: options.previewDomain } : {}), ...(options.previewOrigin ? { AGENT_REMOTE_PREVIEW_URL: options.previewOrigin } : {}), ...(options.authProvider === 'google' ? {
         AGENT_REMOTE_AUTH_PROVIDER: 'google', AGENT_REMOTE_GOOGLE_CLIENT_ID: googleClientId, AGENT_REMOTE_GOOGLE_CLIENT_SECRET: 'workers-client-secret', AGENT_REMOTE_GOOGLE_ALLOWED_EMAILS: googleEmails,
       } : { ...(options.authProvider ? { AGENT_REMOTE_AUTH_PROVIDER: options.authProvider } : {}), AGENT_REMOTE_ISSUER: issuer }), AGENT_REMOTE_SIGNING_SECRET: envSecret,
         ...(options.push ? { AGENT_REMOTE_PUSH_PUBLIC_KEY: options.push.publicKey, AGENT_REMOTE_PUSH_PRIVATE_KEY: options.push.privateKey } : {}) },
@@ -261,8 +263,8 @@ export async function fixture(options: { actualEntry?: true; completeCodec?: tru
   async function upgrade(path: string, headers: Record<string, string>, requestOrigin = origin) {
     return (await upgradeResponse(path, headers, requestOrigin)).socket;
   }
-  async function host(key: string, promptEditing = false, controller?: Record<string, unknown>, sessionRename = false, daemonControl = false, providerId = 'codex', installationId = 'workers-host', teamManagement = false) {
-    const socket = await upgrade(teamManagement ? '/ws/remote-host?team=1' : '/ws/remote-host', { authorization: `Bearer ${key}` });
+  async function host(key: string, promptEditing = false, controller?: Record<string, unknown>, sessionRename = false, daemonControl = false, providerId = 'codex', installationId = 'workers-host', teamManagement: boolean | 'tasks' = false) {
+    const socket = await upgrade(teamManagement === 'tasks' ? '/ws/remote-host?team=1&teamSuccession=1&tasks=1&coordinatorProvider=codex' : teamManagement ? '/ws/remote-host?team=1' : '/ws/remote-host', { authorization: `Bearer ${key}` });
     const registered = event(socket, 'message'); send(socket, { type: 'register', ...(controller ? { controller } : {}), credentialRotation: true, installationId, name: 'Workers Host', providers: [{ providerId, displayName: providerId, ...(promptEditing ? { promptEditing: true } : {}), ...(sessionRename ? { sessionRename: true } : {}), ...(daemonControl ? { daemonControl: true } : {}) }] });
     let message = await registered;
     if (message.type === 'credential_issued') {
@@ -287,6 +289,14 @@ export async function fixture(options: { actualEntry?: true; completeCodec?: tru
     get runtimeErrors() { return runtimeErrors.join(''); },
     get authorityCalls() { return authorityCalls; },
     async inspect(path: string, init?: RequestInit) { const namespace = await mf.getDurableObjectNamespace('RELAY'); return namespace.getByName('primary').fetch(origin + '/_fixture/' + path, { ...init, signal: AbortSignal.timeout(10000) } as any); },
+    async restartWithWorker(drain?: string, replacement?: string) {
+      await mf.dispose();
+      options.actualEntry = true;
+      initialDrain = drain;
+      ({ script, journalsScript } = await bundleFor({ actualEntry: true }));
+      if (replacement !== undefined) script = replacement;
+      await start();
+    },
     async restart(replacementSecret = secret, authProvider = options.authProvider) { await mf.dispose(); envSecret = replacementSecret; options.authProvider = authProvider; await start(); },
   };
 }

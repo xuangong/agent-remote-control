@@ -9,7 +9,7 @@ import { type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMis
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
-import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
+import { botLive, delegation, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
 import type { GoalTurn } from './sub-goal.js';
 import { ACCOUNT_TEAM_LIMIT, withoutHeldInput, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -267,12 +267,24 @@ export class BotCalls {
     return { providerId: current.providerId, nativeSessionId: current.nativeSessionId };
   }
   /** Ends the live sub-sessions of a bot that is no longer one: when a bot retires, its sub-sessions end. A person's own sides stay with the person. */
-  async endRetired(): Promise<void> {
+  async reconcileSubSessions(): Promise<void> {
     const directory = accountDirectory(this.ports.groups());
     if (!directory.length) return;
     const bots = new Set(directory.map(bot => this.key(bot.hostId, bot.providerId, bot.nativeSessionId)));
     const orphans = this.broker.ports.read().filter(team => team.task && team.status === 'active' && team.task.state !== 'ended' && team.task.startedBy !== 'person'
       && !bots.has(this.key(team.members[1]!.hostId, team.members[1]!.providerId, team.members[1]!.nativeSessionId!)));
+    // Repair a missing clock after an interrupted send or a Relay upgrade, including owners without a board.
+    const teams = this.broker.ports.read();
+    const watched = new Set(teams.flatMap(team => team.status === 'active' && team.inbox?.routines?.some(r => r.by === 'system' && r.id === 'delegations' && r.dueAt !== undefined) ? [team.inbox.botId] : []));
+    const outstanding = new Set(teams.flatMap(team => {
+      if (!team.task || !delegation(team)) return [];
+      const owner = team.members[1]!;
+      return [this.key(owner.hostId, owner.providerId, owner.nativeSessionId!)];
+    }));
+    for (const bot of directory) {
+      const key = this.key(bot.hostId, bot.providerId, bot.nativeSessionId);
+      if (key && !watched.has(bot.key) && outstanding.has(key)) await this.work.watchDelegations(bot);
+    }
     if (!orphans.length) return;
     const ids = new Set(orphans.map(team => team.id));
     await this.broker.change(teams => { for (const team of teams) if (ids.has(team.id)) taskAction(team, this.broker.ports.now(), 'bot_retired'); });

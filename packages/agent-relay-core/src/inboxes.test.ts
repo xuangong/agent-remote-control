@@ -163,6 +163,7 @@ describe('bot inbox handoff', () => {
             ...(n < 19 ? { state: 'done' as const } : { chain: 'c_' + String(i).repeat(16), outcome: 'triage' as const,
               ...(i ? { state: 'running' as const } : { state: 'waiting' as const, tried: 1 }) }) })) },
         { ...base, id: 'review', name: 'review', review: true, runCount: 3, runs: [] },
+        { ...base, id: 'delegations', name: 'Delegation check', schedule: { kind: 'every', minutes: 30 }, runCount: 2, runs: [], dueAt: 50 + i },
         { ...base, id: 'daily-' + i, name: 'daily-' + i, by: 'person', prompt: 'Note ' + i, runCount: 0, runs: [] },
       ];
       team.inbox!.reviewLog = [{ run: 3, at: i, kind: 'memory', op: 'add', after: 'note-' + i }];
@@ -172,8 +173,9 @@ describe('bot inbox handoff', () => {
     await f.poll();
     const [retired, active] = f.inboxes().map(team => team.inbox!);
     expect(active!.reviewLog!.map(row => row.run)).toEqual([3, 6]);
-    expect(active!.routines!.map(row => row.id)).toEqual(['work', 'review', 'daily-0', 'daily-1']);
-    expect(retired!.routines!.map(row => row.id)).toEqual(['work', 'review']);
+    expect(active!.routines!.map(row => row.id)).toEqual(['work', 'review', 'delegations', 'daily-0', 'daily-1']);
+    expect(retired!.routines!.map(row => row.id)).toEqual(['work', 'review', 'delegations']);
+    expect(active!.routines![2]).toMatchObject({ dueAt: 50, runCount: 4 });
     const work = active!.routines![0]!, archive = retired!.routines![0]!;
     expect(work).toMatchObject({ runCount: 40, maxUsdPerDay: 2, dueAt: 30, usage: [{ usd: 1, tokens: 20, runs: 2 }],
       beat: { step: 0, wokeAt: 6, judged: [{ key: 1, run: 20 }, { key: 2, run: 40 }] } });

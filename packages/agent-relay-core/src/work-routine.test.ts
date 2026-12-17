@@ -48,6 +48,8 @@ function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initia
     const team = draft.find(t => t.task)!;
     team.messages = [];
     team.task!.state = 'working';
+    const inbox = draft.find(t => t.inbox)!.inbox!;
+    inbox.routines = inbox.routines!.filter(r => r.id !== 'delegations');
   }); };
   return { loseNotice, broker, as, inbox, queued, work, triages, subs, wakes, read, settleSubs, board, advance, tick, wake, endTriage, fire, state: () => state, now: () => now, groups,
     act: (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any> };
@@ -575,6 +577,7 @@ describe('the independent delegation check', () => {
     await f.broker.hostCall('mac', { action: 'claim', ...target });
     await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: 'rejected', error: 'Binding lost' });
     f.loseNotice();
+    await f.broker.hostCall('mac', { action: 'poll' });
     await f.tick(30 * MIN - 1);
     expect(f.triages()).toHaveLength(0);
     await f.tick(1);

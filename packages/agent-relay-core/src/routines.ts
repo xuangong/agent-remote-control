@@ -735,7 +735,8 @@ export class BotRoutines {
         // A routine past its end is dropped without waking the bot.
         box.routines = box.routines!.filter(routine => routine.endsAt === undefined || routine.endsAt > now);
         for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
-          if (delegationCheck(routine) && !this.pending(inbox, teams).length) {
+          const delegated = delegationCheck(routine) ? this.pending(inbox, teams) : undefined;
+          if (delegated && !delegated.length) {
             delete routine.dueAt;
             for (const run of routine.runs) if (run.state === 'waiting') { run.state = 'skipped'; delete run.tried; run.endedAt = now; }
           }
@@ -770,7 +771,9 @@ export class BotRoutines {
             this.queue(inbox, teams, routine, now, now, 'event', 0, started, { events, dropped });
             continue;
           }
-          if (delegationCheck(routine)) {
+          if (delegated) {
+            const firstCheck = Math.min(...delegated.map(item => item.at)) + checkInterval;
+            if (firstCheck > now) { routine.dueAt = firstCheck; continue; }
             routine.dueAt = now + checkInterval;
             if (!this.options.review?.available(inbox.members[0]!.hostId, 'codex') || !this.options.startSub) { this.skip(routine, now, now, 'read-only Codex unavailable'); continue; }
             if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) continue;

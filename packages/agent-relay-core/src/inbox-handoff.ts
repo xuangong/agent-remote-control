@@ -53,9 +53,10 @@ function mergeBeat(merged: Routine, inherited: Routine, current: Routine, board:
 // Each seat numbers its own system runs. Never infer system ownership from a reserved name alone.
 function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Routine[] {
   let incoming = after.routines ?? [];
-  for (const kind of ['work', 'review'] as const) {
-    const matches = (item: Routine) => item.by === 'system' && item.id === kind && item.name === kind && item[kind]
-      && !(item.work && item.review) && item.schedule.kind === 'quiet';
+  for (const kind of ['work', 'review', 'delegations'] as const) {
+    const matches = (item: Routine) => item.by === 'system' && item.id === kind && (kind === 'delegations'
+      ? !item.work && !item.review && item.schedule.kind === 'every' && item.schedule.minutes === 30
+      : item.name === kind && item[kind] && !(item.work && item.review) && item.schedule.kind === 'quiet');
     const inherited = before.find(matches), current = incoming.find(matches);
     if (!inherited || !current) continue;
     incoming = incoming.filter(item => item !== current);
@@ -70,7 +71,7 @@ function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Rou
     delete merged.usage;
     if (current.carry) merged.carry = { ...current.carry, run: offset + current.carry.run };
     if (kind === 'work') mergeBeat(merged, inherited, current, after.board);
-    else if (after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
+    else if (kind === 'review' && after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
     if (!merged.paused && (inherited.dueAt !== undefined || current.dueAt !== undefined)) merged.dueAt = Math.min(inherited.dueAt ?? Infinity, current.dueAt ?? Infinity);
     const usage = [...inherited.usage ?? [], ...current.usage ?? []];
     for (const row of usage) merged.usage = addWorkUsage(merged.usage, row.day, row);

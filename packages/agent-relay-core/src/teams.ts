@@ -408,7 +408,7 @@ export class TeamBroker {
     // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
     if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {
       this.retiredCheckedAt = this.ports.now();
-      await this.bots?.endRetired().catch(() => undefined);
+      await this.bots?.reconcileSubSessions().catch(() => undefined);
     }
     if (call.action === 'poll') {
       const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))

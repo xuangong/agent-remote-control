@@ -156,6 +156,8 @@ export function delegation(team: SavedTeam) {
   if (notice) {
     const status = (team.messages.find(m => m.id === notice) ?? team.deliveryReceipts?.find(m => m.id === notice))?.status;
     if (status === 'queued' || status === 'dispatching' || status === 'accepted') return;
+    // Compaction eventually forgets both receipts. An idle completed assignment stays closed.
+    if (!status && !delivery && result && item.state === 'idle') return;
   }
   if (item.state === 'idle' && !notice) return;
   return { id: team.id, name: item.title, work: work.title, at: work.at, activity: worker.activity, state: item.state,
@@ -194,7 +196,7 @@ export function taskSettled(team: SavedTeam, message: TeamMessage, now: number):
   if (message.status !== 'unknown' || item.state === 'needs_input') return;
   wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
   enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
-    body: 'Whether the sub-session received its last input is unknown, so it is not sent again. Send it again with send_to_sub_session, or stop it.' }), now);
+    body: 'Delivery is uncertain. Inspect get_sub_session_status and read_sub_session before deciding what to do. Do not resend while execution remains uncertain.' }), now);
 }
 /** The person ends a sub-session; its bot is told, unless the person started it themselves. */
 export function taskAction(team: SavedTeam, now: number, by: 'person' | 'bot' | 'chain' | 'bot_retired' = 'person'): void {

@@ -198,6 +198,8 @@ describe('sub-sessions of a bot', () => {
     kinds.push(result!.kind);
     expect(result).toMatchObject({ kind: 'done', title: 'Collect logs' });
     expect((result as { body: string }).body).toBe('x'.repeat(400));
+    const focused = await f.call(f.as('chief'), 'get_sub_session_status', { subSessionIds: [subSessionId(f.sub().id)] });
+    expect(focused.sub_sessions[0].last_result).toBe('x'.repeat(400));
     // The next turn has no summary of its own: its final text is the result, not the earlier summary.
     await f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: 'Collect logs', operationId: 'm', text: 'Again.', title: 'Again' });
     f.settle();
@@ -214,6 +216,16 @@ describe('sub-sessions of a bot', () => {
     f.settle();
     await f.end(0, 'failed', 'The runner is offline.');
     expect(f.inputs(f.sub(), 1).at(-1)).toMatchObject({ kind: 'failed', body: 'The runner is offline.' });
+  });
+
+  it('tells a new owner to yield for results on the first and subsequent dispatches', async () => {
+    const f = fixture();
+    const first = await f.start();
+    const next = await f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: first.sub_session_id, operationId: 'more', text: 'Use staging.', title: 'Target' });
+    for (const receipt of [first, next]) {
+      expect(receipt.message).toContain('end this turn');
+      expect(receipt.message).toContain('Do not sleep');
+    }
   });
 
   it('collapses repeated progress and blockers into one pending action, then supersedes it on failure', async () => {

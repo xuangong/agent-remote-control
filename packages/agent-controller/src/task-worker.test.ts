@@ -93,6 +93,22 @@ describe('a sub-session and its bot', () => {
     expect(taskOf(h).task).toMatchObject({ currentStep: 'Reading the logs' });
   });
 
+  it.each([true, false])('delivers a blocker at the first available input boundary (steer %s)', async steer => {
+    const h = await botsHarness({ tasks: true, noSteer: steer ? [] : ['worker'] });
+    cleanups.push(() => h.close());
+    await h.host(createSub);
+    await h.runtime.tick();
+    h.busy('worker', true);
+    const report = tool(h.created[0]!.extensions.tools, 'communicate_update');
+    const deliveries = h.sessions.get('worker')!.deliveries;
+    await report.execute({ current_step: 'Choose target', notice: 'blocked' });
+    await h.runtime.tick();
+    expect(deliveries).toHaveLength(steer ? 1 : 0);
+    h.busy('worker', false);
+    await h.runtime.tick();
+    expect(deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? [])).toMatchObject([{ kind: 'blocked', body: 'Choose target' }]);
+  });
+
   it('wakes once per milestone, then once for a blocker, without reading the session', async () => {
     const h = await harness();
     await h.host(createSub);

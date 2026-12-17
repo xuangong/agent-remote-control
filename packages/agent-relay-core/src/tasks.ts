@@ -39,6 +39,9 @@ const owner = (team: Team): TeamMember => team.members[1] ?? fail('Sub-session h
 /** A sub-session that is not ended can still be given work. */
 const live = (state: TeamTask['state']) => state !== 'ended';
 const clip = (text: string) => text.length > TASK_TOLD_LIMIT ? `${text.slice(0, TASK_TOLD_LIMIT - 1)}…` : text;
+// A newly assigned owner can dispatch work before it receives its first standing
+// instructions. Every dispatch receipt must explain when the result can arrive.
+export const OWNER_HANDOFF = 'When only delegated work remains, give a brief update and end this turn now. The full result starts your next turn automatically. Staying in this turn delays delivery. Do not sleep, poll status, read the session for progress or ask it to resend.';
 const withoutResult = (outcome: TaskOutcome) => outcome === 'failed' ? 'The turn failed without a message.' : outcome === 'interrupted' ? 'The turn was interrupted.' : 'The turn ended without a summary.';
 /** Whether more input is on its way to a member: queued or being delivered. An input already accepted was taken by the turn that just ended; a held acknowledgement is not input. */
 const inbound = (team: Team, memberId: string) => team.messages.some(message => message.to === memberId
@@ -320,8 +323,8 @@ export class TaskGroups {
     const view = taskView(team);
     return { taskId: view.taskId, state: view.state,
       message: view.state === 'needs_input' ? `Sub-session ${view.taskId} is recorded, but whether its session started is unknown${view.worker.error ? ` (${view.worker.error})` : ''}. Tell the person; stop it with stop_sub_session if it should not run.`
-        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but its session is not ready${view.worker.error ? `: ${view.worker.error}` : ''}.`
-        : `Sub-session ${view.taskId} started. Its result arrives later as input; keep the person informed meanwhile.` };
+        : view.state === 'queued' ? `Sub-session ${view.taskId} is recorded but its session is not ready${view.worker.error ? `: ${view.worker.error}` : ''}. ${OWNER_HANDOFF}`
+        : `Sub-session ${view.taskId} started. ${OWNER_HANDOFF}` };
   }
   /** The owner's seat binds first; the session starts in the owner's directory. */
   async provision(teamId: string): Promise<Team> {
@@ -380,8 +383,11 @@ export class TaskGroups {
         const key = ['sub-notice', team.id, item.lastWork?.at, call.notice];
         if (!sent(team, key)) {
           if (call.notice === 'blocked') withdrawNotices(team, true);
-          enqueue(team, self, owner(team), key, taskUpdateText({ taskId: team.id, kind: call.notice, label: item.title,
+          // The worker may need a decision before it can finish. A runtime with
+          // steering takes this notice even if its owner is still in the dispatch turn.
+          const notice = enqueue(team, self, owner(team), key, taskUpdateText({ taskId: team.id, kind: call.notice, label: item.title,
             body: call.currentStep, ...tagOf(team, item.title) }), now);
+          notice.steer = true;
         }
       }
       if (call.currentStep) item.currentStep = call.currentStep;

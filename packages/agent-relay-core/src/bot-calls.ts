@@ -9,7 +9,7 @@ import { isCommunicationReport, defaultRoutineModel, type ChainAction, MISSION_V
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
-import { botLive, delegation, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
+import { botLive, delegation, ownerTasks, OWNER_HANDOFF, taskAction, type TaskGroups } from './tasks.js';
 import type { GoalTurn } from './sub-goal.js';
 import { ACCOUNT_TEAM_LIMIT, withoutHeldInput, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -221,7 +221,7 @@ export class BotCalls {
     for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, call.text.slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'sub_session', value: id }]));
     const after = this.broker.ports.read().find(item => item.id === team.id)!;
     const delivered = result.duplicate ? 'duplicate' : after.members[0]!.creation === 'ready' ? 'delivered' : 'held';
-    return { sub_session_id: id, delivered_as: delivered, status: result.state, message: delivered === 'duplicate' ? 'That work was already sent.' : 'The sub-session gets it between its turns.' };
+    return { sub_session_id: id, delivered_as: delivered, status: result.state, message: `${delivered === 'duplicate' ? 'That work was already sent.' : 'Work sent.'} ${OWNER_HANDOFF}` };
   }
   /** The caller's sub-sessions with how each stands: lifecycle, whether a turn runs, the last work and result, and for how long it has been idle. */
   async subStatus(hostId: string, call: Call<'get_sub_session_status'>) {
@@ -233,7 +233,7 @@ export class BotCalls {
       return { id, name: view.title, lifecycle: view.state === 'queued' ? 'starting' : view.state === 'needs_input' ? 'needs_you' : view.state === 'ended' ? 'ended' : 'live',
         turn_in_flight: activity === 'working', ...(view.result ? { last_terminal_turn_status: view.result.outcome } : {}),
         ...(view.lastWork ? { last_work_title: view.lastWork.title } : {}), ...(view.currentStep ? { current_step: view.currentStep } : {}),
-        ...(view.result ? { last_result: clip(view.result.text, 300) } : {}), ...(view.waiting?.reason === 'interaction' ? { pending_approval: { summary: view.waiting.text, since_ms: view.waiting.since, waiting_for_ms: Math.max(0, now - view.waiting.since) } } : view.waiting ? { waiting: view.waiting.text } : {}),
+        ...(view.result ? { last_result: !other && call.subSessionIds?.length === 1 ? view.result.text : clip(view.result.text, 300) } : {}), ...(view.waiting?.reason === 'interaction' ? { pending_approval: { summary: view.waiting.text, since_ms: view.waiting.since, waiting_for_ms: Math.max(0, now - view.waiting.since) } } : view.waiting ? { waiting: view.waiting.text } : {}),
         ...(view.goal ? { goal: goalOut(view.goal) } : {}),
         last_activity_at_ms: view.updatedAt, ...(activity === 'idle' ? { idle_for_ms: Math.max(0, now - view.updatedAt) } : {}) }; }),
       message: listed.length ? `${listed.length} sub-session${listed.length === 1 ? '' : 's'}.` : other ? `${target.name} has no sub-sessions.` : 'You have no sub-sessions.' };

@@ -607,7 +607,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     execute: executeOperation('host:team'),
   };
   const team: TeamRuntime | undefined = options.team?.request ? new TeamRuntime(options.team.stateDirectory, {...automationAccess, sessionRouting: successionService?.roleRouting ?? automationAccess.sessionRouting!,
-    genericSuccession: () => !!successionService && options.team?.genericSuccession?.() === true,
+    turnCounters: async (providerId, session) => providers.require(providerId).adapter.readTurnCounters?.(session), genericSuccession: () => !!successionService && options.team?.genericSuccession?.() === true,
     tasks: () => options.team?.tasks?.() === true,
     toolNamespaces: providerId => !!providers.require(providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,
     readOnlyProviders: () => automationAccess.supportedProviders().filter(providerId => providers.require(providerId).adapter.descriptor.sessionAccess?.readOnly),

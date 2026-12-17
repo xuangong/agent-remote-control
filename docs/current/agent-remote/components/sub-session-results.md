@@ -29,6 +29,8 @@ The cause found on 2026-12-08: a sub-session started a background command (a Mon
 
 - R16. For a sub-session, the seat, provider, native session and native turn identify one report across completion, failure, interruption and replay. The Controller saves the identity, cumulative session counter and outgoing report together. It sends only the increase since that session's last saved counter. A provider without a turn ID gets one random ID per queued report. In a single Relay commit the worker receipt, result, board update, chain usage, unattended usage, routine or goal decision and queued input advance together. The budget includes the accepted turn. A rejected snapshot publishes none of them. A lost acknowledgement retries the FIFO head against the last 32 receipts. Legacy reports without an ID remain readable and cannot be deduplicated reliably.
 
+- R17. A fresh Codex worker records its new session at creation. A legacy worker without a saved usage baseline holds its reports and queued starts while its Controller checks complete native terminal counters against acknowledged IDs or independently reconciled historical receipts. A counter regression holds the affected seat too. Another seat can continue. The Controller announces the blocker and retries after 30 seconds. Recovery saves the baseline, identities and any unacknowledged suffix together before resuming. See the [upgrade procedure](../codex-worker-usage.md).
+
 Not built: an E2E flow of R1 to R7 with the scripted provider, and a conformance case per provider. The scripted provider cannot start a turn itself; it counts background work (`background`) only for R8. Codex, Copilot, OpenCode and pi were not checked for the same loss.
 
 | Clause | Test(s) that prove it |
@@ -49,3 +51,4 @@ Not built: an E2E flow of R1 to R7 with the scripted provider, and a conformance
 | R12 | controller `work-in-flight.test.ts`; relay-core `inboxes.test.ts`, `assistants.test.ts`; protocol `task.test.ts`; client-web `TaskInputItem.test.tsx`; flow `e67-restart-one-line.e2e.ts` |
 | R13 | `team-dispatch.test.ts`, `sub-sessions.test.ts` |
 | R16 | controller `chain-turns.test.ts`, `task-worker.test.ts`, relay-core `sub-goal-calls.test.ts` |
+| R17 | controller `legacy-turn-usage.test.ts`, provider-codex `terminal-counters.test.ts` |

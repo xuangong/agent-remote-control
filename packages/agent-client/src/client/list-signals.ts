@@ -52,7 +52,7 @@ export function watchSignalledList(list: ChangeSignalList, refresh: () => unknow
   const restart = () => { stopPolling(); stopPolling = watchPagePolling(refresh, interval()); };
   // Restarting the poll reads the list once, which is the read signals going live call for.
   liveListeners.add(restart);
-  const stopSignals = watchListChanges(list, refresh, false), stopFeed = watchFeedRefresh(refresh);
+  const stopSignals = watchListChanges(list, refresh, false), stopFeed = watchFeedRefresh(refresh, 'list');
   return () => { stopPolling(); liveListeners.delete(restart); stopSignals(); stopFeed(); };
 }
 

@@ -168,9 +168,11 @@ export class BotRoutines {
   private lastReview = new Map<string, number>();
   constructor(private readonly broker: AssistantBrokerPorts, private readonly inboxes: BotInboxes, private readonly chains?: BotChains, private readonly options: RoutineOptions = {}) {}
   private zone(routine?: { timeZone?: string }): string { return routine?.timeZone ?? this.options.zone?.() ?? 'UTC'; }
-  private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number) => T): Promise<T> {
+  private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number) => T, mode: 'prepare' | 'silent' = 'prepare'): Promise<T> {
     const value = await this.broker.change(teams => {
-      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now, false) ?? fail('Team capacity reached.');
+      const now = this.broker.ports.now();
+      // Scheduling a check or declining a wake must not deliver standing instructions as a side effect.
+      const inbox = (mode === 'silent' ? this.inboxes.open(teams, bot, now) : this.inboxes.prepare(teams, bot, now, false)) ?? fail('Team capacity reached.');
       const result = update(inbox, now);
       inbox.revision++; inbox.updatedAt = now;
       return result;
@@ -189,7 +191,7 @@ export class BotRoutines {
       while (routines.some(routine => routine.name === name)) name += '*';
       routines.push({ id: 'delegations', name, model: 'gpt-6-luna', by: 'system',
         schedule: { kind: 'every', minutes: 30 }, anchor: now, dueAt: now + checkInterval, runs: [], runCount: 0 });
-    });
+    }, 'silent');
   }
   private pending(inbox: SavedTeam, teams: readonly SavedTeam[]) {
     const seat = inbox.members[0]!;
@@ -701,7 +703,7 @@ export class BotRoutines {
       run.outcome = 'woke'; run.reason = reason.replace(/\s+/g, ' ').trim().slice(0, 120) || 'woke';
       if (routine.work) { restartWork(box, routine, now); routine.beat!.wokeAt = now; }
       return { woke: true };
-    });
+    }, 'silent');
     if (result.woke) await this.recordStarted([{ id: chain, bot: bot.key }]);
     return result;
   }

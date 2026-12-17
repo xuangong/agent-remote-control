@@ -576,6 +576,7 @@ describe('the independent delegation check', () => {
     const target = { teamId: team.id, memberId: team.members[0]!.id, messageId: team.messages[0]!.id };
     await f.broker.hostCall('mac', { action: 'claim', ...target });
     await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: 'rejected', error: 'Binding lost' });
+    expect(f.queued()).toEqual([]);
     f.loseNotice();
     await f.broker.hostCall('mac', { action: 'poll' });
     await f.tick(30 * MIN - 1);
@@ -605,6 +606,7 @@ describe('the independent delegation check', () => {
     await f.broker.hostCall('mac', { action: 'presence', ...target, activity: 'busy' });
     await f.tick(30 * MIN);
     expect(await f.wake('Slow')).toEqual({ woke: false });
+    expect(f.queued()).toEqual([]);
     await f.broker.hostCall('mac', { action: 'sub_turn_end', ...target, outcome: 'finished', text: 'Done.' });
     f.settleSubs();
     expect(await f.wake('Late')).toEqual({ woke: false });

@@ -34,12 +34,27 @@ export function mainSessionBusy(facts: MainSessionBusyFacts): MainSessionBusy | 
 
 const minutes = (ms: number) => Math.max(1, Math.floor(ms / 60_000));
 
+export const BUSY_REMINDER = 'Your main turn has reached 30 seconds. Answer the person first and consider delegating any remaining execution.';
+export const BUSY_REQUIRED = 'Your main turn has reached 60 seconds. Hand unfinished heavy work to a visible sub-session now. Do not stop or replay operations already in progress. Continue answering the person.';
+
 /** The line that follows the frame of the note. */
 export const BUSY_GUIDANCE = 'Your main session should be free to answer. Move this work to a sub-session (create_sub_session) or run it in the background, then answer what waits.';
 /** The frame of the note: the minutes of the turn and of the step. */
-export const busyFrame = /^\[Busy in main session · (\d+) min in this turn · (\d+) min in this step\]$/;
+export const busyFrame = /^\[Busy in main session · ([0-9]+(?:\.[0-9])?) min in this turn · ([0-9]+(?:\.[0-9])?) min in this step\]$/;
 
 /** The note a bot reads, once per turn, when its own main session has been busy too long. */
 export function busyNoteText(busy: MainSessionBusy): string {
   return `[Busy in main session · ${minutes(busy.turnMs)} min in this turn · ${minutes(busy.stepMs)} min in this step]\n${BUSY_GUIDANCE}`;
+}
+
+/** Opaque child-turn key. A notice can outlive its parent's turn, never its own work. */
+export const nativeBusyFrame = /^\[Native child · ([a-f0-9]{32}) · (30|60) seconds\]$/;
+export const nativeReminder = 'A native child has run for 30 seconds. Keep quick lookups short. Answer the person first and review remaining work.';
+export const nativeRequired = 'A native child has run for 60 seconds. Hand remaining long work to a visible sub-session now. Do not stop, restart or duplicate work already underway.';
+export function nativeNoteText(key: string, required: boolean): string {
+  return `[Native child · ${key} · ${required ? 60 : 30} seconds]\n${required ? nativeRequired : nativeReminder}`;
+}
+export function nativeNoticeKey(text: string): string | undefined {
+  const match = nativeBusyFrame.exec(text.split('\n', 1)[0]!);
+  return match && text === nativeNoteText(match[1]!, match[2] === '60') ? match[1] : undefined;
 }

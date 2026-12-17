@@ -86,7 +86,7 @@ function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy'
   if (unsettled) unsettled.status = 'canceled';
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
-  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; touch(team, item, now);
+  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; delete team.delegationWake; delete team.rejectedWork; touch(team, item, now);
 }
 
 /**
@@ -193,6 +193,7 @@ function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
   if (inbound(team, worker.id)) return;
   enqueue(team, owner(team), worker, ['sub-goal', team.id, goal.startedAt, goal.iterations, now], taskUpdateText({ taskId: team.id, kind: 'goal', label: item.title,
     body: subGoalText({ objective: goal.objective, turn: goal.iterations + 1, ...(goal.lastReason ? { reason: goal.lastReason } : {}) }), ...tagOf(team, owner(team).name) }), now);
+  delete team.delegationWake; delete team.rejectedWork;
   item.lastWork = { title: `Goal: ${goal.objective}`.slice(0, 120), at: now }; delete item.currentStep;
   resume(team, item, now);
 }
@@ -290,6 +291,7 @@ export class TaskGroups {
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
       if (call.item) item.item = call.item;
+      delete team.delegationWake; delete team.rejectedWork;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;
       resume(team, item, now);
       return { taskId: team.id, state: item.state, duplicate: false };
@@ -315,6 +317,7 @@ export class TaskGroups {
   turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
+      delete team.delegationWake; delete team.resultReview;
       const pending = call.background ?? 0;
       if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
       const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));

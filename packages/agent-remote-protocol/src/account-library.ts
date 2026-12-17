@@ -1,6 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { BotFact, STYLE_LIMIT, type AccountContext } from './bots.js';
+import { BotFact, LaunchPolicy, STYLE_LIMIT, type AccountContext } from './bots.js';
 import { MemoryShelf } from './memory-tiers.js';
 
 /**
@@ -42,7 +42,7 @@ export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties,
 export type Skill = Static<typeof Skill>;
 
 /** `about`: the profile of the facts about the person (all bots see it); `aboutShelf`: their log and notes, found with recall. */
-export const AccountLibrary = Type.Object({ style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }),
+export const AccountLibrary = Type.Object({ launchPolicy: Type.Optional(LaunchPolicy), style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }),
   aboutShelf: Type.Optional(MemoryShelf), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
 export type AccountLibrary = Static<typeof AccountLibrary>;
 export const emptyLibrary = (): AccountLibrary => ({ about: [], skills: [] });
@@ -72,10 +72,11 @@ export function renderSkillMarkdown(skill: Pick<Skill, 'name' | 'description' | 
 }
 
 /** What the person sees of the library: skills in full with the history as bare revisions. */
-export interface LibraryView { style?: string; about: AboutFact[]; aboutShelf?: MemoryShelf; skills: Skill[]; timeZone?: string }
+export interface LibraryView { launchPolicy?: LaunchPolicy; style?: string; about: AboutFact[]; aboutShelf?: MemoryShelf; skills: Skill[]; timeZone?: string }
 
 /** The calls of the person that change the library (sent as chain actions). */
 export const LibraryAction = Type.Union([
+  Type.Object({ action: Type.Literal('launch_policy_set'), policy: Type.Union([LaunchPolicy, Type.Literal('inherit')]) }, strict),
   Type.Object({ action: Type.Literal('about_set'), about: Type.Array(Type.Object({ id: Type.Optional(BotFact.properties.id), text: BotFact.properties.text }, strict), { maxItems: ABOUT_FACTS }) }, strict),
   // The person removes one fact about them from any tier: the profile is also set whole with about_set, the log and the notes only this way.
   Type.Object({ action: Type.Literal('about_forget'), fact: BotFact.properties.id }, strict),
@@ -90,10 +91,10 @@ export const isSkillDescription = (value: unknown): value is string => Value.Che
 export const isSkillBody = (value: unknown): value is string => Value.Check(SkillBody, value);
 
 /** What the Relay tells a Controller about the account: the shared facts, the time zone, and each skill's name, description and version. */
-export interface AccountShare { style?: string; about: Array<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
+export interface AccountShare { launchPolicy?: LaunchPolicy; style?: string; about: Array<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills: Array<{ name: string; description: string; version: number }> }
 /** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
 export function accountContext(share: AccountShare | undefined, providerId: string): AccountContext {
   if (!share) return {};
-  return { ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
+  return { ...(share.launchPolicy ? { launchPolicy: share.launchPolicy } : {}), ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
     ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && share.skills.length ? { skills: share.skills.map(({ name, description }) => ({ name, description })) } : {}) };
 }

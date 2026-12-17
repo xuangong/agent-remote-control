@@ -326,6 +326,7 @@ export const conversation = {
   'details.boardField.links': 'the links',
   'details.boardField.brief': 'the brief',
   'details.boardField.result': 'the result',
+  'details.boardField.followUp': 'the follow-up schedule',
   'details.boardField.plan': 'the plan note',
   'details.boardSaveFailed': 'The board could not be saved.',
   'details.boardPrevious': 'Previous board (read only)',

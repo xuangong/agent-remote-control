@@ -98,7 +98,7 @@ export const BoardLink = Type.Object({ kind: withFallback(Type.Union([Type.Liter
   value: Type.String({ minLength: 1, maxLength: 300 }) }, strict);
 export type BoardLink = Static<typeof BoardLink>;
 /** The fields of an item a writer sets; `changedAt` keeps the version at which each last changed, so a stale write can say what it overwrote. */
-export const BOARD_FIELDS = ['title', 'status', 'assignee', 'parent', 'links', 'brief', 'result'] as const;
+export const BOARD_FIELDS = ['title', 'status', 'assignee', 'parent', 'links', 'brief', 'result', 'followUp'] as const;
 export type BoardField = (typeof BOARD_FIELDS)[number];
 /**
  * One item of a bot's board (bots design 6.1): a piece of work, who does it (`self`, one of the bot's temporary bots or a standing bot
@@ -109,6 +109,8 @@ export const BoardItem = Type.Object({
   key: Type.Integer({ minimum: 1 }),
   title: Type.String({ minLength: 1, maxLength: 120 }),
   status: BoardStatus,
+  /** Owner follow-up, an explicit hold, or the earliest check in epoch milliseconds. */
+  followUp: Type.Optional(Type.Union([Type.Literal('owner'), Type.Literal('hold'), time])),
   assignee: Type.Union([Type.Literal('self'), BotId, SubSessionId]),
   parent: Type.Optional(Type.Integer({ minimum: 1 })),
   links: Type.Array(BoardLink, { maxItems: BOARD_LINK_LIMIT }),
@@ -140,7 +142,7 @@ export type BoardPlan = Static<typeof BoardPlan>;
  * version it read; a new item names none. `assignee` is a bot by name or id, or self. `parent` null clears it.
  */
 export const BoardItemEdit = Type.Object({ key: Type.Optional(BoardItem.properties.key), version: Type.Optional(BoardItem.properties.version), title: Type.Optional(BoardItem.properties.title),
-  status: Type.Optional(BoardStatus), assignee: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), parent: Type.Optional(Type.Union([BoardItem.properties.key, Type.Null()])),
+  status: Type.Optional(BoardStatus), followUp: BoardItem.properties.followUp, assignee: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), parent: Type.Optional(Type.Union([BoardItem.properties.key, Type.Null()])),
   links: Type.Optional(Type.Array(BoardLink, { maxItems: BOARD_LINK_LIMIT })), brief: BoardItem.properties.brief, result: BoardItem.properties.result }, strict);
 export type BoardItemEdit = Static<typeof BoardItemEdit>;
 /** A new text of the plan note with the line saying why, and the version of the note the writer read (none: the first write). */
@@ -286,7 +288,15 @@ const memoryText = (memory: readonly BotFact[]) =>
   `Your memory (what you learned; every session of yours starts with it; keep it with remember and forget):\n${memory.map(fact => `- ${fact.id} · ${fact.text.replace(/\s+/g, ' ')}`).join('\n')}`;
 
 /** What the account shares with all its bots: facts about the person, their time zone, and the skills a provider cannot load natively. */
-export interface AccountContext { style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export interface AccountContext { launchPolicy?: LaunchPolicy; style?: string; about?: ReadonlyArray<{ id: string; text: string; via?: 'review' }>; timeZone?: string; skills?: ReadonlyArray<{ name: string; description: string }> }
+export const LaunchPolicy = Type.Union([Type.Literal('codex'), Type.Literal('codex-with-claude')]);
+export type LaunchPolicy = Static<typeof LaunchPolicy>;
+export function launchInstructions(policy?: LaunchPolicy): string {
+  if (!policy) return '';
+  const permission = policy === 'codex' ? 'Do not launch Claude Code. Only the person can authorize an exception in Settings.'
+    : 'The person permits explicitly requested Claude Code work until the exception is switched off.';
+  return `Use Codex for new bots, sessions and delegated work. Check actual providers before running tests, including nested scripts. ${permission} If Codex is unavailable or a required check conflicts, report it first. Do not switch providers automatically or change the test.`;
+}
 const SKILL_LINES = 30;
 const aboutText = (account: AccountContext) => {
   const facts = account.about ?? [];
@@ -312,7 +322,7 @@ function profiled(memory: readonly BotFact[] | undefined, account: AccountContex
 }
 export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
   const { memory, account } = profiled(allMemory, allAccount);
-  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
+  return [...[styleText(account.style), personalityText(role?.personality)].filter((text): text is string => !!text), BASE, ...[newToolParametersText()].filter((text): text is string => !!text), ...(role?.primary ? [PRIMARY] : []), ...(allAccount.launchPolicy ? [launchInstructions(allAccount.launchPolicy)] : []), ...[aboutText(account)].filter((text): text is string => !!text), ...(mission ? [`Your mission:\n${mission}`] : []),
     ...(memory?.length ? [memoryText(memory)] : []), ...[skillsText(account)].filter((text): text is string => !!text)].join('\n\n');
 }
 
@@ -329,8 +339,8 @@ export function standingInstructionsText(mission: string | undefined, memory?: r
 }
 
 /** The core part of the standing text: everything but the lists that change often (memory, About you, skills). A change of it sends the whole text again. */
-export function coreInstructions(mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string): string {
-  return botInstructions(mission, undefined, role, style ? { style } : {});
+export function coreInstructions(mission: string | undefined, role?: { primary?: boolean; personality?: string }, style?: string, launchPolicy?: LaunchPolicy): string {
+  return botInstructions(mission, undefined, role, { ...(style ? { style } : {}), ...(launchPolicy ? { launchPolicy } : {}) });
 }
 
 /** A short digest of a line of text, enough to tell that a fact or a skill changed. */

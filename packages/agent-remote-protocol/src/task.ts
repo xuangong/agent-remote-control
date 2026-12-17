@@ -3,7 +3,7 @@ import { Value } from '@sinclair/typebox/value';
 import { BotId, SubSessionId } from './bots.js';
 import type { Team } from './team.js';
 import { FORK_CONTEXT_LIMIT, FORK_TURNS_LIMIT } from './session-context.js';
-import { BUSY_GUIDANCE, busyFrame } from './main-session-busy.js';
+import { BUSY_GUIDANCE, BUSY_REMINDER, BUSY_REQUIRED, busyFrame, nativeBusyFrame, nativeNoticeKey } from './main-session-busy.js';
 import { withFallback } from './tolerant-read.js';
 
 /**
@@ -497,8 +497,8 @@ export type TaskInput =
   /** What a bot reads when its chief, or the chief of a bot it manages, changed: one line, written from the record. */
   | { kind: 'chief_changed'; body: string }
   | { kind: 'stopped'; by: string; body: string }
-  /** Its own main session has been busy too long (operating model 2.5): once per turn. */
-  | { kind: 'busy'; turnMinutes: number; stepMinutes: number }
+  /** A reminder or handoff request for the current main turn. */
+  | { kind: 'busy'; turnMinutes: number; stepMinutes: number; nativeSeconds?: number }
   | { kind: 'restarted'; since: string; body: string };
 const wordKinds = new Map(Object.entries(kindWords).map(([kind, word]) => [word, kind as TaskInputKind]));
 const framePattern = new RegExp(`^\\[Sub-session (\\S+) · (${Object.values(kindWords).join('|')}) · (.+)\\]$`);
@@ -512,8 +512,10 @@ function parseOne(lines: string[]): TaskInput | undefined {
   if (changed) return lines.length === 1 ? { kind: 'item_changed', title: changed[2]!, what: changed[3]!, ...(changed[1] ? { key: Number(changed[1]) } : {}) } : undefined;
   const chief = chiefChangedFrame.exec(lines[0] ?? '');
   if (chief) return lines.length === 1 ? { kind: 'chief_changed', body: chief[1]! } : undefined;
+  const native = nativeBusyFrame.exec(lines[0] ?? '');
+  if (native && nativeNoticeKey(lines.join('\n'))) return { kind: 'busy', nativeSeconds: Number(native[2]), turnMinutes: 0, stepMinutes: 0 };
   const busy = busyFrame.exec(lines[0] ?? '');
-  if (busy) return lines.length === 2 && lines[1] === BUSY_GUIDANCE ? { kind: 'busy', turnMinutes: Number(busy[1]), stepMinutes: Number(busy[2]) } : undefined;
+  if (busy) return lines.length === 2 && [BUSY_GUIDANCE, BUSY_REMINDER, BUSY_REQUIRED].includes(lines[1]!) ? { kind: 'busy', turnMinutes: Number(busy[1]), stepMinutes: Number(busy[2]) } : undefined;
   const stopped = stoppedFrame.exec(lines[0] ?? '');
   if (stopped) return lines.length === 1 ? { kind: 'stopped', by: stopped[1]!, body: stopped[2]! } : undefined;
   const restarted = restartedFrame.exec(lines[0] ?? '');
@@ -546,7 +548,7 @@ function parseOne(lines: string[]): TaskInput | undefined {
 export const joinTaskInputs = (texts: readonly string[]): string => texts.join('\n\n');
 /** Reads one or several task inputs the Relay framed and the Controller joined; anything else is not task input. */
 export function parseTaskInputs(text: string): TaskInput[] | undefined {
-  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line) || stoppedFrame.test(line) || busyFrame.test(line) || restartedFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
+  const lines = text.split('\n'), starts = lines.flatMap((line, index) => (framePattern.test(line) || assistantFrame.test(line) || roomFrame.test(line) || standingFrame.test(line) || routineFrame.test(line) || personWroteFrame.test(line) || askFrame.test(line) || workLogFrame.test(line) || itemChangedFrame.test(line) || chiefChangedFrame.test(line) || stoppedFrame.test(line) || busyFrame.test(line) || nativeBusyFrame.test(line) || restartedFrame.test(line)) && (index === 0 || lines[index - 1] === '') ? [index] : []);
   if (starts[0] !== 0) return undefined;
   const inputs: TaskInput[] = [];
   for (const [position, start] of starts.entries()) {

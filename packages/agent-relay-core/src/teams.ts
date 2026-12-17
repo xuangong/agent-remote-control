@@ -115,10 +115,10 @@ export class TeamBroker {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
             return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
-        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
+        refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(this.prefersCodex() ? { provider: 'codex' } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
@@ -234,11 +234,23 @@ export class TeamBroker {
   }
   /** The person mentions a bot from a conversation: the bot answers in its answer session for that conversation (bots plan 8b). */
   async ask(input: TeamAskRequest): Promise<Team> { return this.project(await (this.asks ?? fail(unavailableAssistants)).ask(input)); }
+  private prefersCodex(): boolean { return !!this.library.view().launchPolicy; }
+  private permits(provider: string): boolean {
+    const policy = this.library.view().launchPolicy;
+    return !policy || provider === 'codex' || policy === 'codex-with-claude' && provider === 'claude';
+  }
+  private delegation<T extends { provider?: string; owner: { providerId: string }; fork?: unknown }>(call: T): T {
+    if (!this.prefersCodex()) return call;
+    if (call.provider && !this.permits(call.provider)) fail('This account requires Codex. Report the conflict to the person before changing providers.');
+    if (call.fork && call.owner.providerId !== (call.provider ?? 'codex')) fail('A fork cannot change providers. Report the conflict and use a separate Codex session.');
+    return { ...call, provider: call.provider ?? 'codex' };
+  }
   /** The person starts a sub-session beside a conversation (`/side`, bots design 9): its first work is the text; its result shows beside the conversation and reaches no bot. */
   async startBot(input: TeamCreate): Promise<SavedTeam> {
     const tasks = this.tasks ?? fail(unavailableTasks), bot = input.bot ?? fail('A sub-session needs a name and its first work.');
+    if (this.prefersCodex() && input.fork && input.source.providerId !== 'codex') fail('This account requires Codex. A fork cannot change providers.');
     const created = await tasks.create(input.source.hostId, { owner: { providerId: input.source.providerId, nativeSessionId: input.source.nativeSessionId,
-      ...(input.source.title ? { title: input.source.title } : {}) }, operationId: input.operationId, name: bot.name.slice(0, 120), prompt: bot.mission, ...(input.fork ? { fork: input.fork } : {}) }, { startedBy: 'person' });
+      ...(input.source.title ? { title: input.source.title } : {}) }, operationId: input.operationId, ...(this.prefersCodex() ? { provider: 'codex' } : {}), name: bot.name.slice(0, 120), prompt: bot.mission, ...(input.fork ? { fork: input.fork } : {}) }, { startedBy: 'person' });
     return this.ports.read().find(team => team.id === created.taskId) ?? fail('The sub-session could not be started.');
   }
   /** The person's decision from the audit: stop a chain or a bot's part of it, pause or resume a standing bot, retire a temporary one. */
@@ -266,6 +278,11 @@ export class TeamBroker {
     }
     if (action.action === 'routine_set' || action.action === 'routine_pause' || action.action === 'routine_delete' || action.action === 'routine_test' || action.action === 'routine_rotate_hook') return (this.bots ?? fail(unavailableAssistants)).personRoutine(action);
     if (action.action === 'set_unattended') { const result = await this.unattended.patch(action.patch); if (action.patch.timeZone !== undefined) await this.libraryChanged(); return result; }
+    if (action.action === 'launch_policy_set') {
+      await this.library.setLaunchPolicy(action.policy);
+      await this.libraryChanged();
+      return { policy: this.library.view().launchPolicy ?? 'inherit' };
+    }
     if (action.action === 'style_set') { await this.library.setStyle(action.style); await this.libraryChanged(); return { style: this.library.view().style ?? '' }; }
     if (action.action === 'review_undo') return (this.reviews ?? fail(unavailableAssistants)).undo(action.botId, action.entry);
     if (action.action === 'about_forget') { await this.library.forget(action.fact); await this.libraryChanged(); return { about: this.library.view().about }; }
@@ -420,13 +437,15 @@ export class TeamBroker {
       return shown.map(team => this.project(hostView(withoutHeldInput(team, now, memberId => given.has(sessionOf(team, memberId) ?? '')))));
     }
     // The Host's sessions that are bots: they get the bots' tools and standing instructions. Bots another bot created join their group here.
+    // New Controllers report these turns separately from usage. The older scheduler has no result review.
+    if (call.action === 'result_turn') return {};
     if (call.action === 'bot_enablement') {
       if (!this.assistants) return { bots: [] };
       await this.inboxes!.place(hostId);
       await this.inboxes!.ensure(this.assistants.hostBots(hostId));
       return { bots: this.assistants.bots(hostId), library: { ...this.library.share(this.unattended.settings().timeZone) } };
     }
-    if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, call)); }
+    if (call.action === 'create_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.createSub(hostId, this.delegation(call))); }
     if (call.action === 'send_to_sub_session') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.sendSub(hostId, call)); }
     if (call.action === 'get_sub_session_status') return (this.bots ?? fail(unavailableAssistants)).subStatus(hostId, call);
     if (call.action === 'stop_sub_session') return (this.bots ?? fail(unavailableAssistants)).stopSub(hostId, call);
@@ -463,7 +482,7 @@ export class TeamBroker {
     if (call.action === 'bot_restarted') return (this.bots ?? fail(unavailableAssistants)).restarted(hostId, call);
     if (call.action === 'sub_background') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).backgroundEnded(hostId, call); }
     if (call.action === 'sub_restarted') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).restarted(hostId, call); }
-    if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, call)); }
+    if (call.action === 'create_bot') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained(hostId, call.owner, call.cause, () => bots.create(hostId, this.delegation(call))); }
     if (call.action === 'bot_message') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.message(hostId, call), reason => ({ outcome: 'forbidden', reason })); }
     if (call.action === 'attachment_begin' || call.action === 'attachment_chunk' || call.action === 'attachment_finish' || call.action === 'attachment_read') return (this.bots ?? fail(unavailableAssistants)).attachment(hostId, call);
     if (call.action === 'bot_reply') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.reply(hostId, call), reason => ({ outcome: 'forbidden', reason })); }

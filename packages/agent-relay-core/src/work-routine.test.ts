@@ -557,3 +557,29 @@ describe('state written before the heartbeat', () => {
     expect(g.work().runs.at(-1)).toMatchObject({ n: 2, outcome: 'triage' });
   });
 });
+
+describe('a Relay reading newer inboxes', () => {
+  it('keeps newer schedules dormant and does not wake held work on the old clock', async () => {
+    const f = fixture();
+    await f.board([{ title: 'Await a decision', status: 'working', followUp: 'hold' }]);
+    const saved = structuredClone(f.state());
+    const inbox = saved.find(team => team.inbox?.botId === ids.chief)!.inbox!;
+    const schedules = ['delegations', 'communication'].map(id => ({
+      id, name: id, by: 'system' as const, schedule: { kind: 'every' as const, minutes: 30 },
+      model: 'gpt-6-luna', anchor: f.now(), dueAt: f.now() + MIN, runCount: 0, runs: [],
+    }));
+    inbox.routines!.push(...schedules);
+    const restored = fixture({}, saved);
+    await restored.tick(31 * MIN);
+    expect(restored.subs()).toHaveLength(0);
+    expect(restored.queued()).toHaveLength(0);
+    expect(restored.inbox().inbox!.board!.items[0]).toMatchObject({ followUp: 'hold' });
+    expect(restored.inbox().inbox!.routines).toEqual(expect.arrayContaining(schedules));
+    for (const schedule of schedules) {
+      for (const action of ['routine_test', 'routine_delete']) {
+        await expect(restored.act({ action, botId: ids.chief, name: schedule.name })).rejects.toThrow('preserved');
+      }
+    }
+    expect(restored.subs()).toHaveLength(0);
+  });
+});

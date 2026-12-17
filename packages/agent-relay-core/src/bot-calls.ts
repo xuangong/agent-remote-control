@@ -495,12 +495,12 @@ export class BotCalls {
     if (action.action === 'routine_test') return this.work.test(bot, action.name);
     if (action.action === 'routine_rotate_hook') return this.work.rotateHook(bot, action.name);
     // The model is one the bot's provider offers, as for the bot's own tool; a Host that cannot list them leaves the choice standing.
-    if (action.model !== undefined) {
+    if (typeof action.model === 'string') {
       const offered = await this.ports.models?.(bot.hostId, bot.providerId, bot.nativeSessionId).catch(() => undefined);
       if (offered?.length && !offered.includes(action.model)) fail(`"${action.model}" is not a model this provider offers. Choose one of: ${offered.join(', ')}.`);
     }
-    const { botId: _bot, action: _action, ...spec } = action;
-    return this.work.setRoutine(bot, spec as RoutineSpec, 'person');
+    const { botId: _bot, action: _action, model, ...spec } = action;
+    return this.work.setRoutine(bot, { ...spec, ...(model ? { model } : {}) } as RoutineSpec, 'person');
   }
   routines(botKey: string) { return this.work.list(botKey); }
   /**

@@ -121,7 +121,13 @@ function syncWorkRoutine(inbox: SavedTeam, now: number): void {
   box.routines = [...box.routines ?? [], { id: 'work', name: 'work', schedule: { kind: 'quiet', minutes: floor }, by: 'system', work: true, anchor: now, dueAt: now + floor * 60_000, beat: { watch, step: 0 }, runCount: 0, runs: [] }];
 }
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
+// Newer system schedules use their own prompts, providers and permissions.
+const preserved = (routine: Routine) => routine.by === 'system' && (routine.id === 'delegations' || routine.id === 'communication');
+const requireSupported = (routine: Routine) => {
+  if (preserved(routine)) fail('This system routine is preserved for the newer Relay.');
+};
 const stirsAt = (routine: Routine): number => {
+  if (preserved(routine)) return Infinity;
   const running = routine.runs.find(run => run.state === 'running'), overdue = running ? (running.startedAt ?? running.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1 : Infinity;
   if (routine.paused || routine.finished) return overdue;
   const retry = routine.runs.find(run => run.state === 'waiting' && run.tried !== undefined);
@@ -211,6 +217,7 @@ export class BotRoutines {
     if (spec.timeZone !== undefined) this.zone(spec);
     return this.change(bot, (inbox, now) => {
       const box = inbox.inbox!, zone = this.zone(spec), others = (box.routines ?? []).filter(routine => routine.name !== spec.name), previous = box.routines?.find(routine => routine.name === spec.name);
+      if (previous) requireSupported(previous);
       if (spec.schedule.kind === 'once' && spec.schedule.at <= now) fail('A once routine needs a time in the future.');
       if (others.length >= ROUTINES_PER_BOT) fail(`A bot keeps at most ${ROUTINES_PER_BOT} routines.`);
       const dueAt = nextRun(spec.schedule, now, zone, now);
@@ -287,6 +294,7 @@ export class BotRoutines {
   pause(bot: Assistant, name: string, paused: boolean): Promise<{ routines: Routine[] }> {
     return this.change(bot, (inbox, now) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
+      requireSupported(routine);
       if (paused) routine.paused = true;
       else { delete routine.paused; if (routine.schedule.kind !== 'event' && !routine.finished) { const dueAt = nextRun(routine.schedule, now, this.zone(routine), routine.anchor); if (dueAt !== undefined) routine.dueAt = dueAt; } }
       return { routines: inbox.inbox!.routines! };
@@ -295,6 +303,7 @@ export class BotRoutines {
   delete(bot: Assistant, name: string): Promise<{ routines: Routine[] }> {
     return this.change(bot, inbox => {
       const box = inbox.inbox!, routine = box.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
+      requireSupported(routine);
       if (routine.work) fail('The work routine follows your open board items.');
       if (routine.review) fail('Self-review is switched off by pausing it.');
       box.routines = box.routines!.filter(item => item !== routine);
@@ -307,6 +316,7 @@ export class BotRoutines {
     await this.resolveReviewModels({ botKey: bot.key });
     const result = await this.change(bot, (inbox, now) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
+      requireSupported(routine);
       routine.runs = settledRuns(inbox, routine, now);
       if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) fail('A run of this routine is still active.');
       const teams = this.broker.ports.read();
@@ -692,7 +702,7 @@ export class BotRoutines {
         if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine) <= now)) return;
         const inbox = teams[index]!, box = inbox.inbox!, zone = (routine: Routine) => this.zone(routine);
         // A routine past its end is dropped without waking the bot.
-        box.routines = box.routines!.filter(routine => routine.endsAt === undefined || routine.endsAt > now);
+        box.routines = box.routines!.filter(routine => preserved(routine) || routine.endsAt === undefined || routine.endsAt > now);
         for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
           const before = new Map(routine.runs.map(run => [run.n, run.state]));
           routine.runs = settledRuns(inbox, routine, now);

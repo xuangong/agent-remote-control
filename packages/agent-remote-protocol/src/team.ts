@@ -153,6 +153,17 @@ export const TeamInbox = Type.Object({ botId: BotId, instructions: Type.Optional
   stops: Type.Optional(Type.Array(BotStop, { maxItems: STOPS_KEPT })),
   /** The turn (its `busySince`) the bot was last told its main session was busy too long: once per turn. */
   busyNoted: Type.Optional(Type.Number()),
+  busyAfterWait: Type.Optional(Type.Number()),
+  busyRequired: Type.Optional(Type.Number()),
+  /** Bounded reminder receipts for native child turns, separate from the main turn. */
+  nativeNotices: Type.Optional(Type.Array(Type.Object({
+    key: Type.String({ pattern: '^[a-f0-9]{32}$' }), violated: Type.Optional(Type.Boolean()), level: Type.Integer({ minimum: 0, maximum: 2 }),
+  }, { additionalProperties: false }), { maxItems: 100 })),
+  nativeViolations: Type.Optional(Type.Array(Type.Object({
+    key: Type.String({ pattern: '^[a-f0-9]{32}$' }), at: Type.Number(),
+  }, { additionalProperties: false }), { maxItems: 50 })),
+  /** Start times of the last 50 main turns occupied for over two minutes. */
+  busyViolations: Type.Optional(Type.Array(Type.Number(), { maxItems: 50 })),
   /** The latest versions of its mission and guidance, oldest first (operating model 2.7). */
   missions: Type.Optional(Type.Array(MissionVersion, { maxItems: MISSION_VERSIONS_KEPT })),
   /** Retired: the quiet timers of an earlier Relay. They are dropped when the state loads. */

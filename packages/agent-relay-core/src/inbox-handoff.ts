@@ -1,5 +1,5 @@
 /** Transfer bot-owned state in the same draft that opens the successor. Claims stay with their original receipt address. */
-import { addWorkUsage, REVIEW_LOG_KEPT, ROUTINE_RUNS_KEPT, BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, addWorkUsage, REVIEW_LOG_KEPT, ROUTINE_RUNS_KEPT, BOARD_OPEN_LIMIT, boardItemOpen, FIRST_REPLY_KEPT, WORK_LOG_KEEP, type Board, type Routine, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import { boardWatch, workFloor } from './work-signals.js';
 import { plain } from './drafts.js';
 import { inboxMessageId, RECENT_KEEP } from './message-receipts.js';
@@ -51,27 +51,41 @@ function mergeBeat(merged: Routine, inherited: Routine, current: Routine, board:
 }
 
 // Each seat numbers its own system runs. Never infer system ownership from a reserved name alone.
+const BUSY_VIOLATIONS_KEPT = 50;
+function isBusyReminder(message: SavedTeam['messages'][number], self: string): boolean {
+  return message.steer === true && message.from === self && message.to === self && parseTaskInputs(message.text)?.every(input => input.kind === 'busy') === true;
+}
+function patrol(item: Routine): boolean {
+  return item.by === 'system' && item.id === 'delegations' && !item.work && !item.review &&
+    item.schedule.kind === 'every' && item.schedule.minutes === 30;
+}
+
 function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Routine[] {
   let incoming = after.routines ?? [];
-  for (const kind of ['work', 'review'] as const) {
-    const matches = (item: Routine) => item.by === 'system' && item.id === kind && item.name === kind && item[kind]
-      && !(item.work && item.review) && item.schedule.kind === 'quiet';
-    const inherited = before.find(matches), current = incoming.find(matches);
-    if (!inherited || !current) continue;
+  for (const inherited of before) {
+    if (inherited.by !== 'system') continue;
+    const current = incoming.find(item => item.by === 'system' && item.id === inherited.id);
+    // A mismatched identity must still pass through the ordinary conflict checks below.
+    if (!current || (current.name !== inherited.name && !(patrol(current) && patrol(inherited))) || current.schedule.kind !== inherited.schedule.kind ||
+      current.work !== inherited.work || current.review !== inherited.review || current.work && current.review) continue;
     incoming = incoming.filter(item => item !== current);
     const offset = inherited.runCount;
     const runs = [...inherited.runs, ...current.runs.map(run => ({ ...run, n: run.n + offset }))];
     // Keep every unsettled chain addressable once, even when the newer seat filled the history window.
     const overflow = runs.filter(run => run.state !== 'waiting' && run.state !== 'running').slice(0, Math.max(0, runs.length - ROUTINE_RUNS_KEPT));
-    if (runs.length - overflow.length > ROUTINE_RUNS_KEPT) conflict('too many active ' + kind + ' runs');
+    if (runs.length - overflow.length > ROUTINE_RUNS_KEPT) conflict('too many active ' + inherited.id + ' runs');
     const chains = runs.flatMap(run => run.chain ? [run.chain] : []);
-    if (new Set(chains).size !== chains.length) conflict('duplicate ' + kind + ' chain');
+    if (new Set(chains).size !== chains.length) conflict('duplicate ' + inherited.id + ' chain');
     const merged: Routine = { ...inherited, ...current, anchor: inherited.anchor, runCount: offset + current.runCount, runs: runs.filter(run => !overflow.includes(run)) };
     delete merged.usage;
     if (current.carry) merged.carry = { ...current.carry, run: offset + current.carry.run };
-    if (kind === 'work') mergeBeat(merged, inherited, current, after.board);
-    else if (after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
-    if (!merged.paused && (inherited.dueAt !== undefined || current.dueAt !== undefined)) merged.dueAt = Math.min(inherited.dueAt ?? Infinity, current.dueAt ?? Infinity);
+    if (merged.work) mergeBeat(merged, inherited, current, after.board);
+    else if (merged.review && after.reviewLog) after.reviewLog = after.reviewLog.map(entry => ({ ...entry, run: entry.run + offset }));
+    // A seat may have consumed the same schedule slot its peer still has pending.
+    const due = [inherited.dueAt, current.dueAt].filter((at): at is number =>
+      at !== undefined && !runs.some(run => run.trigger === 'schedule' && run.dueAt === at));
+    if (due.length) merged.dueAt = Math.min(...due);
+    else delete merged.dueAt;
     const usage = [...inherited.usage ?? [], ...current.usage ?? []];
     for (const row of usage) merged.usage = addWorkUsage(merged.usage, row.day, row);
     // Keep the former settings and any usage outside the combined window without duplicating daily charges.
@@ -82,6 +96,13 @@ function schedules(before: Routine[], after: TeamInbox, retired: TeamInbox): Rou
     before = before.map(item => item === inherited ? merged : item);
   }
   const all = combine(before, incoming, item => item.id, 'routine');
+  // A person may have occupied the generated name on the other seat. Only the check can move.
+  const check = all.find(patrol);
+  if (check) {
+    let name = check.name;
+    while (all.some(item => item !== check && item.name === name)) name += '*';
+    if (name !== check.name) all[all.indexOf(check)] = { ...check, name };
+  }
   return combine([], all, item => item.name, 'routine name');
 }
 
@@ -97,6 +118,16 @@ function transferHistory(before: TeamInbox, after: TeamInbox, retired: TeamInbox
   if (before.review) {
     const at = Math.max(before.review.at ?? -1, after.review?.at ?? -1);
     after.review = { turns: before.review.turns + (after.review?.turns ?? 0), ...(at >= 0 ? { at } : {}) };
+  }
+  if (before.nativeViolations) {
+    const merged = [...new Map([...before.nativeViolations, ...after.nativeViolations ?? []].map(row => [row.key, row])).values()].sort((a, b) => a.at - b.at);
+    after.nativeViolations = merged.slice(-BUSY_VIOLATIONS_KEPT);
+    if (merged.length > BUSY_VIOLATIONS_KEPT) retired.nativeViolations = merged.slice(0, -BUSY_VIOLATIONS_KEPT);
+  }
+  if (before.busyViolations) {
+    const starts = [...before.busyViolations, ...after.busyViolations ?? []].sort((a, b) => a - b);
+    after.busyViolations = starts.slice(-BUSY_VIOLATIONS_KEPT);
+    if (starts.length > BUSY_VIOLATIONS_KEPT) retired.busyViolations = starts.slice(0, -BUSY_VIOLATIONS_KEPT);
   }
   if (before.firstReplies) after.firstReplies = [...before.firstReplies, ...after.firstReplies ?? []].slice(-FIRST_REPLY_KEPT);
   if (before.reviewLog) {
@@ -153,7 +184,7 @@ export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): vo
   active.inbox = after;
   const seat = active.members[0]!.id;
   for (const message of plain(old).messages) {
-    if (message.status !== 'queued') continue;
+    if (message.status !== 'queued' || isBusyReminder(message, old.members[0]!.id)) continue;
     // Standing text is session-specific. The new seat gets its own current instructions.
     if (message.text.startsWith('[Your standing instructions · ')) continue;
     const entry = before.recent?.find(item => inboxMessageId(old.id, item.id) === message.id);

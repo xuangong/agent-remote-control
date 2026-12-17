@@ -18,3 +18,10 @@ it('rejects invalid child identity, status and arbitrary native fields', () => {
     expect(Value.Check(AgentRuntimeInfo, { ...runtime, childSessions: [{ ...child, ...patch }] })).toBe(false);
   }
 });
+
+it('retains a live child turn in the runtime snapshot without arbitrary native fields', () => {
+  const activeRun = { id: 'turn', startedAt: child.createdAt };
+  const accepts = (value: unknown) => Value.Check(AgentRuntimeInfo, { ...runtime, childSessions: [{ ...child, activeRun: value }] });
+  expect(accepts(activeRun)).toBe(true);
+  for (const invalid of [{ id: 'turn' }, { ...activeRun, id: '' }, { ...activeRun, prompt: 'private' }]) expect(accepts(invalid)).toBe(false);
+});

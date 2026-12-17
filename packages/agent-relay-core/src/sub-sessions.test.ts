@@ -410,3 +410,18 @@ it('reports a rejected follow-up to the owner once, preserves the last result an
   f.settle(); await f.end(0, 'finished', 'Compressed.');
   expect(await status()).toMatchObject({ turn_in_flight: false, last_result: 'Compressed.' });
 });
+
+it.each(['busy', 'approval', 'ended', 'unknown'] as const)('keeps %s evidence when settling a follow-up', async mode => {
+  const f = fixture(); await f.start(); f.settle();
+  const owner = f.as('chief'), subSessionId = 'Collect logs';
+  await f.call(owner, 'send_to_sub_session', { subSessionId, operationId: 'another', text: 'Another task', title: 'Another' });
+  const team = f.sub(), seat = { teamId: team.id, memberId: team.members[0]!.id };
+  const target = { ...seat, messageId: team.messages.find(m => m.status === 'queued')!.id };
+  await f.broker.hostCall('mac', { action: 'claim', ...target });
+  if (mode === 'ended') await f.call(owner, 'stop_sub_session', { subSessionId });
+  if (mode === 'busy' || mode === 'approval') await f.broker.hostCall('mac', { action: 'presence', ...seat, activity: 'busy', ...(mode === 'approval' ? { interaction: 'Approve?' } : {}) });
+  await f.broker.hostCall('mac', { action: 'settle', ...target, outcome: mode === 'unknown' ? 'unknown' : 'rejected' });
+  expect(f.sub().task!.state).toBe(mode === 'busy' ? 'working' : mode === 'ended' ? 'ended' : 'needs_input');
+  if (mode === 'unknown' || mode === 'approval') expect(f.sub().task!.waiting?.reason).toBe(mode === 'approval' ? 'interaction' : 'input_unknown');
+  if (mode === 'ended') expect(f.inputs(f.sub(), 1).filter(m => m.kind === 'failed')).toEqual([]);
+});

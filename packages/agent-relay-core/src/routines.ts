@@ -185,7 +185,9 @@ export class BotRoutines {
       const routines = inbox.inbox!.routines ??= [], current = routines.find(delegationCheck);
       if (current) { current.dueAt ??= now + checkInterval; return; }
       if (routines.length >= ROUTINES_PER_BOT) return;
-      routines.push({ id: 'delegations', name: 'Delegation check', model: 'gpt-6-luna', by: 'system',
+      let name = 'Delegation check';
+      while (routines.some(routine => routine.name === name)) name += '*';
+      routines.push({ id: 'delegations', name, model: 'gpt-6-luna', by: 'system',
         schedule: { kind: 'every', minutes: 30 }, anchor: now, dueAt: now + checkInterval, runs: [], runCount: 0 });
     });
   }

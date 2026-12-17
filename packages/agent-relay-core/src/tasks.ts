@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, routineSilent, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { BOT_MESSAGE_LIMIT, routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -153,8 +153,10 @@ export function delegation(team: SavedTeam) {
   const notice = result ? digest(['sub-result', team.id, result.at])
     : delivery?.status === 'rejected' ? digest(['sub-rejected', team.id, delivery.id])
       : delivery?.status === 'unknown' ? digest(['sub-unknown', team.id, delivery.id]) : undefined;
-  if (notice && [...team.messages, ...team.deliveryReceipts ?? []].some(m => m.id === notice
-    && (m.status === 'queued' || m.status === 'dispatching' || m.status === 'accepted'))) return;
+  if (notice) {
+    const status = (team.messages.find(m => m.id === notice) ?? team.deliveryReceipts?.find(m => m.id === notice))?.status;
+    if (status === 'queued' || status === 'dispatching' || status === 'accepted') return;
+  }
   if (item.state === 'idle' && !notice) return;
   return { id: team.id, name: item.title, work: work.title, at: work.at, activity: worker.activity, state: item.state,
     delivery: delivery?.status ?? 'unconfirmed', acceptance: delivery?.acceptance, result: result?.outcome,
@@ -162,9 +164,11 @@ export function delegation(team: SavedTeam) {
     step: item.currentStep?.slice(0, 160), updated: item.updatedAt };
 }
 
-type Delivery = Pick<TeamMessage, 'id' | 'createdAt' | 'error'>;
-function notifyRejected(team: SavedTeam, message: Delivery, now: number) {
+function notifyRejected(team: SavedTeam, message: TeamMessage, now: number) {
   const item = task(team), worker = team.members[0]!;
+  if (item.state === 'needs_input' && item.waiting?.reason === 'input_unknown' && message.createdAt === item.lastWork?.at) {
+    delete item.waiting; item.state = 'working'; touch(team, item, now);
+  }
   if (item.state === 'working' && worker.activity !== 'busy' && !item.background && !inbound(team, worker.id)
       && message.createdAt >= (item.lastWork?.at ?? 0)) {
     item.state = 'idle';
@@ -178,10 +182,11 @@ function notifyRejected(team: SavedTeam, message: Delivery, now: number) {
   }), now);
 }
 
-/** A delivery to the session whose outcome is unknown: it may not have that input, so it waits for a decision and the input is never sent again. */
+// Rejection proves this input did not run. An uncertain delivery needs a decision and must never be replayed automatically.
 export function taskSettled(team: SavedTeam, message: TeamMessage, now: number): void {
   const item = team.task;
   if (!item || message.to !== team.members[0]?.id || !live(item.state)) return;
+  if (parseTaskInput(message.text)?.kind === 'item_changed') return;
   if (message.status === 'rejected') {
     notifyRejected(team, message, now);
     return;

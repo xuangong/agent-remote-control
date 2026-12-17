@@ -228,7 +228,7 @@ const backgroundLine = (tasks: number) => `${tasks === 1 ? '1 background task' :
 const BACKGROUND_ENDED = 'Your background work has ended and no turn of yours took its result. Read what it produced and deliver your result now: report it with communicate_update (final_summary), as at the end of any piece of work.';
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
-  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
+  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text) + (routineRunChain(team) ? '' : '\nAct on the verified result this turn. Start the next authorized step yourself or dispatch it now. A report, plan or board edit alone does not start work. Check for work already started before retrying. Ask only for a necessary decision or permission, pause only that dependency and continue independent work. Record what actually started, finished or remains blocked. Mark parked items followUp=hold.'), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
 };
 
 export { taskView };
@@ -379,7 +379,7 @@ export class TaskGroups {
   turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
-      delete team.delegationWake;
+      delete team.delegationWake; delete team.resultReview;
       const pending = call.background ?? 0;
       if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
       const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));

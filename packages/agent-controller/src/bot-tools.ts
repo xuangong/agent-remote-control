@@ -149,6 +149,8 @@ export class BotTools {
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
     if (this.tools(ref) !== 'tasks' && this.ports.answering?.(ref) !== true) return;
     void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) }).catch(() => undefined);
+    if (turn.resultTurn && this.mainBot(ref) && turn.cause.kind === 'framed')
+      void this.ports.request({ action: 'result_turn', owner, ...turn.resultTurn }).catch(() => undefined);
     if (turn.cause.kind === 'framed' && turn.cause.asked && turn.finalText)
       void this.ports.request({ action: 'bot_answer', owner, text: turn.finalText.slice(0, ASSISTANT_MESSAGE_LIMIT), cause: { kind: 'framed', asked: true } }).catch(() => undefined);
     else if (turn.cause.kind === 'framed' && turn.cause.answers && turn.finalText && this.ports.takesTools?.(ref) === false)

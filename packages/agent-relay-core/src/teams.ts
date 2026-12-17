@@ -486,6 +486,12 @@ export class TeamBroker {
     if (call.action === 'bot_reply') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.reply(hostId, call), reason => ({ outcome: 'forbidden', reason })); }
     if (call.action === 'bot_answer') return (this.asks ?? fail(unavailableAssistants)).answer(hostId, call);
     if (call.action === 'bot_told') { const bots = this.bots ?? fail(unavailableAssistants); return this.chained<BotMessageResult>(hostId, call.owner, call.cause, () => bots.told(hostId, call), reason => ({ outcome: 'forbidden', reason })); }
+    if (call.action === 'result_turn') {
+      const key = this.bots?.callerKey(hostId, call.owner);
+      const bot = key?.startsWith('b_') && this.ports.assistants && accountDirectory(this.ports.assistants.groups()).find(item => item.key === key);
+      if (bot) await this.work?.reviewResults(bot, hostId, call);
+      return {};
+    }
     if (call.action === 'chain_turn') { const bots = this.bots ?? fail(unavailableAssistants), found = this.chains.find(this.ports.read(), { hostId, ...call.owner }, call.cause), bot = bots.callerKey(hostId, call.owner);
       const estimate = estimateCost(call.usage, call.tokens, this.unattended.settings());
       await this.chains.record(chainScope(found.id), { cause: found.cause, bot }, { tokens: call.tokens, estimatedUsd: estimate.usd, ...(call.costUsd !== undefined ? { costUsd: call.costUsd } : {}) });

@@ -360,6 +360,13 @@
         "resetsAt": 1790000000000
       },
       {
+        "action": "result_turn",
+        "owner": { "providerId": "codex", "nativeSessionId": "chief" },
+        "results": [{ "taskId": "helper", "bodyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
+        "reply": "Linux is next.",
+        "completedTools": ["update_board"]
+      },
+      {
         "action": "chain_turn",
         "owner": {
           "providerId": "claude",
@@ -813,6 +820,13 @@
           "kind": "daily",
           "time": "8:30"
         }
+      },
+      {
+        "action": "result_turn",
+        "owner": { "providerId": "codex", "nativeSessionId": "chief" },
+        "results": [],
+        "reply": "Linux is next.",
+        "completedTools": ["update_board"]
       },
       {
         "action": "chain_turn",

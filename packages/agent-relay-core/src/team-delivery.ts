@@ -15,6 +15,8 @@ export interface SavedTeam extends Omit<Team, 'unresolvedReceipts'> {
   delegationWake?: string;
   /** Keep a rejected assignment discoverable until its owner has received the failure or sends new work. */
   rejectedWork?: string;
+  /** One review per result. Once assigned to a run, only that run may act on it. */
+  resultReview?: { reply: string; completedTools: string[]; chain?: string };
 }
 
 /** Teams an account may hold. Each is stored as its own record, and a commit encodes only the Teams it changed. */
@@ -33,7 +35,7 @@ const receiptBytes = 32 * 1024;
 export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
-  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, ...value } = team;
+  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, ...value } = team;
   return value;
 }
 
@@ -137,6 +139,10 @@ export function savedTeamProblem(value: unknown): string | undefined {
     const id = team[key];
     if (id !== undefined && (!team.task || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) && !(key === 'delegationWake' && id === 'delivered'))) return `/${key}: invalid task evidence`;
   }
+  const review = team.resultReview;
+  if (review !== undefined && (!team.task?.result || !review || typeof review.reply !== 'string' || review.reply.length > 600 ||
+      !Array.isArray(review.completedTools) || review.completedTools.length > 16 || review.completedTools.some(tool => typeof tool !== 'string' || tool.length > 256) ||
+      review.chain !== undefined && typeof review.chain !== 'string')) return '/resultReview: invalid result evidence';
   const receipts = team.deliveryReceipts;
   if (receipts !== undefined) {
     if (!Array.isArray(receipts) || receipts.length > receiptCount || Buffer.byteLength(JSON.stringify(receipts)) > receiptBytes) return `/deliveryReceipts: at most ${receiptCount} receipts in ${receiptBytes} bytes`;

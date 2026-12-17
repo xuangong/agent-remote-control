@@ -168,6 +168,10 @@ export const TeamHostCall = Type.Union([
     before: Type.Optional(Type.Object({ epoch: Type.String({ minLength: 1, maxLength: 256 }), seq: Type.Integer({ minimum: 0 }) }, object)), query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, object),
   /** Replaces the Host's environment note; lengths are counted in characters by the Relay, so the wire bound allows two code units each and an over-long note gets its clear refusal instead of a dropped call; the reason is kept in its history beside the writer. Empty text clears the note. */
   Type.Object({ action: Type.Literal('update_host_note'), owner: BotCaller, host: id, text: Type.String({ maxLength: HOST_NOTE_LIMIT * 2 }), why: Type.String({ minLength: 1, maxLength: HOST_NOTE_WHY_LIMIT * 2 }) }, object),
+  // Separate from usage so an older Relay can still count the turn.
+  Type.Object({ action: Type.Literal('result_turn'), owner: BotCaller,
+    results: Type.Array(Type.Object({ taskId: id, bodyHash: Type.String({ pattern: '^[0-9a-f]{64}$' }) }, object), { minItems: 1, maxItems: 16 }),
+    reply: Type.String({ maxLength: 600 }), completedTools: Type.Array(id, { maxItems: 16 }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** A turn the person's message started: how long from that message to the bot's first visible text, when it wrote any (`first-reply.ts`). */

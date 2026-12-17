@@ -15,6 +15,7 @@ const fail = (message: string): never => { throw new Error(message); };
 
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
+  resultTurn?: { results: { taskId: string; bodyHash: string }[]; completedTools: string[]; reply: string };
   /** Tool calls the turn made. */ tools?: number;
   /** A finished turn the person's message started: how long they waited for its first visible text (`first-word.ts`). */ firstReplyMs?: number;
   /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport;
@@ -109,6 +110,8 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   // The bot's last run of assistant text in the turn: a tool call or another message starts a new run.
   // The tool calls of the turn (one count for each call, whatever its status changes), apart from the reports a sub-session makes to its bot.
   let calls = new Set<string>();
+  const results = new Map<string, string>(), completedTools = new Set<string>();
+  const resetResults = () => { results.clear(); completedTools.clear(); };
   let final = '', writing = false, writingId: string | undefined, directory: string | undefined;
   const firstWord = new FirstWordClock();
   // The requests a chain choice was added to, as the adapter reported them: the choice itself is never sent to the adapter.
@@ -152,6 +155,11 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             && !parseTaskInputs(event.item.text.trim())?.every(input => input.kind === 'busy')) {
             input = true;
             const cause = inputCause(event.item);
+            if (cause.kind === 'person') resetResults();
+            else for (const frame of parseTaskInputs(event.item.text.trim()) ?? []) {
+              if ((frame.kind === 'done' || frame.kind === 'failed' || frame.kind === 'interrupted') && results.size < 16)
+                results.set(frame.taskId, createHash('sha256').update(frame.body).digest('hex'));
+            }
             causes.set(ref, cause); final = ''; writing = false;
             if (cause.kind === 'person') { written({ messageId: cause.messageId, text: splitCutReply(event.item.text).text.trim() }); firstWord.personWrote(item.occurredAt); }
           }
@@ -162,9 +170,12 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             background?.replying?.(final);
           } else if (event.type === 'timeline' && event.item.type !== 'reasoning' && event.item.type !== 'user_message') writing = false;
           if (event.type === 'timeline' && event.item.type === 'tool_call' && !REPORT_TOOL.test(event.item.name)) calls.add(event.item.callId);
+          if (results.size && event.type === 'timeline' && event.item.type === 'tool_call' && event.item.status === 'completed' && event.item.name && completedTools.size < 16)
+            completedTools.add(event.item.name.slice(0, 256));
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
           if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
             const cause = causeOfTurn(), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
+            resetResults();
             final = ''; writing = false; firstWord.take();
             const tools = calls.size; calls = new Set(); input = false;
             if (cause) report({ cause, tokens: 0, tools, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
@@ -180,7 +191,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             const finalText = final.trim(), waited = firstWord.take(), firstReplyMs = cause?.kind === 'person' ? waited : undefined;
             final = ''; writing = false; input = false;
             const left = cause && background ? await pending().catch(() => undefined) : undefined;
-            if (cause) report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
+            const resultTurn = results.size && !left ? { results: [...results].map(([taskId, bodyHash]) => ({ taskId, bodyHash })), completedTools: [...completedTools], reply: finalText.slice(-600) } : undefined;
+            resetResults();
+            if (cause) report({ cause, tokens, tools, ...(resultTurn ? { resultTurn } : {}), ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
             if (left && background) {
               watch?.stop();
               watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },

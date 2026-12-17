@@ -86,7 +86,7 @@ function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy'
   if (unsettled) unsettled.status = 'canceled';
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
-  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; touch(team, item, now);
+  item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; delete team.delegationWake; delete team.rejectedWork; touch(team, item, now);
 }
 
 /**
@@ -133,10 +133,11 @@ export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMem
   }
   if (self.activity === 'busy' && item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
   // A turn ended after the latest work was sent and nothing waits: the session is idle, though its end was reported before the work's delivery settled.
-  if (self.activity === 'idle' && item.state === 'working' && !item.background && !inbound(team, self.id)
-    && (item.result && item.result.at >= (item.lastWork?.at ?? 0) || lastDelivery(team)?.status === 'rejected')) { item.state = 'idle'; touch(team, item, now); }
+  if (self.activity === 'idle' && item.state === 'working' && !inbound(team, self.id)
+    && (item.result && item.result.at >= (item.lastWork?.at ?? 0) || !item.background && lastDelivery(team)?.status === 'rejected')) { item.state = 'idle'; touch(team, item, now); }
 }
 function lastDelivery(team: SavedTeam) {
+  if (team.rejectedWork) return { id: team.rejectedWork, status: 'rejected' as const, acceptance: undefined };
   const at = team.task?.lastWork?.at;
   const matches = (message: Pick<TeamMessage, 'to' | 'createdAt'>) => message.to === team.members[0]?.id && message.createdAt === at;
   return team.messages.filter(matches).at(-1) ?? team.deliveryReceipts?.filter(matches).at(-1);
@@ -187,9 +188,15 @@ function notifyRejected(team: SavedTeam, message: TeamMessage, now: number) {
 // Rejection proves this input did not run. An uncertain delivery needs a decision and must never be replayed automatically.
 export function taskSettled(team: SavedTeam, message: TeamMessage, now: number): void {
   const item = team.task;
-  if (!item || message.to !== team.members[0]?.id || !live(item.state)) return;
+  if (!item || !live(item.state)) return;
+  if (message.to !== team.members[0]?.id) {
+    if (team.rejectedWork && message.id === digest(['sub-rejected', team.id, team.rejectedWork]) && message.status === 'accepted'
+      && (message.acceptance === 'started' || message.acceptance === 'handled')) delete team.rejectedWork;
+    return;
+  }
   if (parseTaskInput(message.text)?.kind === 'item_changed') return;
   if (message.status === 'rejected') {
+    if (message.createdAt === item.lastWork?.at) team.rejectedWork = message.id;
     notifyRejected(team, message, now);
     return;
   }
@@ -248,6 +255,7 @@ function startGoalTurn(team: SavedTeam, item: TeamTask, now: number) {
   if (inbound(team, worker.id)) return;
   enqueue(team, owner(team), worker, ['sub-goal', team.id, goal.startedAt, goal.iterations, now], taskUpdateText({ taskId: team.id, kind: 'goal', label: item.title,
     body: subGoalText({ objective: goal.objective, turn: goal.iterations + 1, ...(goal.lastReason ? { reason: goal.lastReason } : {}) }), ...tagOf(team, owner(team).name) }), now);
+  delete team.delegationWake; delete team.rejectedWork;
   item.lastWork = { title: `Goal: ${goal.objective}`.slice(0, 120), at: now }; delete item.currentStep;
   resume(team, item, now);
 }
@@ -345,6 +353,7 @@ export class TaskGroups {
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
       if (call.item) item.item = call.item;
+      delete team.delegationWake; delete team.rejectedWork;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;
       resume(team, item, now);
       return { taskId: team.id, state: item.state, duplicate: false };
@@ -370,6 +379,7 @@ export class TaskGroups {
   turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
+      delete team.delegationWake;
       const pending = call.background ?? 0;
       if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
       const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));

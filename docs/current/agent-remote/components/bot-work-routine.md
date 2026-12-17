@@ -87,7 +87,7 @@ Open: the Codex, Copilot and pi adapters report `session` totals. Whether a resu
 
 Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never described the heartbeat (they say nothing of its interval or its message), so bots are not re-sent them.
 
-- W39. Each standing bot checks outstanding sub-session assignments on a separate 30-minute schedule, independent of the board and its backoff. Only a read-only Codex triage using `gpt-6-luna` may run this check. It receives delivery, activity and result evidence and can request a wake for anomalies. A changed snapshot, a completed assignment or an earlier wake for the same evidence prevents a duplicate wake. An empty check stops the schedule. Board notifications alone do not start checks.
+- W39. Each standing bot checks outstanding sub-session assignments on a separate 30-minute schedule, independent of the board and its backoff. Only a read-only Codex triage using `gpt-6-luna` may run this check. It receives delivery, activity and result evidence and can request a wake for anomalies. A changed snapshot, a completed assignment or an earlier wake for the same evidence prevents a duplicate wake. The assignment remembers the queued wake and its confirmation across restarts, clock loss and run history rotation. A missing or rejected wake can be retried. A new assignment starts with no previous wake. An empty check stops the schedule. Board notifications alone do not start checks.
 
 | Clause | Test(s) that prove it |
 |---|---|

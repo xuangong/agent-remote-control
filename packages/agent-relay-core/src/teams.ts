@@ -572,6 +572,9 @@ export class TeamBroker {
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
         if (call.action === 'settle') {
           taskSettled(team, message, now);
+          if (team.inbox && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled')) {
+            for (const task of teams) if (task.delegationWake === message.id) task.delegationWake = 'delivered';
+          }
           // A late receipt names the original Team even after the bot's thread moved.
           const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
           recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);

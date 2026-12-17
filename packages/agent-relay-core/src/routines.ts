@@ -168,12 +168,12 @@ export class BotRoutines {
   private lastReview = new Map<string, number>();
   constructor(private readonly broker: AssistantBrokerPorts, private readonly inboxes: BotInboxes, private readonly chains?: BotChains, private readonly options: RoutineOptions = {}) {}
   private zone(routine?: { timeZone?: string }): string { return routine?.timeZone ?? this.options.zone?.() ?? 'UTC'; }
-  private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number) => T, mode: 'prepare' | 'silent' = 'prepare'): Promise<T> {
+  private async change<T>(bot: Assistant, update: (inbox: SavedTeam, now: number, teams: SavedTeam[]) => T, mode: 'prepare' | 'silent' = 'prepare'): Promise<T> {
     const value = await this.broker.change(teams => {
       const now = this.broker.ports.now();
       // Scheduling a check or declining a wake must not deliver standing instructions as a side effect.
       const inbox = (mode === 'silent' ? this.inboxes.open(teams, bot, now) : this.inboxes.prepare(teams, bot, now, false)) ?? fail('Team capacity reached.');
-      const result = update(inbox, now);
+      const result = update(inbox, now, teams);
       inbox.revision++; inbox.updatedAt = now;
       return result;
     });
@@ -686,18 +686,31 @@ export class BotRoutines {
   }
   /** A triage asked for the bot's main session: the short message is queued in the run's own chain, the run is `woke`, and the backoff starts over. */
   async wake(bot: Assistant, chain: string, reason: string, finding?: string): Promise<{ woke: boolean }> {
-    const result = await this.change(bot, (inbox, now) => {
+    const result = await this.change(bot, (inbox, now, teams) => {
       const box = inbox.inbox!, routine = box.routines?.find(item => (item.work || delegationCheck(item) || item.schedule.kind === 'event') && item.runs.some(run => run.chain === chain)), run = routine?.runs.find(item => item.chain === chain);
       if (!routine || !run || run.outcome === 'woke') return { woke: false };
+      const id = digest(['wake', inbox.id, chain]);
       if (delegationCheck(routine)) {
-        const pending = this.pending(inbox, this.broker.ports.read());
-        if (run.state !== 'running' || !pending.some(item => item.notice || item.activity === 'idle' && !item.background) || sha(JSON.stringify(pending)) !== run.signal
-          || routine.runs.some(previous => previous.outcome === 'woke' && previous.signal === run.signal)) return { woke: false };
+        const pending = this.pending(inbox, teams);
+        if (run.state !== 'running' || sha(JSON.stringify(pending)) !== run.signal) return { woke: false };
+        // Track each affected assignment, independent of other workers, the clock and the rolling run history.
+        const affected = new Set(pending.filter(item => item.notice || item.activity === 'idle' && !item.background).map(item => item.id));
+        const fresh = teams.filter(team => {
+          if (!affected.has(team.id)) return false;
+          const wake = team.delegationWake;
+          if (!wake) return true;
+          if (wake === 'delivered') return false;
+          // A lost or refused wake can be tried again. A claim with an uncertain outcome cannot.
+          return !teams.some(box => box.inbox?.botId === bot.key && (box.messages.some(m => m.id === wake && m.status !== 'rejected' && m.status !== 'canceled')
+            || box.deliveryReceipts?.some(m => m.id === wake && m.status === 'accepted')));
+        });
+        if (!fresh.length) return { woke: false };
+        for (const team of fresh) team.delegationWake = id;
       }
       // A work check wakes the bot with its signal; an event run with its reason and finding, read first (urgent).
       const text = delegationCheck(routine) ? workWakeText({ signal: 'Check outstanding delegated work before retrying', reason, facts: [] })
         : routine.work ? workWakeText({ signal: run.signal ?? 'a check', reason, facts: this.wakeFacts(inbox, this.broker.ports.read(), routine, run, now) }) : eventWakeText({ name: routine.name, run: run.n, reason, ...(finding ? { text: finding } : {}) });
-      const seat = inbox.members[0]!, message = { id: digest(['wake', inbox.id, chain]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, chain, priority: 'urgent' as const };
+      const seat = inbox.members[0]!, message = { id, from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, chain, priority: 'urgent' as const };
       assertTeamQueueCapacity(inbox, message);
       inbox.messages.push(message);
       run.outcome = 'woke'; run.reason = reason.replace(/\s+/g, ' ').trim().slice(0, 120) || 'woke';

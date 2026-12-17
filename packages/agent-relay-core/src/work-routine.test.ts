@@ -13,8 +13,8 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
   binding: { hostId: 'mac', providerId: 'claude', nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief', mission: 'Lead.' }, v2: { botId: ids.tracker, name: 'Tracker', mission: 'Track.' } } } }) as unknown as WindowGroup;
 
-function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initial: SavedTeam[] = []) {
-  let state: SavedTeam[] = initial, now = 1_000_000, workers = 0;
+function fixture(options: { readOnly?: boolean; models?: string[] } = {}, initial: SavedTeam[] = [], startAt = 1_000_000) {
+  let state: SavedTeam[] = initial, now = startAt, workers = initial.filter(team => team.task).length;
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
@@ -598,6 +598,56 @@ describe('the independent delegation check', () => {
     await f.tick(30 * MIN);
     expect(f.triages()).toHaveLength(2);
     expect(f.inbox().inbox!.routines!.find(r => r.id === 'delegations')?.dueAt).toBeUndefined();
+  });
+  it('retries a missing wake, remembers confirmed delivery across history rotation and restart, and reports a new failure', async () => {
+    let f = fixture();
+    const team = await start(f);
+    const deliver = async (target: SavedTeam, outcome: 'accepted' | 'rejected') => {
+      const message = target.messages.find(m => m.status === 'queued')!;
+      const address = { teamId: target.id, memberId: message.to, messageId: message.id };
+      await f.broker.hostCall('mac', { action: 'claim', ...address });
+      await f.broker.hostCall('mac', { action: 'settle', ...address, outcome, ...(outcome === 'accepted' ? { acceptance: 'started' as const } : {}) });
+    };
+    const restart = async () => {
+      const saved = structuredClone(f.state()), box = saved.find(t => t.inbox)!;
+      box.messages = []; box.members[0]!.creation = 'ready';
+      saved.find(t => t.id === team.id)!.task!.state = 'idle';
+      box.inbox!.routines = box.inbox!.routines!.filter(r => r.id !== 'delegations');
+      f = fixture({}, saved, f.now());
+      await f.broker.hostCall('mac', { action: 'poll' });
+    };
+    const check = async (expected: boolean) => {
+      await f.tick(30 * MIN);
+      expect(await f.wake('Missing receipt.')).toEqual({ woke: expected });
+      await f.endTriage();
+    };
+    await deliver(team, 'rejected');
+    f.loseNotice();
+    await restart();
+    await check(true);
+    await restart();
+    await check(true);
+    await deliver(f.inbox(), 'rejected');
+    await check(true);
+    await deliver(f.inbox(), 'accepted');
+    for (let n = 0; n < 21; n++) await check(false);
+    f.advance(25 * 60 * MIN);
+    await restart();
+    await check(false);
+    expect(f.triages().at(-1)!.task!.brief).toContain('"delivery":"rejected"');
+    const send = (operationId: string) => f.broker.hostCall('mac', { action: 'send_to_sub_session', owner: f.as('chief'),
+      subSessionId: 'Collect logs', operationId, title: 'Collect logs', text: 'Collect them.' });
+    await send('recovery');
+    await deliver(f.subs()[0]!, 'accepted');
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished', text: 'Done.' });
+    await deliver(f.subs()[0]!, 'accepted');
+    await f.tick(30 * MIN);
+    expect(f.inbox().inbox!.routines!.find(r => r.id === 'delegations')?.dueAt).toBeUndefined();
+    await send('new-failure');
+    await deliver(f.subs()[0]!, 'rejected');
+    f.loseNotice();
+    await restart();
+    await check(true);
   });
   it('cannot wake for a running task or a stale inspection after completion', async () => {
     const f = fixture(), team = await start(f);

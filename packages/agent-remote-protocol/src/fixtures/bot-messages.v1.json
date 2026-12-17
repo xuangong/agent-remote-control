@@ -60,6 +60,7 @@
         "teamId": "team",
         "memberId": "worker",
         "outcome": "finished",
+        "reportId": "turn-1",
         "text": "The notes are written."
       },
       {
@@ -221,6 +222,7 @@
           "providerId": "claude",
           "nativeSessionId": "main"
         },
+        "notice": "progress",
         "currentStep": "Running the suite"
       },
       {

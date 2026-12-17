@@ -54,6 +54,8 @@ export const timeline = {
   'timeline.sub.goal': 'Goal: keep working toward it',
   'timeline.sub.needsYou': 'A sub-session needs you',
   'timeline.sub.told': 'You wrote to a sub-session',
+  'timeline.sub.progress': 'Sub-session progress',
+  'timeline.sub.blocked': 'Sub-session blocked',
   'timeline.sub.resolved': 'A sub-session no longer waits on you',
   'timeline.sub.open': 'Open',
   'timeline.roomTurn': { one: 'Your turn in {name} · 1 new message', other: 'Your turn in {name} · {count} new messages' },

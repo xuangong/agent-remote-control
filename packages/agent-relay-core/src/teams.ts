@@ -453,7 +453,11 @@ export class TeamBroker {
     if (call.action === 'sub_goal_failed') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).goalFailed(hostId, call); }
     if (call.action === 'sub_turn_end') {
       assertCurrent();
+      // A lost acknowledgement may be retried after a restart. Skip accounting as well as delivery.
+      const prior = call.reportId && this.ports.read().find(team => team.id === call.teamId && team.members[0]?.hostId === hostId && team.members[0]?.id === call.memberId);
+      if (prior && prior.task && prior.turnReports?.includes(call.reportId!)) return { taskId: prior.id, state: prior.task.state, duplicate: true };
       const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, await this.goalTurn(hostId, call));
+      if (result.duplicate) return result;
       // A routine's run in a sub-session of its own ends with the sub-session's turn; its team is named by the run's chain.
       const team = this.ports.read().find(item => item.id === call.teamId);
       const chainId = team ? routineRunChain(team) : undefined;

@@ -54,6 +54,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.sub.goal': '目标：继续推进',
   'timeline.sub.needsYou': '子会话在等你',
   'timeline.sub.told': '你对子会话说的话',
+  'timeline.sub.progress': '子会话关键进展',
+  'timeline.sub.blocked': '子会话遇到阻塞',
   'timeline.sub.resolved': '子会话不再等你',
   'timeline.sub.open': '打开',
   'timeline.roomTurn': { other: '轮到你在 {name} 发言 · {count} 条新消息' },

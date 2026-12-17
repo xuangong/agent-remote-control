@@ -38,7 +38,7 @@ describe.each(variants)('E64 at %s', (_name, view) => {
     // A placeholder secret beside the image, named at run time: inside the conversation's folders, and still never served.
     secret = join(astra, ['.', 'env'].join(''));
     await writeFile(secret, `placeholder ${Date.now()}`);
-    // Short paths: the bot reads the first 300 characters of a sub-session's result, and the card shows what the bot read.
+    // The card shows the same paths the bot received with the result.
     await mkdir(join(stack.state, 'u'));
     unrelated = join(stack.state, 'u', 'n.txt');
     await writeFile(unrelated, 'Not part of this conversation.\n');

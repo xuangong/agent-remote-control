@@ -141,6 +141,19 @@ describe('bots on another Host', () => {
     expect(board.items[0]).toMatchObject({ assignee: id, links: [{ kind: 'host', value: 'Studio' }, { kind: 'folder', value: '/Users/x/projects/shop' }, { kind: 'sub_session', value: id }] });
   });
 
+  it('pushes evidence across Hosts even when the transcript cannot be read', async () => {
+    const f = fixture(hostPlaces([studio]).places), owner = f.as('chief');
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner, operationId: 'op', name: 'Build', prompt: 'Build it.', host: 'studio', cwd: '/Users/x/projects/shop' });
+    const team = f.task(), worker = team.members[0]!;
+    await expect(f.broker.hostCall('mac', { action: 'read_sub_session', owner, subSessionId: 'Build' })).rejects.toThrow('another computer');
+    await f.broker.hostCall('studio', { action: 'sub_update', owner: { providerId: worker.providerId, nativeSessionId: worker.nativeSessionId! }, currentStep: 'Compiled', notice: 'progress' });
+    const pushed = () => f.task().messages.filter(message => message.to === team.members[1]!.id && message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? []);
+    expect(pushed()).toMatchObject([{ kind: 'progress', body: 'Compiled' }]);
+    const text = 'a'.repeat(3950) + ' Evidence: shop/build.txt. Next: run tests.';
+    await f.broker.hostCall('studio', { action: 'sub_turn_end', teamId: team.id, memberId: worker.id, outcome: 'finished', text, reportId: 'one' });
+    expect(pushed()).toMatchObject([{ kind: 'done', body: text }]);
+  });
+
   it('creates a new folder once, even when the call is repeated, and answers a refused folder as the outcome with nothing started', async () => {
     const { places, calls } = hostPlaces([studio]), f = fixture(places);
     const input = { action: 'create_sub_session' as const, owner: f.as('chief'), operationId: 'op', name: 'Builder', prompt: 'Build it.', host: 'studio', newFolder: { name: 'shop-api' } };

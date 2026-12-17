@@ -93,6 +93,59 @@ describe('a sub-session and its bot', () => {
     expect(taskOf(h).task).toMatchObject({ currentStep: 'Reading the logs' });
   });
 
+  it('wakes once per milestone, then once for a blocker, without reading the session', async () => {
+    const h = await harness();
+    await h.host(createSub);
+    await h.runtime.tick();
+    const report = tool(h.created[0]!.extensions.tools, 'communicate_update');
+    const inputs = () => h.sessions.get('worker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []);
+    for (const notice of ['progress', 'blocked']) {
+      const args = { current_step: notice === 'progress' ? 'Found build 5' : 'Choose a target', notice };
+      await report.execute(args);
+      await h.runtime.tick();
+      await report.execute(args);
+      await h.runtime.tick();
+      expect(inputs().filter(input => input.kind === notice)).toMatchObject([{ body: args.current_step }]);
+    }
+    expect(inputs()).toHaveLength(2);
+  });
+
+  it.each(['request', 'acknowledgement'])('replays a lost %s after restart and advances from the delivered evidence once', async loss => {
+    const ids: string[] = [], calls: string[] = [];
+    const h = await botsHarness({ tasks: true, intercept: async (call, forward) => {
+      calls.push(call.action);
+      if (call.action === 'sub_turn_end') {
+        ids.push(call.reportId!);
+        if (ids.length === 1) {
+          if (loss === 'acknowledgement') await forward(call);
+          throw new Error('Disconnected');
+        }
+      }
+      return forward(call);
+    } });
+    cleanups.push(() => h.close());
+    await h.host(createSub);
+    await h.runtime.tick();
+    const seat = h.runtime.workerSeat(h.ref('codex', h.created[0]!.id))!;
+    const evidence = 'x'.repeat(500) + ' Logs in build-5. Next: compress build-5.';
+    await expect(h.runtime.reportTurn({ action: 'sub_turn_end', ...seat, outcome: 'finished', text: evidence })).rejects.toThrow('Disconnected');
+    await h.restart();
+    await h.runtime.tick();
+    await h.runtime.tick();
+    expect(ids).toEqual([expect.any(String), ids[0]]);
+    expect(calls).not.toContain('sub_restarted');
+    const received = h.sessions.get('worker')!.deliveries.flatMap(delivery => parseTaskInputs(delivery.text) ?? []);
+    expect(received).toMatchObject([{ kind: 'done', body: evidence }]);
+    // The scripted owner acts on the artifact named beyond the board preview.
+    for (const input of received) if (input.kind === 'done') {
+      const next = input.body.split('Next: ')[1]!;
+      await h.host({ action: 'send_to_sub_session', owner, subSessionId: input.title, title: 'Compress', operationId: 'compress', text: next });
+    }
+    await h.runtime.tick();
+    expect(h.sessions.get(h.created[0]!.id)!.deliveries.filter(item => item.text.includes('compress build-5.'))).toHaveLength(1);
+    expect(calls.filter(action => action === 'get_sub_session_status' || action === 'read_sub_session')).toEqual([]);
+  });
+
   it('delivers the results of several sub-sessions that finished during one turn as one input', async () => {
     const h = await harness();
     await h.host(createSub);

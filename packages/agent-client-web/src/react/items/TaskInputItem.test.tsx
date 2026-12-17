@@ -65,10 +65,12 @@ it('folds the work log a bot\'s main session is told of into one quiet line that
 
 it('keeps a sub-session\'s result a card, and shows what needs the person and what the person wrote to it as cards too', async () => {
   const text = joinTaskInputs([taskUpdateText({ taskId: 't1', kind: 'needs_you', label: 'Logs', body: 'Run npm test?' }), taskUpdateText({ taskId: 't1', kind: 'told', label: 'Logs', body: 'Skip the docs.' }),
+    taskUpdateText({ taskId: 't1', kind: 'progress', label: 'Logs', body: 'Found logs.' }),
+    taskUpdateText({ taskId: 't1', kind: 'blocked', label: 'Logs', body: 'Need scope.' }),
     taskResultText({ taskId: 't1', outcome: 'interrupted', title: 'Logs', summary: 'The turn was interrupted.' })]);
   const container = await render(<UserMessageItem item={message(text)} />);
   expect([...container.querySelectorAll('.agent-task-input')].map(card => [card.getAttribute('data-task-kind'), card.querySelector('.agent-task-kicker')?.textContent])).toEqual([
-    ['needs_you', 'A sub-session needs you'], ['told', 'You wrote to a sub-session'], ['interrupted', 'Sub-session was interrupted']]);
+    ['needs_you', 'A sub-session needs you'], ['told', 'You wrote to a sub-session'], ['progress', 'Sub-session progress'], ['blocked', 'Sub-session blocked'], ['interrupted', 'Sub-session was interrupted']]);
 });
 
 it('keeps text the person typed as their own bubble, even when it looks like a frame', async () => {

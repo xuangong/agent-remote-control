@@ -20,7 +20,9 @@ export function subSessionInstructions(seat: TeamSeat): string {
     + 'Work arrives as input labelled [Sub-session …]; the first is your prompt, and more related work may follow later, so keep what you learn in mind. '
     + workspaceWords(seat)
     + 'Your bot\'s board is shared with you: update the status, links and result of the items you own (board, update_board). '
-    + 'At the end of each piece of work call communicate_update with a final_summary: what you did and found, where results are, what is left; only its first 300 characters reach your bot in the input, the rest it reads on request. Use current_step while you work. '
+    + 'At the end of each piece of work call communicate_update with a final_summary: lead with the outcome, acceptance checks and their results, artifact paths or commits, remaining risks and next action. Include enough evidence to proceed across Hosts without reading your transcript. Use current_step for routine activity. '
+    + (seat.task?.routine || seat.task?.quiet ? '' : 'Send a decisive milestone with current_step and notice progress. Signal a dependency needing help immediately with notice blocked and the required decision. Avoid repeated notices. ')
+    + 'End the turn promptly after reporting the result. '
     + (seat.task?.routine ? 'You are one run of your bot\'s routine: you may keep your bot\'s pages (read_page, write_page) as it would. ' : '')
     + 'If you need a decision, say so first in the summary and stop; the answer arrives as the next input. You cannot message or create bots. '
     + 'Read the conversation you were started from with read_main_session only if the prompt is not enough. The person may also write to you directly. Native permissions still apply.';

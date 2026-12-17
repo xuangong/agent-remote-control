@@ -30,7 +30,9 @@ export interface BotToolsPorts {
   answering?(ref: NativeSessionRef): boolean;
   /** The session was given the bots' tools (`botToolsGiven`). A bot's session that was not answers a message by its final text (bots design 3.3). */
   takesTools?(ref: NativeSessionRef): boolean;
-  /** The session is a sub-session's own session on this Host: its Team and seat, which a turn's end names. */
+  /** Persist completed turns for replay when the Relay cannot acknowledge them. */
+  reportTurn?(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<unknown>;
+  /** The Team and seat of a sub-session on this Host. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
   /** The worktree a worktree sub-session's own session works in, while it exists. */
   ownWorktree?(ref: NativeSessionRef): string | undefined;
@@ -143,7 +145,7 @@ export class BotTools {
     if (seat) void (async () => {
       // A worktree sub-session's changes reach its bot as a patch with its result.
       const patch = await this.ports.patch?.(ref).catch(() => undefined), text = turn.finalText ? cutFinal(turn.finalText) : undefined;
-      await this.ports.request({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, cause: turn.cause, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(turn.background ? { background: turn.background } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
+      await (this.ports.reportTurn ?? this.ports.request)({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, cause: turn.cause, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(turn.background ? { background: turn.background } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
     })().catch(() => undefined);
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
@@ -414,10 +416,10 @@ export class BotTools {
           delivery: { type: 'string', enum: ['steer', 'queue', 'interrupt'] }, tracked_task_keys: { type: 'array', maxItems: 10, items: { type: 'integer', minimum: 1 } }, operationId: id }, ['sub_session_id', 'message', 'title']),
         args => taskRequest({ action: 'send_to_sub_session', owner: caller(), subSessionId: args.sub_session_id, operationId: args.operationId ?? randomUUID(), text: args.message, title: args.title,
           ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.tracked_task_keys ? { trackedTaskKeys: args.tracked_task_keys } : {}), ...cause() })),
-      tool('get_sub_session_status', 'See how your sub-sessions stand: for each, whether it is live, needs you or is starting, whether a turn is running, how the last turn ended, the last work, what it is doing now, its latest result, how long it has been idle, and a pending approval (pending_approval: what it asks and since when; the person sees it in the sub-session). Read it to decide which to give more work and which to stop. sub_session_ids limits it to some; leave it out for all of yours. bot: the sub-sessions of another bot, with their goals, which only the primary bot reads.',
+      tool('get_sub_session_status', 'See how your sub-sessions stand: for each, whether it is live, needs you or is starting, whether a turn is running, how the last turn ended, the last work, what it is doing now, its latest result, how long it has been idle, and a pending approval (pending_approval: what it asks and since when; the person sees it in the sub-session). Use only for a specific gap or audit. Reports arrive automatically. Do not poll. sub_session_ids limits it to some; leave it out for all of yours. bot: the sub-sessions of another bot, with their goals, which only the primary bot reads.',
         object({ sub_session_ids: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 } }, bot: { type: 'string', minLength: 1, maxLength: 300 } }, []),
         args => taskRequest({ action: 'get_sub_session_status', owner: caller(), ...(args.sub_session_ids ? { subSessionIds: args.sub_session_ids } : {}), ...(args.bot ? { bot: args.bot } : {}) })),
-      tool('read_sub_session', `Read the conversation of one of your own sub-sessions, by its id or name (not a bot: no other bot's sub-session and no bot is read with it), to see what it did or the rest of its result without asking it. mode last_turn keeps its latest turn only, max_turns its last turns. ${READ_HELP}`,
+      tool('read_sub_session', `Read the conversation of one of your own sub-sessions, by its id or name (not a bot: no other bot's sub-session and no bot is read with it), only on this Host for missing evidence or an audit. Reports arrive across Hosts. Do not poll. mode last_turn keeps its latest turn only, max_turns its last turns. ${READ_HELP}`,
         object({ sub_session_id: { type: 'string', minLength: 1, maxLength: 300 }, mode: { type: 'string', enum: ['last_turn', 'recent'] }, max_turns: { type: 'integer', minimum: 1, maximum: 20 }, ...READ_PROPERTIES }, ['sub_session_id']),
         async args => {
           const where = await taskRequest({ action: 'read_sub_session', owner: caller(), subSessionId: args.sub_session_id }) as { providerId: string; nativeSessionId: string };
@@ -534,7 +536,7 @@ export class BotTools {
       tool('pause_routine', 'Pause one of your routines (paused true) or resume it (paused false).', object({ name: { type: 'string', minLength: 1, maxLength: 60 }, paused: { type: 'boolean' } }, ['name', 'paused']),
         args => taskRequest({ action: 'pause_routine', owner: caller(), name: args.name, paused: args.paused })),
       tool('delete_routine', 'Delete one of your routines by name.', object({ name: { type: 'string', minLength: 1, maxLength: 60 } }, ['name']), args => taskRequest({ action: 'delete_routine', owner: caller(), name: args.name })),
-      tool('run_work', 'Run a build, test, development task or investigation. Execution automatically goes to one visible Codex sub-session here. Give its goal, only the context needed (including constraints and what already ran), acceptance evidence and a stable work_id. Retry an uncertain request only with the same work_id and inputs. Answer the person immediately. Use board, read_bot, read_sub_session and read_page directly for quick checks.',
+      tool('run_work', 'Run a build, test, development task or investigation. Execution automatically goes to one visible Codex sub-session here. Give its goal, only the context needed (including constraints and what already ran), acceptance evidence and a stable work_id. Retry an uncertain request only with the same work_id and inputs. Answer the person immediately. Use pushed reports for continuation. Inspect missing evidence on demand.',
         object({ work_id: id, kind: { type: 'string', enum: ['build', 'test', 'development', 'investigation'] },
           goal: { type: 'string', minLength: 1, maxLength: 1000 }, context: { type: 'string', minLength: 1, maxLength: 5000 },
           acceptance: { type: 'string', minLength: 1, maxLength: 1000 } }, ['work_id', 'kind', 'goal', 'context', 'acceptance']),
@@ -559,9 +561,12 @@ export class BotTools {
     if (kind === 'sub' || kind === 'routine') {
       // A run of the bot's routine works for the bot on another model: it also keeps the bot's pages, which the Relay limits to that bot's.
       const own = coordination.filter(item => item.name === 'board' || item.name === 'update_board' || kind === 'routine' && (item.name === 'write_page' || item.name === 'read_page'));
-      const report = tool('communicate_update', 'Report to your bot. current_step: one line saying what you are doing now, shown to your bot and the person; it wakes no one. final_summary: the result of the piece of work you just finished (what you did and found, where results are, what is left); call it once at the end of each piece of work; only its first 300 characters reach your bot in the input, the rest it reads on request.',
-        object({ current_step: { type: 'string', minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }, final_summary: { type: 'string', minLength: 1, maxLength: TASK_SUMMARY_LIMIT } }, []),
-        args => taskRequest({ action: 'sub_update', owner: caller(), ...(args.current_step ? { currentStep: args.current_step } : {}), ...(args.final_summary ? { finalSummary: args.final_summary } : {}) }));
+      const report = tool('communicate_update', 'Report to your bot. Use current_step alone for silent status. Add notice progress for a decisive milestone or blocked for a dependency requiring action, once each per assignment. Include evidence and next action. Call once with final_summary at completion, failure or a required decision, then end the turn to deliver the result. Give outcome, checks, artifacts, risks and next step.',
+        object({ notice: { type: 'string', enum: ['progress', 'blocked'] }, current_step: { type: 'string', minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT }, final_summary: { type: 'string', minLength: 1, maxLength: TASK_SUMMARY_LIMIT } }, []),
+        args => {
+          if (args.notice && (!args.current_step || args.final_summary)) fail('Use notice with current_step alone.');
+          return taskRequest({ action: 'sub_update', owner: caller(), ...(args.notice ? { notice: args.notice } : {}), ...(args.current_step ? { currentStep: args.current_step } : {}), ...(args.final_summary ? { finalSummary: args.final_summary } : {}) });
+        });
       const goal = tool('update_goal', 'Report on the goal your bot set you, when a goal turn tells you to: status complete when the objective is met, with a reason that says what shows it; status blocked only when the same blocker stops you in at least three goal turns in a row (an earlier report is not taken). A goal you do not have is refused. Report the piece of work with communicate_update as usual.',
         object({ status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', minLength: 1, maxLength: SUB_GOAL_REASON_LIMIT } }, ['status', 'reason']),
         args => taskRequest({ action: 'sub_goal_update', owner: caller(), status: args.status as 'complete' | 'blocked', reason: args.reason }));

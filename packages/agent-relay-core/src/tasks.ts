@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BOT_MESSAGE_LIMIT, routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -39,8 +39,6 @@ const owner = (team: Team): TeamMember => team.members[1] ?? fail('Sub-session h
 /** A sub-session that is not ended can still be given work. */
 const live = (state: TeamTask['state']) => state !== 'ended';
 const clip = (text: string) => text.length > TASK_TOLD_LIMIT ? `${text.slice(0, TASK_TOLD_LIMIT - 1)}…` : text;
-/** What its bot reads of a result: the start of it, with the way to read the rest. */
-const cutResult = (text: string) => text.length > BOT_MESSAGE_LIMIT ? `${text.slice(0, BOT_MESSAGE_LIMIT - 1)}… (the rest: read_sub_session)` : text;
 const withoutResult = (outcome: TaskOutcome) => outcome === 'failed' ? 'The turn failed without a message.' : outcome === 'interrupted' ? 'The turn was interrupted.' : 'The turn ended without a summary.';
 /** Whether more input is on its way to a member: queued or being delivered. An input already accepted was taken by the turn that just ended; a held acknowledgement is not input. */
 const inbound = (team: Team, memberId: string) => team.messages.some(message => message.to === memberId
@@ -84,6 +82,7 @@ function end(team: SavedTeam, item: TeamTask, by: NonNullable<TeamTask['endedBy'
   // A pending approval's notice that the bot has not been given goes with the sub-session.
   const unsettled = item.waiting?.reason === 'interaction' ? team.messages.find(message => message.id === approvalNoticeId(team, item.waiting!.since) && message.status === 'queued') : undefined;
   if (unsettled) unsettled.status = 'canceled';
+  withdrawNotices(team);
   worker.interrupt = now;
   if (item.goal?.status === 'active') { item.goal.status = 'paused'; item.goal.want = 'paused'; item.goal.lastReason = 'The sub-session was stopped.'; item.goal.updatedAt = now; if (item.goal.mechanism === 'native') bump(item); }
   item.state = 'ended'; item.endedBy = by; delete item.waiting; delete item.currentStep; delete team.subSessionApprovals; delete team.delegationWake; delete team.rejectedWork; touch(team, item, now);
@@ -203,7 +202,7 @@ export function taskSettled(team: SavedTeam, message: TeamMessage, now: number):
   if (message.status !== 'unknown' || item.state === 'needs_input') return;
   wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
   enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
-    body: 'Delivery is uncertain. Inspect get_sub_session_status and read_sub_session before deciding what to do. Do not resend while execution remains uncertain.' }), now);
+    body: 'Delivery is uncertain. Check the specific gap with get_sub_session_status or local transcript evidence. Do not resend while execution remains uncertain.' }), now);
 }
 /** The person ends a sub-session; its bot is told, unless the person started it themselves. */
 export function taskAction(team: SavedTeam, now: number, by: 'person' | 'bot' | 'chain' | 'bot_retired' = 'person'): void {
@@ -222,13 +221,21 @@ const sameKey = (resolve: TeamBrokerPorts['resolveSession'], hostId: string, pro
 export { quoteFrames } from '@orchardworks/agent-remote-protocol';
 /** The session's first input. */
 export const briefText = (team: Team, context?: string): string => { const item = task(team); return taskBriefText({ taskId: team.id, from: team.source.title, title: item.title, brief: item.brief, ...(context ? { context } : {}), ...(item.goal?.mechanism === 'loop' ? { goal: item.goal.objective } : {}), ...tagOf(team, team.source.title) }); };
-/** The bot's view of a result. */
+// One milestone and one request for help per assignment. A newer, stronger signal
+// supersedes a queued notice but never changes anything already claimed.
+function withdrawNotices(team: SavedTeam, progressOnly = false) {
+  for (const message of team.messages) {
+    if (message.to !== owner(team).id || message.status !== 'queued') continue;
+    const kind = parseTaskInput(message.text)?.kind;
+    if (kind === 'progress' || !progressOnly && kind === 'blocked') message.status = 'canceled';
+  }
+}
 /** The line a result starts with while background work runs. */
 const backgroundLine = (tasks: number) => `${tasks === 1 ? '1 background task' : `${tasks} background tasks`} still running; the result follows when they end`;
 const BACKGROUND_ENDED = 'Your background work has ended and no turn of yours took its result. Read what it produced and deliver your result now: report it with communicate_update (final_summary), as at the end of any piece of work.';
 export const resultText = (team: Team): string => {
   const item = task(team), result = item.result ?? fail('The sub-session has no result.');
-  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: cutResult(result.text), ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
+  return taskResultText({ taskId: team.id, outcome: result.outcome, title: item.title, summary: result.text, ...tagOf(team, item.title), ...(routineRunChain(team) ? { routine: true } : {}) });
 };
 
 export { taskView };
@@ -352,6 +359,7 @@ export class TaskGroups {
       const work = enqueue(team, main, worker, key, taskUpdateText({ taskId: team.id, kind: 'message', label: main.name, body: call.text, ...(tag ? { tag } : tagOf(team, main.name)) }), now);
       if ((call.delivery ?? 'steer') === 'steer') work.steer = true;
       if (call.delivery === 'interrupt') worker.interrupt = now;
+      withdrawNotices(team);
       if (call.item) item.item = call.item;
       delete team.delegationWake; delete team.rejectedWork;
       item.lastWork = { title: call.title.slice(0, 120), at: now }; delete item.currentStep;
@@ -364,8 +372,18 @@ export class TaskGroups {
     return this.ownerChange(hostId, call, (team, item, now) => { taskAction(team, now, 'bot'); return { taskId: team.id, state: item.state }; });
   }
   /** A sub-session reports what it is doing, or the result of the piece of work it finished (communicate_update). */
-  update(hostId: string, call: Worker & { currentStep?: string; finalSummary?: string }): Promise<{ taskId: string; state: TeamTask['state'] }> {
-    return this.workerChange(hostId, call, (team, _self, item, now) => {
+  update(hostId: string, call: Worker & { notice?: 'progress' | 'blocked'; currentStep?: string; finalSummary?: string }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+    return this.workerChange(hostId, call, (team, self, item, now) => {
+      if (call.notice && (!call.currentStep || call.finalSummary)) fail('A notice needs a current step alone.');
+      if (call.notice && call.currentStep && item.state !== 'ended' && item.startedBy !== 'person' &&
+          !item.review && !item.triage && !item.quiet && !routineRunChain(team)) {
+        const key = ['sub-notice', team.id, item.lastWork?.at, call.notice];
+        if (!sent(team, key)) {
+          if (call.notice === 'blocked') withdrawNotices(team, true);
+          enqueue(team, self, owner(team), key, taskUpdateText({ taskId: team.id, kind: call.notice, label: item.title,
+            body: call.currentStep, ...tagOf(team, item.title) }), now);
+        }
+      }
       if (call.currentStep) item.currentStep = call.currentStep;
       if (call.finalSummary) item.reportedSummary = call.finalSummary.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
@@ -376,14 +394,20 @@ export class TaskGroups {
    * The session's turn ended: how it ended and its final text. The result is the `final_summary` the session reported during the turn, or
    * the final text; its bot is told once, and the session is idle with its context kept. A turn the session ran for a person's own `/side` tells no bot.
    */
-  turnEnded(hostId: string, call: Worker & { outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state'] }> {
+  turnEnded(hostId: string, call: Worker & { reportId?: string; outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state']; duplicate?: true }> {
     return this.workerChange(hostId, call, (team, self, item, now) => {
+      if (call.reportId) {
+        if (team.turnReports?.includes(call.reportId)) return { taskId: team.id, state: item.state, duplicate: true as const };
+        team.turnReports = [...(team.turnReports ?? []).slice(-31), call.reportId];
+      }
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
       delete team.delegationWake; delete team.resultReview;
       const pending = call.background ?? 0;
       if (pending > 0) item.background = { since: item.background?.since ?? now, tasks: pending }; else delete item.background;
-      const said = (item.reportedSummary ?? call.text ?? withoutResult(call.outcome));
-      item.result = { outcome: call.outcome, text: (pending > 0 ? `[${backgroundLine(pending)}]\n${said}` : said).slice(0, TASK_SUMMARY_LIMIT), at: now };
+      const said = call.outcome !== 'finished' && call.text && item.reportedSummary && call.text !== item.reportedSummary
+        ? [call.text, item.reportedSummary].join('\n') : item.reportedSummary ?? call.text ?? withoutResult(call.outcome);
+      const resultAt = Math.max(now, (item.result?.at ?? -1) + 1);
+      item.result = { outcome: call.outcome, text: (pending > 0 ? `[${backgroundLine(pending)}]\n${said}` : said).slice(0, TASK_SUMMARY_LIMIT), at: resultAt };
       delete item.reportedSummary;
       // An ended sub-session stays ended: the turn it was stopped in reports its end after the stop, and that revives nothing and tells no one.
       if (item.state === 'ended') { touch(team, item, now); return { taskId: team.id, state: item.state }; }
@@ -401,12 +425,13 @@ export class TaskGroups {
       }
       if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
+      withdrawNotices(team);
       // A self-review and a work triage end silently: the line is the run's record, and neither starts a turn of its bot.
       // A routine's run that did not finish is told by its routine, once for its cause (`BotRoutines`), not as a result.
       // A routine run's result is in the run's chain: the bot's turn that reads it is the turn the run woke. A run that found nothing for its bot
       // ends with `[SILENT]`: its result stays on the sub-session and the run, and the bot is not woken.
       const runChain = routineRunChain(team);
-      if (!item.review && !item.triage && !item.quiet && !(runChain && (call.outcome !== 'finished' || routineSilent(item.result?.text)))) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, now], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
+      if (!item.review && !item.triage && !item.quiet && !(runChain && (call.outcome !== 'finished' || routineSilent(item.result?.text)))) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, resultAt], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
       return { taskId: team.id, state: item.state };
     });
   }
@@ -448,6 +473,7 @@ export class TaskGroups {
       const what = [turn ? 'running turn' : '', background].filter(Boolean).join(' and ');
       const earlier = turn ? item.reportedSummary ?? '' : (item.result?.text ?? '').replace(/^\[[^\]\n]*still running; the result follows when they end\]\n?/, '');
       if (approval) { approvalCleared(team, self, item, approval, now); delete item.waiting; }
+      withdrawNotices(team);
       delete item.background; delete item.reportedSummary; delete item.currentStep;
       // A self-review, a work triage, an event run and a person's own side are not woken: they end silently or wait for the person.
       const told = !item.review && !item.triage && !item.quiet && item.startedBy !== 'person';

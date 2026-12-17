@@ -182,7 +182,7 @@ describe('sub-sessions of a bot', () => {
     await expect(f.call(f.as('tracker'), 'send_to_sub_session', { ...more, operationId: 'x' })).rejects.toThrow('None of your sub-sessions');
   });
 
-  it('tells its bot the result of each turn once: the summary it reported, else its final text, cut at 300 characters with the way to the rest', async () => {
+  it('tells its bot the result of each turn once: the summary it reported, else its final text, including evidence beyond the board preview', async () => {
     const f = fixture();
     await f.start();
     f.settle();
@@ -197,7 +197,7 @@ describe('sub-sessions of a bot', () => {
     const kinds: string[] = [], [result] = f.inputs(f.sub(), 1);
     kinds.push(result!.kind);
     expect(result).toMatchObject({ kind: 'done', title: 'Collect logs' });
-    expect((result as { body: string }).body).toBe(`${'x'.repeat(299)}… (the rest: read_sub_session)`);
+    expect((result as { body: string }).body).toBe('x'.repeat(400));
     // The next turn has no summary of its own: its final text is the result, not the earlier summary.
     await f.call(f.as('chief'), 'send_to_sub_session', { subSessionId: 'Collect logs', operationId: 'm', text: 'Again.', title: 'Again' });
     f.settle();
@@ -214,6 +214,34 @@ describe('sub-sessions of a bot', () => {
     f.settle();
     await f.end(0, 'failed', 'The runner is offline.');
     expect(f.inputs(f.sub(), 1).at(-1)).toMatchObject({ kind: 'failed', body: 'The runner is offline.' });
+  });
+
+  it('collapses repeated progress and blockers into one pending action, then supersedes it on failure', async () => {
+    const f = fixture();
+    await f.start();
+    f.settle();
+    const pending = () => f.sub().messages.filter(message => message.status === 'queued').flatMap(message => parseTaskInputs(message.text) ?? []);
+    for (const notice of ['progress', 'blocked']) {
+      for (let index = 0; index < 3; index++) await f.call(f.worker(), 'sub_update', { notice, currentStep: notice + index });
+      expect(pending()).toMatchObject([{ kind: notice, body: notice + '0' }]);
+    }
+    await f.call(f.worker(), 'sub_update', { finalSummary: 'Check logs at /tmp/check.' });
+    await f.end(0, 'failed', 'Build failed.');
+    expect(pending()).toMatchObject([{ kind: 'failed', body: 'Build failed.\nCheck logs at /tmp/check.' }]);
+  });
+
+  it('distinguishes turns within one millisecond and ignores a stale report after later work', async () => {
+    const f = fixture(() => 1000);
+    await f.start();
+    f.settle();
+    const report = (reportId: string) => f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: f.sub().id,
+      memberId: f.sub().members[0]!.id, outcome: 'finished', text: reportId, reportId });
+    await report('first');
+    await report('next');
+    await report('first');
+    expect(f.inputs(f.sub(), 1)).toMatchObject([{ body: 'first' }, { body: 'next' }]);
+    expect(f.sub().task!.result!.text).toBe('next');
+    expect(validSavedTeam(f.sub())).toBe(true);
   });
 
   it('reports its status to its bot: lifecycle, a turn in flight, the last work, step and result, and how long it has been idle', async () => {

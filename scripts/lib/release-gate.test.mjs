@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { compareBudgets, describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, timingBudgets } from './release-gate.mjs';
+import { compareBudgets, describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, smokeEvidence, timingBudgets } from './release-gate.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -34,10 +34,11 @@ test('a client change runs every tier, with smoke', () => {
   assert.equal(result.tiers.find(tier => tier.id === 'e2e-webkit').steps[0].env.E2E_BROWSER, 'webkit');
 });
 
-test('smoke sets the journals variable itself on every step', () => {
+test('smoke changes exercise the gate itself, with journals and Codex on every step', () => {
+  assert.ok(ids(plan(['packages/agent-e2e/smoke/scenarios/m1-bad-network.ts'])).includes('smoke'));
   const smoke = plan(['packages/agent-client/src/a.ts']).tiers.find(tier => tier.id === 'smoke');
   assert.deepEqual(smoke.steps.map(step => step.command.join(' ')), ['pnpm local up', 'pnpm smoke:quick']);
-  for (const step of smoke.steps) assert.equal(step.env.ARC_LOCAL_JOURNALS, '1');
+  for (const step of smoke.steps) assert.deepEqual(step.env, { ARC_LOCAL_JOURNALS: '1', ARC_LOCAL_CODEX_ONLY: '1' });
 });
 
 test('a Relay change runs the flows of its modules and smoke, no component or preview tier; a protocol change runs the browser tiers without smoke', () => {
@@ -182,7 +183,7 @@ test('the Mac with --browsers webkit runs only the WebKit parts, and all is the 
 const receiptOf = (browsers, patch = {}) => {
   const tiers = plan([], true).tiers;
   const { run, covers } = scopeTiers(tiers, browsers);
-  return { version: 1, commit: 'c1', tree: 't1', dirty: false, base: 'controller-v0.3.38', plan: tiers.map(tier => tier.id), covers, tiers: run.map(tier => ({ tier: tier.id, code: 0 })), ...patch };
+  return { version: 1, commit: 'c1', tree: 't1', dirty: false, base: 'controller-v0.3.38', plan: tiers.map(tier => tier.id), covers, smoke: { profile: 'codex' }, tiers: run.map(tier => ({ tier: tier.id, code: 0 })), ...patch };
 };
 const at = { head: 'c1', tree: 't1', base: 'controller-v0.3.38' };
 
@@ -237,4 +238,15 @@ test('each timing is compared with the last release, and a rise over 20 ms is a 
   const median = timingBudgets({ scenarios: [{ scenario: 'M1', measurements: { budgets: [{ ...at('claude 300 ms 2% loss', 270), samplesMs: [262, 270, 301, 255, 274] }] } }] });
   assert.deepEqual(median.map(item => [item.valueMs, item.samplesMs]), [[270, [262, 270, 301, 255, 274]]]);
   assert.equal(compareBudgets([at('claude 300 ms 2% loss', 250)], previous).lines[0], '  M1 first-paint-from-device-store (claude 300 ms 2% loss): 250 ms, last release 261 ms, -11 ms');
+});
+
+test('smoke receipts require the passing Codex quick run and released sessions', () => {
+  const scenarios = ['M1', 'M2', 'M4', 'M7'].map(scenario => ({ scenario, status: 'passed' }));
+  const report = { mode: 'quick', profile: 'codex', sessions: [{ provider: 'codex', released: true }], scenarios };
+  assert.deepEqual(smokeEvidence(report), { profile: 'codex', sessions: 1, scenarios: ['M1', 'M2', 'M4', 'M7'] });
+  for (const patch of [{ profile: 'mixed' }, { sessions: [] }, { sessions: [{ provider: 'claude', released: true }] }, { sessions: [{ provider: 'codex', released: false }] },
+    { scenarios: scenarios.slice(1) }, { scenarios: [...scenarios.slice(1), { scenario: 'M1', status: 'not_exercised' }] }]) {
+    assert.throws(() => smokeEvidence({ ...report, ...patch }), /Codex/);
+  }
+  assert.match(receiptProblems([receiptOf('all', { smoke: undefined })], at)[0], /Codex/);
 });

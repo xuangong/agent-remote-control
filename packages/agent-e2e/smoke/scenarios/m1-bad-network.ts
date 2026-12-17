@@ -14,7 +14,7 @@ const label = (condition: Condition) => `${condition.provider} ${condition.rttMs
 
 /**
  * M1: the page opens a session, then revisits it `--revisits` times (5 by default), each time in a new page that paints from the device
- * store the first open kept, while the proxy delays, jitters and drops traffic. `--condition claude:1500:0.1` (repeatable) replaces the
+ * store the first open kept, while the proxy delays, jitters and drops traffic. `--condition codex:1500:0.1` (repeatable) replaces the
  * default conditions. The first rows of every revisit must come from the device store, their median within the first screen's budget;
  * the last revisit sends a real message at once while the session opens, which must leave the page and settle exactly once.
  */
@@ -23,10 +23,7 @@ export const badNetwork: Scenario = {
   title: 'Bad network: latency, jitter and loss',
   quick: true,
   async run(context) {
-    const chosen = process.argv.flatMap((arg, at) => arg === '--condition' ? [process.argv[at + 1] ?? ''] : []);
-    const conditions: Condition[] = chosen.length > 0 ? chosen.map(text => { const [provider, rttMs, lossRate] = text.split(':'); return { provider: provider as Provider, rttMs: Number(rttMs), lossRate: Number(lossRate) }; }) : context.quick
-      ? [{ provider: 'claude', rttMs: 300, lossRate: 0.02 }, { provider: 'codex', rttMs: 300, lossRate: 0.02 }]
-      : [...[50, 300, 1500].flatMap(rttMs => [0.02, 0.1].map(lossRate => ({ provider: 'claude' as const, rttMs, lossRate }))), { provider: 'codex', rttMs: 300, lossRate: 0.02 }];
+    const conditions = context.providers.network(context.quick);
     // `--revisits N`: how many revisits make one measurement of the first rows (their median); 5 unless named.
     const revisitsArgument = process.argv.indexOf('--revisits');
     const revisits = revisitsArgument >= 0 ? Math.max(1, Math.floor(Number(process.argv[revisitsArgument + 1]))) || REVISITS : REVISITS;
@@ -36,10 +33,10 @@ export const badNetwork: Scenario = {
     const measurements: Record<string, unknown> = Object.assign(context.evidence.measurements, { conditions: [] as unknown[], budgets });
     const recorder = context.evidence.recorder;
     for (const condition of conditions) {
-      const name = label(condition);
+      const name = label(condition) + (condition.independent ? ' (independent session)' : '');
       context.log(`M1: ${name}`);
       context.evidence.step(`condition ${name}: preparing a session`);
-      const address = await context.sessionWithHistory(condition.provider);
+      const address = await context.sessionWithHistory(condition.provider, condition.independent);
       const url = await context.pool.link(address);
       const proxy = await startLatencyProxy({ target: context.instance.origin, rttMs: condition.rttMs, jitterMs: Math.round(condition.rttMs * 0.2), lossRate: condition.lossRate,
         seed: context.seed, tap: recorder.tap, onSocket: recorder.socket });

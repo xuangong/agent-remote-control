@@ -21,7 +21,7 @@ export const relayRestart: Scenario = {
     for (let index = 0; index < rounds; index += 1) {
       const emptyStore = index % 2 === 1;
       const phase: Phase = context.random.pick(['streaming', 'tool-call']);
-      const provider: Provider = index % 2 === 0 ? 'claude' : 'codex';
+      const provider: Provider = context.providers.restart(index);
       const plan: RoundPlan = { provider, phase, marker: 'relay-restart', async fault() { context.evidence.step(`round ${index + 1}: restarting the Relay${emptyStore ? ' with an empty store' : ''}`); return { emptyStore, restarted: await restartInstance(context.instance, { checkout: context.checkout, emptyStore }) }; } };
       context.evidence.step(`round ${index + 1}: running the restart round`);
       const round = await runRestartRound(context, plan, recorder, index);

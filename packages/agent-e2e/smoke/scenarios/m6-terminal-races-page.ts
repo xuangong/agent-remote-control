@@ -42,7 +42,7 @@ export const terminalRacesPage: Scenario = {
     const rounds = positiveInteger('--rounds', context.quick ? 2 : 5);
     const pageRounds = positiveInteger('--page-rounds', context.quick ? 2 : 5);
     const reading = await smartReading(context);
-    if (!reading.includes('claude') || !reading.includes('codex')) throw new Error(`M6 reads its sessions from the journal: turn smart reading on for Claude Code and Codex (now ${JSON.stringify(reading)}).`);
+    if (context.providers.writers.some(provider => !reading.includes(provider))) throw new Error(`M6 reads its sessions from the journal: turn smart reading on for ${context.providers.writers.join(' and ')} (now ${JSON.stringify(reading)}).`);
     const recorder = context.evidence.recorder;
     const schedule = context.evidence.schedule;
     const records: RoundRecord[] = [];
@@ -52,7 +52,7 @@ export const terminalRacesPage: Scenario = {
     const startedAt = new Date().toISOString();
     const proxy = await startLatencyProxy({ target: context.instance.origin, rttMs: 0, tap: recorder.tap, onSocket: recorder.socket });
     try {
-      for (const provider of ['codex', 'claude'] as const) {
+      for (const provider of context.providers.writers) {
         const address = await context.pool.create(provider, ask('READY'));
         await context.pool.waitForReply(address, undefined);
         const url = (await context.pool.link(address)).replace(context.instance.origin, proxy.origin);

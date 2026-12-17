@@ -21,7 +21,7 @@ export const controllerRestart: Scenario = {
     for (let index = 0; index < rounds; index += 1) {
       const mode = index % 2 === 0 ? 'kill' : 'graceful';
       const phase: Phase = context.random.pick(['streaming', 'tool-call']);
-      const provider: Provider = index % 2 === 0 ? 'claude' : 'codex';
+      const provider: Provider = context.providers.restart(index);
       const plan: RoundPlan = { provider, phase, marker: 'controller-restart', async fault() {
         context.evidence.step(`round ${index + 1}: stopping the Controller (${mode})`);
         const stopped = await stopController(context.instance, { mode });

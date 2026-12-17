@@ -20,7 +20,7 @@ export const hiddenAndDrops: Scenario = {
     const schedule = context.evidence.schedule;
     const conditions = context.evidence.conditions;
     const measurements: Record<string, unknown> = Object.assign(context.evidence.measurements, { drops: [] as unknown[] });
-    const address = await context.sessionWithLongHistory('claude');
+    const address = await context.sessionWithLongHistory(context.providers.primary);
     const url = await context.pool.link(address);
     /** A turn the session runs while the page watches, after the page came back: it reaches the page live, not in a catch-up page. */
     const liveTurn = async (probe: PageProbe) => {

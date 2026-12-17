@@ -1,4 +1,5 @@
 import type { InvariantResult } from './invariants/types.js';
+import type { SmokeProviders } from './lib/providers.js';
 import type { Finding, ScheduleStep } from './report.js';
 import type { ScenarioEvidence } from './evidence.js';
 import type { TranscriptRecorder } from './transcript.js';
@@ -12,13 +13,14 @@ export interface RunContext {
   instance: Instance;
   seed: number;
   quick: boolean;
+  providers: SmokeProviders;
   random: SeededRandom;
   pool: SessionPool;
   browser: any;
   runDirectory: string;
   log(message: string): void;
   /** A session of this run with a few turns of history, created on first use. */
-  sessionWithHistory(provider: Provider): Promise<string>;
+  sessionWithHistory(provider: Provider, independent?: boolean): Promise<string>;
   /** A session whose history is taller than the page's viewport, so a reader can be somewhere in the middle of it. */
   sessionWithLongHistory(provider: Provider): Promise<string>;
   /** Where the scenario writes its schedule, measurements, finished conditions, wire transcript and current step as it goes, so a run that times out still reports them. */

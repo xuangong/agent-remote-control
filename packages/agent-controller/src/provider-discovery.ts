@@ -123,11 +123,13 @@ export async function createHostProviderDiscovery(options: {
   const stateOf = (providerId: ProviderId, state: HostProviderState['state'], reason?: Pick<HostProviderState, 'reason' | 'reasonCode' | 'reasonData'>): HostProviderState =>
     ({ providerId, displayName: names[providerId]!, state, ...reason, executable: executableOf(providerId, state !== 'unavailable') });
 
+  // A Codex-only instance must not probe other native executables, even for their versions.
+  const excluded = (id: string) => options.env.AGENT_HOST_CODEX_ONLY === '1' && id !== 'codex';
   async function scan() {
     const before = JSON.stringify(hostProviderIds.map(id => states.get(id)));
     const base = await currentEnvironment();
     await Promise.all(hostProviderIds.map(async providerId => {
-      if (disabled.includes(providerId)) { states.set(providerId, stateOf(providerId, 'disabled')); return; }
+      if (excluded(providerId) || disabled.includes(providerId)) { states.set(providerId, stateOf(providerId, 'disabled')); return; }
       const env = providerEnvironment(base, providerId);
       try {
         if (providerId === 'opencode') {
@@ -182,7 +184,7 @@ export async function createHostProviderDiscovery(options: {
 
   /** Candidates the Host can find for one coding agent. Reads only; it does not wait for a scan. */
   async function candidates(providerId: unknown): Promise<AgentRemoteHttpResult> {
-    if (!isProviderId(providerId)) return json(400, { error: 'Unknown provider.' });
+    if (!isProviderId(providerId) || excluded(providerId)) return json(400, { error: 'Unknown provider.' });
     const registration = registrations.find(item => item.directory.providerId === providerId);
     const current = [executables[providerId], registration?.nativeExecutable].filter((value): value is string => Boolean(value));
     return json(200, { providerId, candidates: await machine.list(providerId, sanitizeNativeEnvironment(await currentEnvironment()), current) });
@@ -191,7 +193,7 @@ export async function createHostProviderDiscovery(options: {
     let input: unknown; try { input = JSON.parse(body ?? ''); } catch { return json(400, { error: 'Invalid provider executable.' }); }
     if (!isHostProviderExecutableChange(input)) return json(400, { error: 'Invalid provider executable.' });
     const change = input;
-    if (!isProviderId(change.providerId)) return json(400, { error: 'Unknown provider.' });
+    if (!isProviderId(change.providerId) || excluded(change.providerId)) return json(400, { error: 'Unknown provider.' });
     const providerId = change.providerId;
     if (change.path !== null && hasControlCharacter(change.path)) return json(400, { error: 'Invalid provider executable.' });
     if (change.revision !== revision) return json(409, { error: 'Provider settings changed. Refresh before trying again.' });
@@ -226,7 +228,7 @@ export async function createHostProviderDiscovery(options: {
       const change = input;
       return serialize(async () => {
         if ('refresh' in change) { await scan(); return json(200, snapshot()); }
-        if (!isProviderId(change.providerId)) return json(400, { error: 'Unknown provider.' });
+        if (!isProviderId(change.providerId) || excluded(change.providerId)) return json(400, { error: 'Unknown provider.' });
         if (change.revision !== revision) return json(409, { error: 'Provider settings changed. Refresh before trying again.' });
         const next = change.enabled ? disabled.filter(id => id !== change.providerId) : [...new Set([...disabled, change.providerId])];
         await persist({ disabled: next, executables });

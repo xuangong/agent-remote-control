@@ -81,7 +81,7 @@ other name is refused.
 | `pnpm verify` | Always. |
 | `pnpm test:components`, `pnpm test:preview-browser` | The client (`agent-client`, `agent-client-web`, `agent-remote-lab`, `agent-timeline`), the protocol or a root manifest changed. These tiers render the client on builder states without a Relay or Controller. |
 | `pnpm test:e2e:flows`, then `E2E_BROWSER=webkit` | Every flow when the client, protocol or a root manifest changed. After a Relay or Controller change, only the flow files whose id (`E1`, `E14b`, ...) a changed module names in its `flows` in `modules.json`; none when no flow does. A new flow file must be named by a module (a unit test checks it). The bot flows (E15, E15b, E15c, E15d) run in Chromium only (`scripts/lib/chromium-only-flows.mjs`); under `E2E_BROWSER=webkit` they are excluded, and the gate has no WebKit tier when a selection holds only them. |
-| `pnpm smoke:quick` | The client or Relay changed. The script starts the instance with `ARC_LOCAL_JOURNALS=1` itself and afterwards restores it: stopped if it was stopped, else restarted as a normal run. |
+| `pnpm smoke:quick` | The client, Relay or smoke harness changed. The gate starts a private instance with `ARC_LOCAL_JOURNALS=1` and `ARC_LOCAL_CODEX_ONLY=1`, then stops and removes it. The ordinary instance stays untouched. |
 
 ### Tiers that run together
 
@@ -123,6 +123,11 @@ alone first and smoke alone last: while smoke runs nothing else starts. Each was
 tiers beside verify's unit tests took the load to 43 and four Controller journal tests timed out; smoke beside the components took
 M1's first screen to 307–309 ms against its 300 ms budget; the flows beside the components took the load to 36.7 and ran 144 s
 instead of 68 s. Smoke fails on a failed check as well as on an error.
+
+The smoke receipt records the Codex profile, session count and passed scenarios (M1, M2, M4 and M7).
+The gate requires released Codex sessions. Mixed and missing profiles cannot certify smoke. The optional
+`pnpm smoke:claude` run is separate and the release receipt makes no claim about Claude Code.
+M1 keeps the existing Codex timing label and adds a separate label for the independent session.
 
 Smoke's timing budgets (M1's first screen: 300 ms, a product target) are printed after the summary, each value next to its budget
 with the share left, and a warning for any with less than 10 percent left, so a slow drift shows before it fails. Each is also compared

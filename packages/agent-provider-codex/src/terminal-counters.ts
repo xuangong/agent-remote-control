@@ -39,12 +39,53 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
   } catch { return; }
 }
 
-export async function readTerminalCounters(path: string, session: string) {
+/** A live turn only needs the adjacent terminal pair. Never infer a zero baseline from a truncated prefix. */
+export function adjacentCounters(header: string, rows: string, session: string, endingAt: string, truncated: boolean) {
+  if (!rows.endsWith('\n')) return;
+  try {
+    const lines = rows.trimEnd().split('\n');
+    const starts: number[] = [];
+    let end = -1, begin = -1;
+    for (const [i, line] of lines.entries()) {
+      const { type, payload: p } = JSON.parse(line);
+      if (type === 'session_meta' || type === 'event_msg' && p.type === 'thread_rolled_back') return;
+      if (type !== 'event_msg') continue;
+      if (p.type === 'task_started') {
+        starts.push(i);
+        if (p.turn_id === endingAt) {
+          if (begin !== -1) return;
+          begin = starts.at(-2) ?? (truncated ? -1 : 0);
+          if (begin === -1) return;
+        }
+      }
+      if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id === endingAt) {
+        if (end !== -1) return;
+        end = i;
+      }
+    }
+    if (begin < 0 || end < begin) return;
+    const pair = terminalCounters([header, ...lines.slice(begin, end + 1)].join('\n') + '\n', session);
+    if (pair?.at(-1)?.id === endingAt && (!truncated || pair.length === 2)) return pair;
+  } catch { return; }
+}
+
+export async function readTerminalCounters(path: string, session: string, endingAt?: string) {
   const file = await open(path, 'r');
   try {
-    const before = await file.stat();
-    if (!before.isFile() || before.size > 32 * 1024 * 1024) return;
-    const counters = terminalCounters(await file.readFile('utf8'), session);
+    const before = await file.stat(), limit = 32 * 1024 * 1024;
+    if (!before.isFile() || before.size > limit && !endingAt) return;
+    const offset = Math.max(0, before.size - limit);
+    const read = async (position: number, size: number) => {
+      const buffer = Buffer.alloc(size);
+      if ((await file.read(buffer, 0, size, position)).bytesRead !== size) throw new Error('Incomplete native history.');
+      return buffer.toString('utf8');
+    };
+    const text = await read(offset, before.size - offset);
+    const head = offset ? await read(0, 1024 * 1024) : text;
+    if (!head.includes('\n') || !text.includes('\n')) return;
+    const counters = endingAt
+      ? adjacentCounters(head.slice(0, head.indexOf('\n')), text.slice(text.indexOf('\n') + 1), session, endingAt, offset > 0)
+      : terminalCounters(text, session);
     const after = await file.stat();
     if (after.size === before.size && after.mtimeMs === before.mtimeMs && after.ctimeMs === before.ctimeMs) return counters;
   } finally { await file.close(); }

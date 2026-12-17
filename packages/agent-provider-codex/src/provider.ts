@@ -145,14 +145,14 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
     finally { await transport.dispose(); }
   }
 
-  async readTurnCounters(nativeSessionId: string) {
+  async readTurnCounters(nativeSessionId: string, endingAt?: string) {
     const transport = await this.createTransport();
     try {
       await initializeCodexTransport(transport);
       const result = await transport.request('thread/read', { threadId: nativeSessionId, includeTurns: false });
       if (!isRecord(result) || !isRecord(result.thread) || result.thread.id !== nativeSessionId) return;
       const path = readString(result.thread.path);
-      if (path && isAbsolute(path)) return await readTerminalCounters(path, nativeSessionId);
+      if (path && isAbsolute(path)) return await readTerminalCounters(path, nativeSessionId, endingAt);
     } finally { await transport.dispose(); }
   }
 

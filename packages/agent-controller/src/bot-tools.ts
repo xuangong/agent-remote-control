@@ -32,6 +32,7 @@ export interface BotToolsPorts {
   /** The session was given the bots' tools (`botToolsGiven`). A bot's session that was not answers a message by its final text (bots design 3.3). */
   takesTools?(ref: NativeSessionRef): boolean;
   /** Persist completed turns for replay when the Relay cannot acknowledge them. */
+  reportChain?(call: Extract<TeamHostCall, { action: 'chain_turn' }>, native?: TurnReport['native']): Promise<void>;
   reportTurn?(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>, native?: TurnReport['native']): Promise<unknown>;
   /** The Team and seat of a sub-session on this Host. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
@@ -139,7 +140,7 @@ export class BotTools {
    * turn and the bot's provider takes no tools, the turn's final text goes back to that message's sender as the reply (bots design 3.3):
    * the Host sends it. A bot with the tools answers with `message`, so its final text goes to no sender. An answer session's turn started by what the person asked answers them the same way.
    */
-  turnEnded(ref: NativeSessionRef, turn: TurnReport): void {
+  turnEnded(ref: NativeSessionRef, turn: TurnReport): void | Promise<void> {
     const owner = { providerId: ref.providerId, nativeSessionId: ref.nativeSessionId };
     void this.ports.work?.turnEnded(ref, this.mainBot(ref) ? turn.background : 0);
     // A sub-session's turn ended: the Relay takes how it ended and its final text (the summary it reported, if any, wins there).
@@ -160,13 +161,19 @@ export class BotTools {
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
     if (this.tools(ref) !== 'tasks' && this.ports.answering?.(ref) !== true) return;
-    if (!seat) void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) }).catch(() => undefined);
+    let saved: Promise<void> | undefined;
+    if (!seat) {
+      const call: Extract<TeamHostCall, { action: 'chain_turn' }> = { action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) };
+      if (this.ports.reportChain) saved = this.ports.reportChain(call, turn.native);
+      else void this.ports.request(call).catch(() => undefined);
+    }
     if (turn.resultTurn && this.mainBot(ref) && turn.cause.kind === 'framed')
       void this.ports.request({ action: 'result_turn', owner, ...turn.resultTurn }).catch(() => undefined);
     if (turn.cause.kind === 'framed' && turn.cause.asked && turn.finalText)
       void this.ports.request({ action: 'bot_answer', owner, text: turn.finalText.slice(0, ASSISTANT_MESSAGE_LIMIT), cause: { kind: 'framed', asked: true } }).catch(() => undefined);
     else if (turn.cause.kind === 'framed' && turn.cause.answers && turn.finalText && this.ports.takesTools?.(ref) === false)
       void this.ports.request({ action: 'bot_reply', owner, text: turn.finalText.slice(0, ASSISTANT_MESSAGE_LIMIT), cause: { kind: 'framed', answers: turn.cause.answers } }).catch(() => undefined);
+    return saved;
   }
   /**
    * The person wrote into a bot's session: its Relay tells its chief, if a bot, the first 300 characters framed as what they are

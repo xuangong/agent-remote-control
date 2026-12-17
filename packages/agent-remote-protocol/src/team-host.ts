@@ -174,7 +174,8 @@ export const TeamHostCall = Type.Union([
     results: Type.Array(Type.Object({ taskId: id, bodyHash: Type.String({ pattern: '^[0-9a-f]{64}$' }) }, object), { minItems: 1, maxItems: 16 }),
     reply: Type.String({ maxLength: 600 }), completedTools: Type.Array(id, { maxItems: 16 }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
-  Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller, cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),
+  Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller,
+    receipt: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[a-f0-9]{64}$' }), sequence: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, object)), cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** A turn the person's message started: how long from that message to the bot's first visible text, when it wrote any (`first-reply.ts`). */
     firstReplyMs: Type.Optional(FirstReplyMs) }, object),
   // A bot's provider reported a usage limit (the CLI's own window), until `resetsAt` when it says: unattended work of that provider waits.

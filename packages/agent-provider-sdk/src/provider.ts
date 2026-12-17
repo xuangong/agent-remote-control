@@ -228,8 +228,9 @@ export interface AgentTurnCounter {
 }
 
 export interface AgentProviderAdapter {
-  /** Complete, ordered native terminal counters without opening the runtime. Missing or ambiguous history yields undefined. */
-  readTurnCounters?(nativeSessionId: string): Promise<AgentTurnCounter[] | undefined>;
+  /** Ordered native terminal counters without opening the runtime. Omit endingAt for the complete history.
+   * With endingAt, return that terminal and its immediate predecessor (only one for the proven first turn). Ambiguity yields undefined. */
+  readTurnCounters?(nativeSessionId: string, endingAt?: string): Promise<AgentTurnCounter[] | undefined>;
   readonly nativePrefix?: AgentNativePrefixCapability;
   readonly nativeEvidence?: AgentProviderNativeEvidence;
   /** Present only once continuity fixtures prove that live and reread observations share item identities. */

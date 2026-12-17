@@ -44,3 +44,22 @@ Use separate source checkouts of the protected forward and recovery branches wit
 (cd packages/agent-controller && timeout 30 ../../node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=3500 src/legacy-turn-usage.test.ts)
 (cd packages/agent-provider-codex && timeout 30 ../../node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=3500 src/terminal-counters.test.ts)
 ```
+
+## Main-session routines and replies
+
+A routine in its own worker reports through `sub_turn_end`. A routine run directly by the bot and a turn its result wakes in the bot's main session use `chain_turn`. A person's own message to a standing bot counts in its person chain only. Ordinary chats without a bot or answering role do not use this queue.
+
+A reporting Controller keeps `chain-reports.json` and a possible newer `chain-reports.next` in the private Team state directory. Preserve both across upgrades. A terminal with a native ID has one identity per provider and native session. A provider without IDs gets retry protection only for the already queued report. Only the first pending report of each session is sent. The Controller holds subsequent Team deliveries to that session until its receipt is settled. Direct chat uses a separate path. An unresolved native baseline retries after 30 seconds. Check the Controller warning, storage and connection when a queue stays pending.
+
+On first observation after attachment, a Codex session total needs the named native terminal and its immediate predecessor, or proof of the first turn. The adapter can use two complete adjacent turns in a stable 32 MiB tail. It refuses a truncated first turn, rollback or ambiguous pair. This narrower observation never serves as a worker's historical receipt. Recover original evidence before retrying. Never invent a replacement total or clear the queue.
+
+The Relay commits the Host and session cursor, chain usage, unattended budget when applicable, routine outcome and release of the session's unattended chain together. Do not restore either side independently to an older checkpoint. A gap, conflicting receipt or stale sender needs a consistent backup and independent reconciliation. A disk failure before any local durable write or a terminal never observed by the Controller cannot be recovered by transport retries.
+
+Install a compatible Relay first. Older Controllers send reports without receipts and cannot guarantee deduplication. A 0.3.63 Relay rejects new receipts. Keep both protected versions during fallback. Retain the complete Relay snapshot including `chainReceipts`, both ledgers and Teams. After switching, verify queue drain, one completed routine and matching per-turn deltas before resuming unattended starts. New receipts do not repair historical errors.
+
+For synthetic cross-version tests set ARC_ACCOUNTING_PEER as above and run from each checkout.
+
+```sh
+(cd packages/agent-controller && timeout 30 ../../node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=3500 src/chain-reports.test.ts)
+(cd packages/agent-relay-core && timeout 35 ../../node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=3500 src/routines.test.ts)
+```

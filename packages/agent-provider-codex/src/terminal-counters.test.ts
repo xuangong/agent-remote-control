@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { terminalCounters } from './terminal-counters.js';
+import { adjacentCounters, terminalCounters } from './terminal-counters.js';
 
 const log = (rows: object[]) => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 const header = { type: 'session_meta', payload: { id: 's' } };
@@ -23,4 +23,14 @@ it('refuses partial, foreign, duplicated, rewritten or regressing history', () =
     expect(terminalCounters(log(rows), 's')).toBeUndefined();
   expect(terminalCounters(log([header, ...first]), 'other')).toBeUndefined();
   expect(terminalCounters(log([header, ...first]).trim(), 's')).toBeUndefined();
+});
+
+it('requires adjacent terminal evidence for the first live turn after reconnect', () => {
+  const pair = (rows: object[], truncated = true) => adjacentCounters(JSON.stringify(header), log(rows), 's', 'b', truncated);
+  expect(pair([{ type: 'compacted' }, ...first, ...next, event('task_started', { turn_id: 'c' })])?.map(t => t.tokens)).toEqual([1234, 1801]);
+  expect(pair(next)).toBeUndefined();
+  expect(pair(next, false)?.map(t => t.tokens)).toEqual([1801]);
+  expect(pair([...first, { type: 'compacted' }, ...next])).toBeUndefined();
+  expect(pair([...first, ...next, ...next])).toBeUndefined();
+  expect(pair([...first, ...next, event('thread_rolled_back', {})])).toBeUndefined();
 });

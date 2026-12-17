@@ -16,6 +16,8 @@ import type { SessionCreation } from '../role-session-creation.js';
 export async function botsHarness(options: { /** The timeline entries the main session's history serves. */ timeline?: unknown[]; /** A session's goal request throws this. */ failGoal?: string; groups?: WindowGroup[]; sessions?: string[]; tasks?: boolean; toolNamespaces?: boolean; failCreate?: (creation: SessionCreation) => boolean;
   /** Sees each Relay call from the Controller, which forward completes. */
   intercept?: (call: TeamHostCall, forward: (call: TeamHostCall) => Promise<unknown>) => Promise<unknown>;
+  runtime?(): typeof TeamRuntime;
+  turnCounters?: TeamRuntimeAccess['turnCounters'];
   /** Sessions whose agent takes no input inside a running turn. */
   noSteer?: string[] } = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'bots-'))), cache = createOperationCache();
@@ -72,6 +74,7 @@ export async function botsHarness(options: { /** The timeline entries the main s
   const bots = new BotTools({ request: call => broker.hostCall('host', call), tasks: () => options.tasks === true,
     title: async () => 'Chief', files: botFiles(async () => directory, join(directory, '.downloads')), readOnly: providerId => ['codex', 'claude'].includes(providerId), patch: ref => runtime.patchFor(ref) });
   const access: TeamRuntimeAccess = {
+    turnCounters: options.turnCounters,
     botTools: (actual, kind) => bots.namespace(actual, false, kind),
     controllerId: 'controller', available: () => true, supportedProviders: () => ['codex', 'claude', 'copilot'], readOnlyProviders: () => ['codex', 'claude'],
     tasks: () => options.tasks === true, toolNamespaces: () => options.toolNamespaces === true, genericSuccession: () => true,
@@ -83,10 +86,10 @@ export async function botsHarness(options: { /** The timeline entries the main s
   };
   const state = await realpath(await mkdtemp(join(tmpdir(), 'bots-state-')));
   const forward = (call: TeamHostCall) => broker.hostCall('host', call);
-  const start = () => new TeamRuntime(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
+  const start = () => new (options.runtime?.() ?? TeamRuntime)(join(state, 'team'), access, call => options.intercept ? options.intercept(call, forward) : forward(call), 1_000_000);
   runtime = start();
   return {
-    directory, commit, git, broker, get runtime() { return runtime; }, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
+    teamDirectory: join(state, 'team'), directory, commit, git, broker, get runtime() { return runtime; }, sessions, created, acquired, released, cancelled, stoppedBackground, ended, ref, goalRequests, overlays,
     team: (id: string): Team => structuredClone(teams.find(team => team.id === id)!) as Team,
     teams: (): Team[] => structuredClone(teams) as Team[],
     host: (call: TeamHostCall) => broker.hostCall('host', call) as Promise<any>,

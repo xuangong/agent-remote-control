@@ -1,3 +1,4 @@
+import { reportIdentity } from './turn-counters.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { TurnCauses, ChainChoiceRefused, type ChainApprovals, type PersonInput, type TurnReport } from './session-core/chain-turns.js';
 import type { AgentSessionGoal, AgentSessionTool, AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
@@ -145,7 +146,7 @@ export class BotTools {
     const seat = this.ports.workerSeat?.(ref);
     if (seat) {
       const key = JSON.stringify([seat.teamId, seat.memberId]);
-      const reportId = turn.native && createHash('sha256').update(JSON.stringify([key, ref.providerId, ref.nativeSessionId, turn.native.id])).digest('hex');
+      const reportId = turn.native && reportIdentity(seat.teamId, seat.memberId, ref.providerId, ref.nativeSessionId, turn.native.id);
       // Patch collection can finish out of order. Queue reports in native terminal order.
       const pending = (this.turnQueue.get(key) ?? Promise.resolve()).then(async () => {
         // A worktree sub-session's changes reach its bot as a patch with its result.

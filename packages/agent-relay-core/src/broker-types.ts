@@ -135,6 +135,8 @@ export interface RemoteHostBrokerState {
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }
 export interface HostBrokerOptions {
+  /** A temporary installation guard while a reviewed Team hold is being rolled out. */
+  teamRegistration?: (hostId: string, installationId: string) => 'selected' | 'conflict' | undefined;
   /** Hosted authentication capability; never enables standalone Gateway access. */
   gatewaySetup?: boolean;
   /** Where the files bots attach to messages are kept. */

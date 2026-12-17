@@ -38,12 +38,13 @@ test('an uncertain sync blocks publication and retries inspect the durable hold 
   await expect(initialTeamDrain(scope(writer), auth, open)).rejects.toThrow('sync failed');
   storage.sync = original;
   const restored = await initialTeamDrain(scope(writer), auth, open);
-  expect(restored.initial.tenants[0]!.broker.teamHolds).toEqual([{ hostId: 'host', generation: 1, phase: 'drain' }]);
+  expect(restored.storage.initial.tenants[0]!.broker.teamHolds).toEqual([{ hostId: 'host', generation: 1, phase: 'drain' }]);
 });
 
 test('a redacted inventory must match its independent count and contain unique digest pairs', () => {
   const row = { host: hash('host'), installation: hash('installation') };
-  expect(initialDrainBinding({ count: 1, writers: [row] })).toBe(scope(writer));
+  const pair = row.host + row.installation;
+  expect(initialDrainBinding({ count: 1, writers: [row] })).toBe('v2:' + hash(pair) + ':' + pair);
   for (const inventory of [{ count: 2, writers: [row] }, { count: 2, writers: [row, row] },
     { count: 1, writers: [{ ...row, installation: 'raw' }] }, { count: 0, writers: [] }])
     expect(() => initialDrainBinding(inventory)).toThrow();

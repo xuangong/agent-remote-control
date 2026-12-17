@@ -77,8 +77,42 @@ test('first Worker activation persists drain before concurrent uplinks and keeps
 test('an invalid selection keeps the actual Worker unavailable and leaks no identifiers', async () => {
   const f = await fixture({ actualEntry: true });
   await f.restartWithWorker('incomplete-selection');
-  expect((await f.request('/auth/status')).status).toBe(503);
+  for (const path of ['/auth/status', '/health', '/v1/remote/hosts', '/v1/remote/teams/maintenance/host'])
+    expect((await f.request(path)).status).toBe(503);
+  expect((await f.request('/ws/remote-host', { headers: { upgrade: 'websocket' } })).status).toBe(503);
+  for (const path of ['/', '/file-frame', '/assets/main.js']) expect((await f.request(path)).status).toBe(200);
   expect(f.runtimeErrors).not.toContain('incomplete-selection');
   await f.restartWithWorker();
   expect((await f.request('/auth/status')).status).toBe(401);
+}, 30000);
+
+test('registration drift isolates only matching writers and preserves registration and owner management', async () => {
+  const f = await fixture({ actualEntry: true });
+  const owner = await f.login('owner');
+  const other = await f.login('other');
+  const route = owner.basePath + 'v1/remote/';
+  const register = async (id: string) => {
+    const pairing = await (await f.json(route + 'pairings', owner.cookie, {})).json() as { key: string };
+    return f.host(pairing.key, false, source, false, false, 'codex', id, 'tasks');
+  };
+  const old = await register('old');
+  const unselected = await register('unselected');
+  const selection = initialDrainBinding({ count: 2, writers: [
+    { host: hash(old.hostId), installation: hash('replaced') },
+    { host: hash('absent-host'), installation: hash('returning') },
+  ] });
+  await f.restartWithWorker(selection);
+  const current = await f.host(old.key, false, source, false, false, 'codex', 'old', 'tasks');
+  const untouched = await f.host(unselected.key, false, source, false, false, 'codex', 'unselected', 'tasks');
+  const late = await register('returning');
+  expect((await f.json(other.basePath + 'v1/remote/hosts', other.cookie)).status).toBe(200);
+  for (const host of [current, late, untouched]) {
+    const held = host !== untouched;
+    const view = await f.json(route + 'teams/maintenance/' + host.hostId, owner.cookie);
+    expect(view.status).toBe(200);
+    expect(await view.json()).toMatchObject({ fenced: held });
+    const response = event(host.socket, 'message');
+    send(host.socket, { type: 'team_request', requestId: 'poll', call: { action: 'poll' } });
+    expect(await response).toMatchObject(held ? { status: 409, body: expect.stringContaining('isolated') } : { status: 200 });
+  }
 }, 30000);

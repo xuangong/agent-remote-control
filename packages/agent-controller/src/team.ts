@@ -11,7 +11,7 @@ import { botInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -41,6 +41,7 @@ export interface TeamRuntimeAccess {
   releaseNow?(provider: string, sessionId: string): Promise<void>;
   execute: SessionWireOperationExecutor;
 }
+type SubTurn = Extract<TeamHostCall, { action: 'sub_turn_end' }>;
 interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unknown';
   /** When this Host created the seat's session; a one-shot run is stopped `ONE_SHOT_DEADLINE_MS` after it. */
   createdAt?: number;
@@ -54,6 +55,8 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   stoppedAll?: number;
   /** What the CLI's own goal was last made to be (the Relay's revision of the ask and what it said), so each change is applied once. */
   goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
+  /** FIFO of results awaiting Relay acknowledgement, stored with the seat before sending. */
+  reports?: SubTurn[];
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
 /** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
 const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
@@ -172,6 +175,9 @@ export class TeamRuntime implements SessionRole {
     }
     if (!Array.isArray(this.records) || this.records.length > 384 || this.records.some(record => !record || !isTeamSeat(record.seat) || record.creation === 'ready' && !record.seat.member.nativeSessionId || !record.receipts || typeof record.receipts !== 'object' || Array.isArray(record.receipts) || Object.values(record.receipts).some(receipt => !receipt || typeof receipt.text !== 'string' || !['dispatching','accepted','rejected','unknown'].includes(receipt.status) || receipt.acceptance !== undefined && !['started','queued','handled'].includes(receipt.acceptance) || receipt.resolvedTarget !== undefined && (!isNativeSessionRef(receipt.resolvedTarget) || receipt.resolvedTarget.controllerId !== this.access.controllerId)) || !['dispatching','ready','unknown'].includes(record.creation))) throw new Error('Invalid saved Team bindings.');
     for (const record of this.records) {
+      if (record.reports !== undefined && (!Array.isArray(record.reports) || record.reports.some(report =>
+        !isTeamHostCall(report) || report.action !== 'sub_turn_end' || !report.reportId || report.teamId !== record.seat.teamId ||
+        report.memberId !== record.seat.member.id))) throw new Error('Invalid saved sub-session report.');
       if (record.creation === 'dispatching') record.creation = 'unknown';
       for (const receipt of Object.values(record.receipts)) if (receipt.status === 'dispatching') { receipt.status = 'unknown'; receipt.error = 'Controller restarted after dispatch began. Inspect the session before resolving.'; }
       if (record.creation === 'ready' && record.seat.task && record.seat.member.role === 'leader') this.unconfirmed.add(`${record.seat.teamId}:${record.seat.member.id}`);
@@ -187,6 +193,32 @@ export class TeamRuntime implements SessionRole {
     this.persistence = pending;
     // A failed durable write prevents any subsequent effects in this runtime.
     await pending;
+  }
+  private readonly reporting = new Map<LocalSeat, Promise<void>>();
+  async reportTurn(call: SubTurn): Promise<void> {
+    const record = this.records.find(item => item.seat.teamId === call.teamId && item.seat.member.id === call.memberId);
+    if (!record) return;
+    const report = { ...call, reportId: randomUUID() };
+    if (!isTeamHostCall(report)) throw new Error('Invalid sub-session report.');
+    (record.reports ??= []).push(report);
+    await this.save();
+    await this.flushReports(record);
+  }
+  private flushReports(record: LocalSeat): Promise<void> {
+    const sending = this.reporting.get(record);
+    if (sending) return sending;
+    const run = (async () => {
+      while (record.reports?.length && !this.closed && this.access.available()) {
+        const report = record.reports[0]!;
+        await this.persistence;
+        await this.request(report);
+        record.reports.shift();
+        if (!record.reports.length) delete record.reports;
+        await this.save();
+      }
+    })().finally(() => this.reporting.delete(record));
+    this.reporting.set(record, run);
+    return run;
   }
   private anchor(seat: TeamSeat): NativeSessionRef {
     if (!seat.member.nativeSessionId) throw new Error('Team recipient is not attached.');
@@ -450,6 +482,9 @@ export class TeamRuntime implements SessionRole {
       await this.ready;
       for (const record of this.records) if (record.creation === 'unknown') await this.removeSeatWorktree(record);
       if (!this.records.some(record => record.creation === 'ready')) return;
+      // Replay before polling so restart recovery sees the settled turn. A failed seat
+      // retains its own queue and must not be told to repeat the work.
+      await Promise.all(this.records.filter(record => record.reports?.length).map(record => this.flushReports(record).catch(() => undefined)));
       const answer = await this.request({ action: 'poll' });
       if (!Array.isArray(answer)) throw new Error('Invalid Team catalog.');
       // Each team is read on its own and past fields a newer Relay adds: one this Controller cannot read never holds the others' deliveries.
@@ -501,6 +536,7 @@ export class TeamRuntime implements SessionRole {
           }
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           retained.add(leaseKey); const lease = held.lease;
+          if (record.reports?.length) continue;
           if (this.unconfirmed.has(leaseKey)) await this.confirmRestart(leaseKey, team, member.id, lease);
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
@@ -784,7 +820,7 @@ export class TeamRuntime implements SessionRole {
       await this.endRuntime(record);
       await this.save();
       // The stopped turn may never report its end once its runtime is gone: the Relay is told here, so the run and its sub-session end rather than stay working.
-      await this.request({ action: 'sub_turn_end', teamId: record.seat.teamId, memberId: record.seat.member.id, outcome: 'interrupted', text: `The ${kind} passed its deadline and was stopped.` }).catch(() => undefined);
+      await this.reportTurn({ action: 'sub_turn_end', teamId: record.seat.teamId, memberId: record.seat.member.id, outcome: 'interrupted', text: `The ${kind} passed its deadline and was stopped.` }).catch(() => undefined);
     }
   }
   private release(key: string, held: { lease: RemoteHostSessionLease; unsubscribe?: () => void }) { held.unsubscribe?.(); held.lease.release(); this.leases.delete(key); }

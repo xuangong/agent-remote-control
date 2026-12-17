@@ -95,9 +95,10 @@ export const TeamHostCall = Type.Union([
     text: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })) }, object),
   // A sub-session's own report (communicate_update): what it is doing now, and the result of the piece of work it finished.
   Type.Object({ action: Type.Literal('sub_update'), owner: BotCaller, currentStep: Type.Optional(Type.String({ minLength: 1, maxLength: SUB_SESSION_LINE_LIMIT })),
+    notice: Type.Optional(withFallback(enumOf('progress', 'blocked', 'silent'), 'silent')),
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
   // A sub-session's turn ended: its Host sends the outcome and the final text, never the model.
-  Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
+  Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, reportId: Type.Optional(id), outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
     /** What the turn used: it counts in the chain the turn belongs to (a routine's run in this sub-session is priced by it). */
     tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** What started the turn: the person's own words put it in their chain, framed input in the chain of the work the sub-session was handed. */

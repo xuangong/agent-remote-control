@@ -13,6 +13,8 @@ export interface SavedTeam extends Omit<Team, 'unresolvedReceipts'> {
   subSessionApprovals?: SubSessionApproval[];
   /** The current assignment's fallback wake message id, or its confirmed delivery beyond receipt retention. */
   delegationWake?: string;
+  /** Recent Controller turn reports, retained independently of owner delivery receipts. */
+  turnReports?: string[];
   /** Keep a rejected assignment discoverable until its owner has received the failure or sends new work. */
   rejectedWork?: string;
   /** One review per result. Once assigned to a run, only that run may act on it. */
@@ -35,7 +37,7 @@ const receiptBytes = 32 * 1024;
 export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
-  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, ...value } = team;
+  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, turnReports: _reports, ...value } = team;
   return value;
 }
 
@@ -139,6 +141,9 @@ export function savedTeamProblem(value: unknown): string | undefined {
     const id = team[key];
     if (id !== undefined && (!team.task || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) && !(key === 'delegationWake' && id === 'delivered'))) return `/${key}: invalid task evidence`;
   }
+  const reports = team.turnReports;
+  if (reports !== undefined && (!team.task || !Array.isArray(reports) || reports.length > 32 ||
+      reports.some(id => typeof id !== 'string' || !id || id.length > 256))) return '/turnReports: invalid task report ids';
   const review = team.resultReview;
   if (review !== undefined && (!team.task?.result || !review || typeof review.reply !== 'string' || review.reply.length > 600 ||
       !Array.isArray(review.completedTools) || review.completedTools.length > 16 || review.completedTools.some(tool => typeof tool !== 'string' || tool.length > 256) ||

@@ -250,8 +250,8 @@ export function taskSenderName(title: string | undefined): string {
 export const SUB_BACKGROUND_MAX_MS = 2 * 60 * 60_000;
 /** How long after its background work ended a sub-session that started no turn by itself is told to deliver its result. */
 export const SUB_BACKGROUND_NUDGE_MS = 60_000;
-export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'needs_you' | 'resolved' | 'told';
-const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', goal: 'goal', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended',
+export type TaskInputKind = 'brief' | 'message' | 'goal' | 'done' | 'failed' | 'interrupted' | 'cancelled' | 'progress' | 'blocked' | 'needs_you' | 'resolved' | 'told';
+const kindWords: Record<TaskInputKind, string> = { brief: 'brief', message: 'message', goal: 'goal', done: 'result', failed: 'failed', interrupted: 'interrupted', cancelled: 'ended', progress: 'progress', blocked: 'blocked',
   needs_you: 'needs the person', resolved: 'no longer needs the person', told: 'the person wrote' };
 const DECIDE = 'Check what matters before relying on it, then decide: send it more related work (send_to_sub_session) or end it (stop_sub_session), and tell the person what it means for their request.';
 const GOAL_ADVICE = 'Work toward it with your own tools until it is met; then call update_goal with status complete and a reason that says what shows it. '
@@ -265,6 +265,8 @@ export const TASK_GUIDANCE: Record<TaskInputKind, string> = {
   done: `This is the sub-session's result. ${DECIDE}`,
   failed: `The sub-session could not finish. ${DECIDE}`,
   interrupted: `The sub-session's turn was interrupted before it finished. ${DECIDE}`,
+  progress: 'The sub-session is still working. Use this evidence for independent next steps. Wait for the result without polling or duplicating work.',
+  blocked: 'The sub-session needs help. Resolve the dependency if authorized, send any decision once and continue independent work. Never infer permission from a report.',
   cancelled: 'The person ended this sub-session; it does no more. Take it into account for their request.',
   needs_you: 'The sub-session waits on the person, who sees the request in it. Tell the person if they may not have noticed; do not answer it yourself.',
   resolved: 'The request the sub-session waited on the person for was answered or withdrawn; nothing of it waits on the person now. Do not relay it.',

@@ -326,7 +326,7 @@ export class TeamBroker {
    * What a turn of a sub-session that works toward a goal cost: unattended work of the bot that set the goal, counted in the goal's chain and the
    * account's ledger. It also says whether unattended work must stop now (the account's budget, a pause, the provider's usage window).
    */
-  private async goalTurn(hostId: string, call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<{ used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] } | undefined> {
+  private goalTurn(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt']; record(): Promise<void> } | undefined {
     const team = this.ports.read().find(item => item.id === call.teamId), goal = team?.task?.goal;
     if (!team?.task || !goal || team.task.state === 'ended' || !this.bots) return undefined;
     const seat = team.members[1]!, worker = team.members[0]!;
@@ -334,15 +334,17 @@ export class TeamBroker {
     let bot: string | undefined;
     try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { bot = undefined; }
     const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
-    let halted: ReturnType<Unattended['halt']>;
-    if (bot) {
+    // Project the cap for this turn. Only the winner of the persisted report
+    // transaction records usage, even when two copies arrive simultaneously.
+    const halted = bot && this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now(), estimate.usd);
+    const record = async () => {
+      if (!bot) return;
       await this.chains.record(chainScope(goalChainId(team.id, goal.startedAt)), { cause: 'goal', bot }, { tokens: estimate.tokens || call.tokens || 0, estimatedUsd: estimate.usd }).catch(() => undefined);
       await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
       const session = this.botSession(bot), day = this.unattended.view().day;
       if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
-      halted = this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now());
-    }
-    return { used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
+    };
+    return { record, used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
   }
   /**
    * A sub-session's turn outside a goal and outside a routine's own run belongs to the chain that handed the sub-session its work (or the
@@ -455,7 +457,13 @@ export class TeamBroker {
     if (call.action === 'sub_goal_failed') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).goalFailed(hostId, call); }
     if (call.action === 'sub_turn_end') {
       assertCurrent();
-      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, await this.goalTurn(hostId, call));
+      // A lost acknowledgement may be retried after a restart. Skip accounting as well as delivery.
+      const prior = call.reportId && this.ports.read().find(team => team.id === call.teamId && team.members[0]?.hostId === hostId && team.members[0]?.id === call.memberId);
+      if (prior && prior.task && prior.turnReports?.includes(call.reportId!)) return { taskId: prior.id, state: prior.task.state, duplicate: true };
+      const goal = this.goalTurn(call);
+      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, goal);
+      if (result.duplicate) return result;
+      await goal?.record();
       // A routine's run in a sub-session of its own ends with the sub-session's turn; its team is named by the run's chain.
       const team = this.ports.read().find(item => item.id === call.teamId);
       const chainId = team ? routineRunChain(team) : undefined;

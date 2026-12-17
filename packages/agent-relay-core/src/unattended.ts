@@ -85,12 +85,13 @@ export class Unattended {
     return { ...caps, ...(caps.perDay !== undefined ? { perDay: caps.perDay + extra } : {}) };
   }
   /** The scopes that reached a cap now. */
-  tripped(state = this.store.read()): Array<{ scope: string; period: 'day' | 'month' }> {
+  tripped(state = this.store.read(), pending?: { bot: string; usd: number }): Array<{ scope: string; period: 'day' | 'month' }> {
     const day = this.day(), out: Array<{ scope: string; period: 'day' | 'month' }> = [];
     const test = (scope: string, bot: string | undefined) => {
       const caps = this.caps(state, bot), used = this.totals(state, day, bot);
-      if (caps.perDay !== undefined && used.day.usd >= caps.perDay) out.push({ scope, period: 'day' });
-      if (caps.perMonth !== undefined && used.month.usd >= caps.perMonth) out.push({ scope, period: 'month' });
+      const cost = pending && (bot === undefined || bot === pending.bot) ? pending.usd : 0;
+      if (caps.perDay !== undefined && used.day.usd + cost >= caps.perDay) out.push({ scope, period: 'day' });
+      if (caps.perMonth !== undefined && used.month.usd + cost >= caps.perMonth) out.push({ scope, period: 'month' });
     };
     test('account', undefined);
     for (const bot of Object.keys(state.settings.bots ?? {})) test(bot, bot);
@@ -100,14 +101,14 @@ export class Unattended {
    * What stops unattended work of a bot on a provider now, or undefined. In order: the account's pause, the bot's pause, the person's
    * long absence, the provider's usage window, the cost caps (account, then bot). `status` says whether a usage window or a budget did it.
    */
-  halt(bot: string, provider: string, now: number): { status: 'budget_limited' | 'usage_limited'; reason: string; code: string } | undefined {
+  halt(bot: string, provider: string, now: number, pendingUsd = 0): { status: 'budget_limited' | 'usage_limited'; reason: string; code: string } | undefined {
     const state = this.store.read(), settings = state.settings;
     if (settings.paused) return { status: 'budget_limited', reason: 'The person paused unattended work.', code: 'paused' };
     if (settings.bots?.[bot]?.paused) return { status: 'budget_limited', reason: 'The person paused unattended work of this bot.', code: 'bot paused' };
     const absence = settings.absenceDays ?? DEFAULT_ABSENCE_DAYS;
     if (absence > 0 && settings.activeAt !== undefined && now - settings.activeAt > absence * DAY_MS) return { status: 'budget_limited', reason: 'The person has been away for a long time.', code: 'absence' };
     if (this.limited(provider, now)) return { status: 'usage_limited', reason: 'The provider\'s usage window is used.', code: 'provider limit' };
-    const tripped = this.tripped(state);
+    const tripped = this.tripped(state, { bot, usd: pendingUsd });
     if (tripped.some(item => item.scope === 'account') || tripped.some(item => item.scope === bot)) return { status: 'budget_limited', reason: 'The account\'s unattended budget is used.', code: 'budget' };
     return undefined;
   }

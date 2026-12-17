@@ -93,6 +93,19 @@ describe('a goal on a sub-session that keeps no goal of its own (the loop)', () 
     expect(f.inputs(f.sub(), 1).at(-1)).toMatchObject({ kind: 'done', body: expect.stringContaining('Goal blocked: the registry is down') });
   });
 
+  it('charges and advances a goal once for concurrent reports and a replay after a lost acknowledgement', async () => {
+    const store = memoryUnattended();
+    const f = fixture(store, []);
+    await f.start({ provider: 'codex', goal: ask });
+    f.settle();
+    const report = { reportId: 'same-turn', tokens: 1234, usage: { model: 'gpt-5', input: 1234 } };
+    await Promise.all([f.end(report), f.end(report)]);
+    await f.end(report);
+    expect(Object.values(Object.values(store.read().ledger)[0]!)[0]).toMatchObject({ turns: 1, tokens: 1234 });
+    expect(f.sub().task!.goal).toMatchObject({ iterations: 1 });
+    expect(f.goalInputs()).toHaveLength(1);
+  });
+
   it('counts its turns as unattended usage of its bot, and stops when the account\'s budget or the provider\'s window stops unattended work', async () => {
     const store = memoryUnattended();
     const f = fixture(store);

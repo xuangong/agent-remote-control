@@ -1,6 +1,7 @@
 // The Controller release as resumable explicit steps (docs/controller-npm-release.md). Every step checks its precondition, does one
 // thing, prints what it did, and is recorded in the release state, so a rerun skips what is done and continues at the failed step.
 // Commands go through injected ports, so the steps run in tests against stubs and under --dry-run print instead of running.
+import { binding, preflightTeamDrain } from './team-drain-preflight.mjs';
 import { receiptProblems, relayDeployNeeded, releasedBase } from './release-gate.mjs';
 import { TIMING_BASELINE_ASSET, timingBaseline } from './timing-baseline.mjs';
 
@@ -25,20 +26,37 @@ export class Refusal extends Error {}
 const gateEvidence = value => (value ?? '').split(',').map(path => path.trim()).filter(Boolean);
 const refuse = message => { throw new Refusal(message); };
 
+export function checkedDrain(ctx) {
+  if (ctx.directTeamDrain) refuse('A raw Team drain variable is not a deploy plan. Use --team-drain-plan FILE.');
+  if (ctx.teamDrainPlan === undefined) {
+    if (ctx.requiresTeamDrain?.()) refuse('A first protected deployment requires --team-drain-plan FILE.');
+    return;
+  }
+  try {
+    return preflightTeamDrain(JSON.parse(ctx.readText(ctx.teamDrainPlan)), ctx.readText);
+  } catch {
+    refuse('Team drain preflight failed. Check the target, complete registration snapshot, reviewed scope and both bindings.');
+  }
+}
+
 /** The Relay deploy of both `release:controller` and `deploy:relay`: rollback target, builds, `wrangler deploy`, readiness, then the `relay-deployed-*` tag on the deployed commit. */
 function deployRelay(ctx) {
+  const drain = checkedDrain(ctx);
+  const config = drain ? ['--config', drain.config] : [];
+  const variables = drain ? ['--var', binding + ':' + drain.value] : [];
   const out = (...args) => { const result = ctx.read(['git', ...args]); return result.status === 0 ? result.stdout.trim() : null; };
   const remember = patch => { if (!ctx.dry) ctx.state.set(patch); };
-  const listing = ctx.capture(['pnpm', ...WORKER, 'exec', 'wrangler', 'deployments', 'list']);
+  const listing = ctx.capture(['pnpm', ...WORKER, 'exec', 'wrangler', 'deployments', 'list', ...config]);
   const rollback = lastWorkerVersion(listing) ?? (ctx.dry ? '<current Worker version>' : refuse('No current Worker version found in `wrangler deployments list`; deploy by hand.'));
   remember({ rollback });
-  ctx.log(`Rollback target: Worker version ${rollback}.`);
+  if (drain) ctx.log('Team cutover requires the verified protected recovery build. Do not restore the legacy Worker.');
+  else ctx.log(`Rollback target: Worker version ${rollback}.`);
   ctx.exec(['pnpm', 'build:relay']);
   ctx.exec(['pnpm', ...WORKER, 'run', 'build']);
   const deployedAt = ctx.now().toISOString();
-  const output = ctx.capture(['pnpm', ...WORKER, 'exec', 'wrangler', 'deploy']);
+  const output = ctx.capture(['pnpm', ...WORKER, 'exec', 'wrangler', 'deploy', ...config, ...variables]);
   const deployed = deployedWorkerVersion(output) ?? (ctx.dry ? '<new Version ID>' : refuse('Could not read the new Version ID from `wrangler deploy`; check the deployment and run readiness by hand.'));
-  remember({ deployed });
+  remember({ deployed, initialDrain: !!drain });
   ctx.log(`Deployed Worker version ${deployed}.`);
   ctx.exec(['node', 'scripts/deploy-readiness.mjs', '--version', deployed, '--deployed-at', deployedAt, '--deadline-seconds', '480', '--interval-seconds', '15']);
   ctx.log('The Relay reports the new version.');
@@ -59,6 +77,7 @@ function deployRelay(ctx) {
  * options: `version`, `summary`, `gatePassed` (a gate log path, or gate receipts `receipt.json` separated by commas), `dry`.
  */
 export async function runRelease(ctx, options, { only } = {}) {
+  checkedDrain(ctx);
   const { version, summary } = options;
   if (!VERSION.test(version ?? '')) refuse(`The version must look like 1.2.3; got ${JSON.stringify(version)}.`);
   const tag = `controller-v${version}`;
@@ -124,7 +143,7 @@ export async function runRelease(ctx, options, { only } = {}) {
       run() {
         const previous = lastTag();
         const changed = previous ? (out('diff', '--name-only', previous, 'HEAD') ?? '').split('\n').filter(Boolean) : null;
-        if (changed && !relayDeployNeeded(changed)) { ctx.log(`Relay deploy skipped: nothing the Relay or the website ships changed since ${previous}.`); remember({ rollback: null }); return; }
+        if (!ctx.teamDrainPlan && changed && !relayDeployNeeded(changed)) { ctx.log(`Relay deploy skipped: nothing the Relay or the website ships changed since ${previous}.`); remember({ rollback: null }); return; }
         deployRelay(ctx);
       },
     },
@@ -156,7 +175,7 @@ export async function runRelease(ctx, options, { only } = {}) {
       check() {},
       run() {
         const { rollback, deployed } = ctx.state.get();
-        ctx.log(deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'The Relay was not redeployed; there is no Worker rollback target.');
+        ctx.log(deployed && ctx.state.get().initialDrain ? 'Relay deployed with a Team drain. Use only the reviewed protected recovery build.' : deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'The Relay was not redeployed; there is no Worker rollback target.');
         ctx.log('Done. The owner updates each Controller from Settings -> Computers.');
       },
     },
@@ -181,6 +200,7 @@ export async function runRelease(ctx, options, { only } = {}) {
 
 /** `pnpm deploy:relay`: only the Relay deploy of a release, on main at origin/main, after confirmation (ctx ports as for runRelease). */
 export async function runRelayDeploy(ctx) {
+  checkedDrain(ctx);
   const out = (...args) => { const result = ctx.read(['git', ...args]); return result.status === 0 ? result.stdout.trim() : null; };
   const check = () => {
     if (out('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') refuse('A Relay deploy runs on main.');
@@ -196,5 +216,5 @@ export async function runRelayDeploy(ctx) {
   else if (!(await ctx.confirm('deploy the Relay Worker to Cloudflare'))) throw new Refusal('The deploy needs confirmation: pass --yes or answer yes.');
   deployRelay(ctx);
   const { rollback, deployed } = ctx.state.get();
-  ctx.log(deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'Dry run: nothing deployed.');
+  ctx.log(deployed && ctx.state.get().initialDrain ? 'Relay deployed with a Team drain. Use only the reviewed protected recovery build.' : deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'Dry run: nothing deployed.');
 }

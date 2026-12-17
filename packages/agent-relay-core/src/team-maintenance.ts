@@ -26,23 +26,27 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
 }
 type Seat = { hostId: string; providerId: string; nativeSessionId?: string };
 export const seatKey = (seat: Seat) => createHash('sha256').update(JSON.stringify([seat.hostId, seat.providerId, seat.nativeSessionId])).digest('hex');
-type Registry = Pick<BrokerState, 'teamHolds' | 'teams'> & {
-  hosts: ReadonlyMap<string, { controller?: { revision?: string } }>;
+type Registry = Pick<BrokerState, 'teamHolds' | 'teams' | 'teamRegistration'> & {
+  hosts: ReadonlyMap<string, { installationId?: string; controller?: { revision?: string } }>;
 };
 export function fenced(state: Registry, hostId: string): boolean {
   const hold = state.teamHolds.find(item => item.hostId === hostId);
-  return hold?.phase === 'fenced' || !!hold?.revision && hold.revision !== state.hosts.get(hostId)?.controller?.revision;
+  const host = state.hosts.get(hostId);
+  const match = host?.installationId && state.teamRegistration?.(hostId, host.installationId);
+  // A changed or returning registration must not inherit an unrelated release.
+  if (match === 'conflict' || match === 'selected' && (!hold || hold.seats || hold.phase === 'open' && !hold.revision)) return true;
+  return hold?.phase === 'fenced' || !!hold?.revision && hold.revision !== host?.controller?.revision;
 }
 export function held(state: Registry, seat: Seat): boolean {
   const hold = state.teamHolds.find(item => item.hostId === seat.hostId);
-  return !!hold && (fenced(state, seat.hostId) || hold.phase === 'drain' && (!hold.seats || hold.seats.includes(seatKey(seat))));
+  return fenced(state, seat.hostId) || hold?.phase === 'drain' && (!hold.seats || hold.seats.includes(seatKey(seat)));
 }
 export function teamInputHeld(state: Registry, seat: Seat): boolean {
   return held(state, seat) && state.teams.some(team => team.members.some(member => member.hostId === seat.hostId
     && member.providerId === seat.providerId && member.nativeSessionId === seat.nativeSessionId));
 }
 export function blocksInput(state: Registry, seat: Seat, frame: string): boolean {
-  if (!state.teamHolds.length || !teamInputHeld(state, seat)) return false;
+  if ((!state.teamHolds.length && !state.teamRegistration) || !teamInputHeld(state, seat)) return false;
   try { return ['send_message', 'steer', 'execute_command'].includes(JSON.parse(frame).type); }
   catch { return false; }
 }

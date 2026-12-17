@@ -1,7 +1,7 @@
 import { validTeamHolds, type TeamHold } from './team-maintenance.js';
 import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
-import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState } from './broker-types.js';
+import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState, type HostBrokerOptions } from './broker-types.js';
 import { HostSharing } from './host-sharing.js';
 import { retainedHostIdentities, type RevokedHost } from './host-recovery.js';
 import type { HostPreviewState } from './host-previews.js';
@@ -29,6 +29,7 @@ import { quarantineTeam } from './team-quarantine.js';
  */
 export interface BrokerState {
   teamHolds: TeamHold[];
+  teamRegistration?: HostBrokerOptions['teamRegistration'];
   readonly keys: Map<string, DeviceCredential>;
   readonly hosts: Map<string, Host>;
   readonly bindings: Map<string, Binding>;

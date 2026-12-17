@@ -10,10 +10,10 @@ export function initialDrainBinding({ count, writers }) {
   if (!Array.isArray(writers) || writers.length !== count || count < 1 || count > 128) throw Error();
   const selected = writers.map(({ host, installation }) => {
     if (!digest(host) || !digest(installation)) throw Error();
-    return hash([host, installation]);
+    return host + installation;
   }).sort();
-  if (new Set(selected).size !== count) throw Error();
-  return ['v1', hash(selected), ...selected].join(':');
+  if (new Set(writers.map(row => row.host)).size !== count || new Set(writers.map(row => row.installation)).size !== count) throw Error();
+  return ['v2', hash(selected), ...selected].join(':');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

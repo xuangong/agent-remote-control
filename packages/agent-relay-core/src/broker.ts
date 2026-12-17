@@ -69,6 +69,7 @@ export function createHostBroker(options: HostBrokerOptions) {
   function track(client: RelaySocket) { clients.add(client); client.onClose(() => clients.delete(client)); }
   const brokerState = createBrokerState({ initialState: options.initialState, now, ...(options.onStateChange ? { onStateChange: options.onStateChange } : {}),
     keepsAssociations: !!options.successionEnrollment || !!options.initialState?.associations, keepsSharing: !!options.ownerSubject });
+  brokerState.teamRegistration = options.teamRegistration;
   for (const host of brokerState.hosts.values()) options.diagnostics?.record(host.id, { event: 'relay_started' });
   const activeStreamCount = (subject: string) => [...brokerState.hosts.values()].reduce((sum, host) => sum + [...host.streams.values()].filter(stream => stream.subject === subject).length, 0);
   const previews = createHostPreviews({ initial: options.initialState?.previews, scheduler, now,

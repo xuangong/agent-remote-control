@@ -48,9 +48,33 @@ Prepare a local JSON document with `count` from the independent operator invento
 node packages/agent-relay-cloudflare/scripts/initial-team-drain.mjs < reviewed-scope.json
 ```
 
-Require success and compare the complete output line to the planned binding on each build before deploying. A writer is the SHA-256 digest of JSON.stringify([host, installation]) on the two redacted values. The binding contains v1, the SHA-256 digest of the sorted JSON writer array, and its one to 128 entries, separated by colons. The checksum detects accidental truncation. It cannot authenticate the list, detect an omitted variable or discover registrations left off the reviewed inventory. Verify the exact count and configuration independently. Do not truncate values to fit a deployment limit.
+Require success and compare the complete output line from each protected checkout. In v2 each entry concatenates the two fixed-width digests in Host and installation order. The binding contains v2, the SHA-256 digest of the sorted JSON writer array, and its one to 128 entries, separated by colons. Verify the deployment service accepts its full length. A checksum detects accidental truncation. It does not authenticate a list or prove the operator discovered every consumer.
 
-At runtime start and alarm recovery, the Relay verifies each pair matches exactly one registered Host across all tenants. Before any broker opens it commits a whole-Host drain at generation 1 for each selected Host without a hold and checks the durable state again. Existing whole-Host drains, fences and revision pins survive restarts. A blank, malformed, ambiguous, missing-registration or conflicting selection prevents the shared Relay object from serving requests. An uncertain commit also stops initialization. Restore a reviewed configuration and verify durable state on the next load. An existing partial drain or unpinned open state needs review. Do not cancel the initial drain while its setting remains active. After a verified release the stored revision pin prevents a repeated drain. Remove the bootstrap variable on both builds before rotating registrations or starting a different maintenance cycle.
+### Offline deployment preflight
+
+Use one reviewed JSON plan outside the repository, accessible to both deployments. Keep the scope and snapshot independent. The plan has five fields.
+
+| Field | Required values |
+| --- | --- |
+| target | worker, origin and config for the approved Relay. Use the exact deployed profile, either wrangler.jsonc or wrangler.journals-enabled.jsonc. |
+| snapshot | Independently recorded worker, origin, config, complete true, count of all observed registrations and hosts. Each row has host and installation digests and an explicit affected boolean. Affected rows also need the build digest and state online or offline. |
+| scope | The count and writers document used by the binding generator. Include every affected registration and no others. |
+| forward | worker, origin, config and binding generated in the forward checkout. |
+| recovery | worker, origin, config and binding generated in the recovery checkout. |
+
+Use the Worker name from the intended Wrangler configuration and the exact AGENT_REMOTE_RELAY_URL as origin. The snapshot must describe the intended destination and be current at the admission barrier. Run in both protected checkouts before any deployment.
+
+```sh
+node scripts/release-controller.mjs --check-team-drain --team-drain-plan /absolute/path/to/plan.json
+```
+
+This command performs local checks only. It validates the selected local configuration, independent affected set, duplicate or changed registrations, destination and both complete bindings. On the approved deployment, append `--team-drain-plan /absolute/path/to/plan.json` to `pnpm deploy:relay` or `pnpm release:controller`. Both use the checked config for Wrangler listing and deploy and pass the exact binding through `--var`. A raw shell variable is refused. The script checks for a legacy baseline using the latest local relay-deployed tag and checks again at deploy. A known legacy baseline requires a plan. Check tag freshness and the actual Cloudflare account, live version and profile independently. The offline checker cannot see remote settings, a missing tag, a stale snapshot or an installation omitted from both sources. Always pass the plan during the transition. Do not use a bare Wrangler command or roll back to the pre-protection version.
+
+### Runtime behavior and recovery
+
+At runtime start and alarm recovery the Relay commits a generation 1 whole-Host drain for each matched Host without a hold, then checks the durable state again before opening brokers. Existing whole-Host drains, fences and released revision pins survive restart. The v2 selector also guards later registrations. If only one of the two identifiers matches, or an intended writer lacks a verified whole-Host hold or release, that writer's Team calls are refused, including settlements. Owner maintenance reads show fenced true. Other registrations and account management stay available. Keep the binding in place through reconciliation. The extra drift protection is process-local. Correct the inventory and redeploy the reviewed selection before releasing a changed registration. A simultaneous change of both IDs or a previously unknown alternate consumer requires external exclusion. Keep external controls through verified durable coverage. Remove the bootstrap setting on both builds only after release and before a new maintenance cycle.
+
+A malformed binding or an uncertain storage commit prevents the shared primary Relay object from serving **all accounts**. In Worker tests the health, authentication, owner management and uplink paths return 503. The static index, assets and file frame can still return 200. Use an independent deployment channel for repair. Do not remove the setting to get a green health check. The original v1 selector cannot disambiguate changed registrations and retains its strict startup check. Generate v2 on both builds for this operation.
 
 Verify each selected Host through the owner maintenance GET before relaxing external controls. New Team claims and repeat claims are blocked even on first reconnect. Existing settlements are accepted while draining. Registration, the management uplink and unrelated Hosts remain available. Audit any lost claim response independently. Do not force a fence, replay a terminal, rely on a successful registration as proof of drain or infer that previously delivered input stopped. This protects Team admission after the switch. Before the first disconnect still control autonomous starts and alternate paths, settle accepted work, verify terminal outcomes and budgets, preserve queue IDs and keep an independent management path.
 

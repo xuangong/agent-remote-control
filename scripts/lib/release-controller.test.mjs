@@ -1,3 +1,4 @@
+import { initialDrainBinding } from '../../packages/agent-relay-cloudflare/scripts/initial-team-drain.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assetsOf, deployedWorkerVersion, lastWorkerVersion, RELEASED_FILES, Refusal, relayDeployedTag, runRelayDeploy, runRelease, STEPS } from './release-controller.mjs';
@@ -228,4 +229,59 @@ test('deploy:relay refuses off main, without confirmation, and under --dry-run r
   await runRelayDeploy(dry.ctx);
   assert.ok(dry.commands().some(command => command.startsWith('git tag relay-deployed-')));
   assert.deepEqual(dry.state, {});
+});
+
+function cutover() {
+  const target = { worker: 'example', origin: 'https://relay.example', config: 'wrangler.journals-enabled.jsonc' };
+  const selected = { host: 'a'.repeat(64), installation: 'b'.repeat(64) };
+  const other = { host: 'c'.repeat(64), installation: 'd'.repeat(64) };
+  const scope = { count: 1, writers: [selected] };
+  const snapshot = { ...target, count: 2, complete: true, hosts: [selected, other].map((row, i) =>
+    ({ ...row, affected: i === 0, state: i === 0 ? 'offline' : 'online', build: 'e'.repeat(64) })) };
+  const binding = initialDrainBinding(scope);
+  const plan = { target, snapshot, scope, forward: { ...target, binding }, recovery: { ...target, binding } };
+  const config = { name: target.worker, vars: { AGENT_REMOTE_RELAY_URL: target.origin }, main: '../../dist/cloudflare/worker.js',
+    durable_objects: { bindings: [{ name: 'RELAY', class_name: 'RelayObject' }] } };
+  const files = { ['packages/agent-relay-cloudflare/' + target.config]: JSON.stringify(config) };
+  const h = harness({ files });
+  h.ctx.teamDrainPlan = 'cutover';
+  h.ctx.requiresTeamDrain = () => true;
+  return { h, plan, files, binding };
+}
+
+test('both deploy paths supply the reviewed Wrangler config and exact scoped variable, including the offline writer only', async () => {
+  for (const run of [runRelayDeploy, ctx => runRelease(ctx, options)]) {
+    const { h, plan, files, binding } = cutover();
+    files.cutover = JSON.stringify(plan);
+    await run(h.ctx);
+    const commands = h.commands().filter(line => line.includes('wrangler deploy '));
+    assert.equal(commands.length, 1);
+    assert.ok(commands[0].endsWith('wrangler deploy --config ' + plan.target.config + ' --var AGENT_REMOTE_INITIAL_TEAM_DRAIN:' + binding));
+    assert.ok(!commands[0].includes(plan.snapshot.hosts[1].installation));
+    assert.ok(!h.lines.some(line => line.includes('with wrangler rollback')));
+  }
+});
+
+test('invalid first-cutover inputs fail before fetching tags, building, releasing or deploying', async () => {
+  for (const change of [
+    ({ h }) => delete h.ctx.teamDrainPlan, ({ h }) => h.ctx.directTeamDrain = true,
+    ({ plan }) => delete plan.recovery, ({ plan }) => delete plan.forward.binding,
+    ({ plan }) => plan.recovery.binding = initialDrainBinding({ count: 1, writers: [plan.snapshot.hosts[1]] }),
+    ({ plan }) => plan.scope.count++, ({ plan }) => plan.snapshot.complete = false,
+    ({ plan }) => plan.snapshot.hosts[1].affected = true, ({ plan }) => plan.snapshot.hosts[0].affected = false,
+    ({ plan }) => plan.snapshot.hosts.shift(), ({ plan }) => plan.snapshot.hosts[0].installation = '1'.repeat(64),
+    ({ plan }) => plan.snapshot.hosts[1].host = plan.snapshot.hosts[0].host,
+    ({ plan }) => plan.snapshot.origin = 'https://different.example', ({ plan }) => plan.forward.worker = 'different',
+    ({ plan }) => plan.recovery.config = 'wrangler.jsonc',
+    ({ plan }) => { for (const row of [plan.target, plan.snapshot, plan.forward, plan.recovery]) row.origin = 'https://different.example'; },
+  ]) {
+    const scenario = cutover();
+    change(scenario);
+    const { h, plan, files } = scenario;
+    files.cutover = JSON.stringify(plan);
+    await assert.rejects(runRelayDeploy(h.ctx), Refusal, String(change));
+    await assert.rejects(runRelease(h.ctx, options), Refusal, String(change));
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.fetches, []);
+  }
 });

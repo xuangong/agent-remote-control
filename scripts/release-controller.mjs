@@ -9,10 +9,10 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Refusal, runRelayDeploy, runRelease } from './lib/release-controller.mjs';
+import { checkedDrain, Refusal, runRelayDeploy, runRelease } from './lib/release-controller.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { summary: { type: 'string' }, 'gate-passed': { type: 'string' }, yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'relay-only': { type: 'boolean' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'team-drain-plan': { type: 'string' }, 'check-team-drain': { type: 'boolean' }, summary: { type: 'string' }, 'gate-passed': { type: 'string' }, yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'relay-only': { type: 'boolean' } } });
 const [version] = positionals;
 const dry = Boolean(values['dry-run']);
 const spawnIn = (argv, extra) => spawnSync(argv[0], argv.slice(1), { cwd: root, encoding: 'utf8', timeout: argv[1] === 'fetch' ? 60_000 : undefined, ...extra });
@@ -24,6 +24,14 @@ const show = argv => `$ ${argv.map(part => /[\s"']/.test(part) ? JSON.stringify(
 
 const ctx = {
   dry,
+  teamDrainPlan: values['team-drain-plan'],
+  directTeamDrain: process.env.AGENT_REMOTE_INITIAL_TEAM_DRAIN !== undefined,
+  requiresTeamDrain() {
+    const previous = spawnIn(['git', 'tag', '--list', 'relay-deployed-*', '--sort=-refname']);
+    if (previous.status !== 0) throw new Refusal('Cannot determine the deployed Relay baseline.');
+    const tag = previous.stdout.trim().split('\n')[0];
+    return !!tag && spawnIn(['git', 'cat-file', '-e', tag + ':packages/agent-relay-cloudflare/src/initial-team-drain.ts']).status !== 0;
+  },
   log: line => console.log(line),
   read: argv => { const { status, stdout } = spawnIn(argv); return { status, stdout: stdout ?? '' }; },
   exec(argv, extra) {
@@ -34,7 +42,7 @@ const ctx = {
     return '';
   },
   capture(argv) {
-    console.log(show(argv));
+    console.log(show(argv.map(part => part.startsWith('AGENT_REMOTE_INITIAL_TEAM_DRAIN:') ? 'AGENT_REMOTE_INITIAL_TEAM_DRAIN:<reviewed>' : part)));
     if (dry) return '';
     const result = spawnIn(argv);
     process.stdout.write(result.stdout ?? '');
@@ -68,6 +76,14 @@ const ctx = {
     writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/("version":\s*")[^"]+(")/, `$1${next}$2`));
   },
 };
+if (values['check-team-drain']) {
+  try {
+    const drain = checkedDrain(ctx);
+    if (!drain) throw new Refusal('Supply --team-drain-plan FILE.');
+    console.log(`Checked ${drain.count} Team writers for ${drain.config}. No deployment attempted.`);
+  } catch (error) { console.error(error.message); process.exit(1); }
+  process.exit(0);
+}
 if (values['relay-only']) {
   try { await runRelayDeploy(ctx); } catch (error) { console.error(error instanceof Refusal ? error.message : error.stack ?? error); process.exit(1); }
   process.exit(0);

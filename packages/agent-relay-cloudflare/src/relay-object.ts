@@ -51,7 +51,7 @@ export class RelayObject {
     const verification = (cache: 'store' | 'capacity') => ({ verifyEvery: STATE_CACHE_VERIFY_EVERY, onMismatch: (kinds: HostedRecordKind[]) => log?.mismatch(cache, kinds) });
     const open = () => new SqliteRelayStore(this.context.storage, auth, { cache: verification('store') });
     const selection = this.env.AGENT_REMOTE_INITIAL_TEAM_DRAIN;
-    const storage = selection === undefined ? open() : await initialTeamDrain(selection, auth, open);
+    const { storage, teamRegistration } = selection === undefined ? { storage: open(), teamRegistration: undefined } : await initialTeamDrain(selection, auth, open);
     log = createStateCommitLog({ runtimeInstanceId: this.runtimeInstanceId, ...(this.env.CF_VERSION_METADATA?.id ? { workerVersionId: this.env.CF_VERSION_METADATA.id } : {}) }, storage.loaded);
     this.costs.started(startReason, { records: storage.loaded.records, bytes: storage.loaded.bytes });
     const scheduler: RelayScheduler = {
@@ -75,7 +75,7 @@ export class RelayObject {
     const journalService = partitions && createPartitionJournals({ partition: hostId => partitions.getByName(hostId) as unknown as JournalPartitionApi });
     const push = pushFromEnvironment(this.env, auth.origin);
     if (push.problem) console.error(`Configuration error: ${push.problem}`);
-    this.core = createHostedRelay({ ...auth, hostLiveness: this.hostLiveness(), ...(journalService ? { journalService } : {}), ...(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS ? { authorityOutageGraceMs: Number(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS) } : {}), previewOrigin: this.env.AGENT_REMOTE_PREVIEW_URL, previewDomain: this.env.AGENT_REMOTE_PREVIEW_DOMAIN, storage, successionEnrollment: true, diagnosticStorage: new SqliteDiagnosticStore(this.context.storage, auth),
+    this.core = createHostedRelay({ ...auth, teamRegistration, hostLiveness: this.hostLiveness(), ...(journalService ? { journalService } : {}), ...(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS ? { authorityOutageGraceMs: Number(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS) } : {}), previewOrigin: this.env.AGENT_REMOTE_PREVIEW_URL, previewDomain: this.env.AGENT_REMOTE_PREVIEW_DOMAIN, storage, successionEnrollment: true, diagnosticStorage: new SqliteDiagnosticStore(this.context.storage, auth),
       attachments: namespace => new PortableAttachmentStore(new SqliteAttachmentStorage(this.context.storage, createHmac('sha256', auth.secret).update(JSON.stringify([auth.origin, auth.issuer, namespace])).digest('hex'))),
       successionEncodingCosts: hostedRecordEncodingCosts(auth, verification('capacity')), onStateCommit: metrics => { log!.commit(metrics); this.costs.commit(metrics); },
       diagnosticContext: { runtimeInstanceId: this.runtimeInstanceId, workerVersionId: this.env.CF_VERSION_METADATA?.id, startReason }, scheduler, clientAddress: request => request.headers.get('cf-connecting-ip') ?? 'unknown',

@@ -118,7 +118,7 @@ export class TeamBroker {
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
         startSub: async start => { const created = await (this.tasks ?? fail(unavailableTasks)).create(start.hostId, { owner: { providerId: start.providerId, nativeSessionId: start.nativeSessionId, title: start.title }, operationId: start.operationId,
-          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
+          name: start.name.slice(0, 120), prompt: start.prompt, ...(start.workerProvider ? { provider: start.workerProvider } : {}), ...(start.model ? { model: start.model } : {}), ...(start.workspace ? { workspace: start.workspace } : {}) }, { routine: true, ...(start.review ? { review: true } : start.triage ? { triage: true } : start.quiet ? { quiet: true } : {}) });
           // A session that could not be created (a provider that cannot run read only, say) fails the run with the Host's reason, and the sub-session ends.
           const team = this.ports.read().find(item => item.id === created.taskId), seat = team?.members[0];
           if (team && seat && (seat.creation === 'unknown' || seat.creation === 'abandoned')) {
@@ -560,7 +560,12 @@ export class TeamBroker {
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');
           this.ports.assertRecipient?.(target);
-          message.resolvedTarget = structuredClone(target); message.status = 'dispatching'; if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); } self.activity = 'busy';
+          message.resolvedTarget = structuredClone(target); message.status = 'dispatching';
+          // A claim reserves delivery. Only the Host can report that a worker's turn is actually running.
+          if (!team.task || self.role !== 'leader') {
+            if (self.activity !== 'busy') { delete self.busySince; recordActivity(team, self, 'busy', now); }
+            self.activity = 'busy';
+          }
           // The session now works in this message's chain (bots design 7).
           if (message.chain && this.chains.enters(teams, message.chain, { hostId: self.hostId, providerId: self.providerId, nativeSessionId: target.nativeSessionId })) self.chain = { id: message.chain, at: now };
         }

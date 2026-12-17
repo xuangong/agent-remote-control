@@ -197,6 +197,7 @@ export class BotCalls {
       ...(first ? { item: { board: self.key, key: first.key, title: first.title } } : {}),
       ...(call.workspace ? { workspace: call.workspace } : {}), ...(call.commit ? { commit: call.commit } : {}), ...(call.provider ? { provider: call.provider } : {}), ...(call.model ? { model: call.model } : {}), ...(call.fork ? { fork: call.fork } : {}), ...(call.goal ? { goal: call.goal } : {}) },
     place ? { where: { hostId: place.hostId, cwd: place.cwd } } : {});
+    await this.work.watchDelegations(standing);
     const id = subSessionId(created.taskId);
     for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, call.prompt.slice(0, BOARD_BRIEF_LIMIT), self.key, [...placeLinks(place), { kind: 'sub_session', value: id }]));
     return { sub_session_id: id, status: created.state, message: created.message.replace(/^Sub-session \S+/, `Sub-session "${call.name}"`) + (call.fork ? ` It starts with the last ${call.fork.turns} turn${call.fork.turns === 1 ? '' : 's'} of your conversation${call.fork.shortened ? ' (some long messages were shortened)' : ''}.` : ''), ...placeResult(place) };
@@ -214,6 +215,7 @@ export class BotCalls {
     const first = items[0];
     const result = await this.tasks.send(hostId, { owner: call.owner, teamId: team.id, operationId: call.operationId, text: call.text, title: call.title, ...(call.delivery ? { delivery: call.delivery } : {}),
       ...(first ? { item: { board: self.key, key: first.key, title: first.title } } : {}) }, first ? itemTagText({ key: first.key, title: first.title, from: self.name }) : undefined);
+    if (!result.duplicate) await this.work.watchDelegations(standing);
     const id = subSessionId(team.id);
     for (const item of items) await this.notify(await this.board.assign(standing, item.key, id, call.text.slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'sub_session', value: id }]));
     const after = this.broker.ports.read().find(item => item.id === team.id)!;

@@ -133,12 +133,60 @@ export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMem
   }
   if (self.activity === 'busy' && item.state === 'idle') { item.state = 'working'; touch(team, item, now); }
   // A turn ended after the latest work was sent and nothing waits: the session is idle, though its end was reported before the work's delivery settled.
-  if (self.activity === 'idle' && item.state === 'working' && item.result && item.result.at >= (item.lastWork?.at ?? 0) && !inbound(team, self.id)) { item.state = 'idle'; touch(team, item, now); }
+  if (self.activity === 'idle' && item.state === 'working' && !item.background && !inbound(team, self.id)
+    && (item.result && item.result.at >= (item.lastWork?.at ?? 0) || lastDelivery(team)?.status === 'rejected')) { item.state = 'idle'; touch(team, item, now); }
 }
+function lastDelivery(team: SavedTeam) {
+  const at = team.task?.lastWork?.at;
+  const matches = (message: Pick<TeamMessage, 'to' | 'createdAt'>) => message.to === team.members[0]?.id && message.createdAt === at;
+  return team.messages.filter(matches).at(-1) ?? team.deliveryReceipts?.filter(matches).at(-1);
+}
+
+// A work request stays open until its result or definitive rejection reaches its owner.
+// A notification alone does not change lastWork and cannot start a check.
+export function delegation(team: SavedTeam) {
+  const item = task(team), worker = team.members[0]!, work = item.lastWork;
+  if (!work || item.waiting?.reason === 'interaction' || item.review || item.triage || item.quiet || routineRunChain(team)
+    || item.startedBy === 'person' || item.state === 'ended' || team.status !== 'active') return;
+  const delivery = lastDelivery(team);
+  const result = !item.background && item.result && item.result.at >= work.at ? item.result : undefined;
+  const notice = result ? digest(['sub-result', team.id, result.at])
+    : delivery?.status === 'rejected' ? digest(['sub-rejected', team.id, delivery.id])
+      : delivery?.status === 'unknown' ? digest(['sub-unknown', team.id, delivery.id]) : undefined;
+  if (notice && [...team.messages, ...team.deliveryReceipts ?? []].some(m => m.id === notice
+    && (m.status === 'queued' || m.status === 'dispatching' || m.status === 'accepted'))) return;
+  if (item.state === 'idle' && !notice) return;
+  return { id: team.id, name: item.title, work: work.title, at: work.at, activity: worker.activity, state: item.state,
+    delivery: delivery?.status ?? 'unconfirmed', acceptance: delivery?.acceptance, result: result?.outcome,
+    notice: notice ? 'owner receipt unconfirmed' : undefined, background: item.background?.tasks,
+    step: item.currentStep?.slice(0, 160), updated: item.updatedAt };
+}
+
+type Delivery = Pick<TeamMessage, 'id' | 'createdAt' | 'error'>;
+function notifyRejected(team: SavedTeam, message: Delivery, now: number) {
+  const item = task(team), worker = team.members[0]!;
+  if (item.state === 'working' && worker.activity !== 'busy' && !item.background && !inbound(team, worker.id)
+      && message.createdAt >= (item.lastWork?.at ?? 0)) {
+    item.state = 'idle';
+    touch(team, item, now);
+  }
+  if (item.review || item.triage || item.quiet || routineRunChain(team)) return;
+  const work = message.createdAt === item.lastWork?.at ? item.lastWork.title : item.title;
+  enqueue(team, worker, owner(team), ['sub-rejected', team.id, message.id], taskUpdateText({
+    taskId: team.id, kind: 'failed', label: item.title,
+    body: `Input "${work}" was rejected before it ran. ${message.error?.slice(0, 240) ?? ''} Check current work, then take over or resend with a new operation if still needed.`,
+  }), now);
+}
+
 /** A delivery to the session whose outcome is unknown: it may not have that input, so it waits for a decision and the input is never sent again. */
 export function taskSettled(team: SavedTeam, message: TeamMessage, now: number): void {
   const item = team.task;
-  if (!item || message.to !== team.members[0]?.id || message.status !== 'unknown' || !live(item.state) || item.state === 'needs_input') return;
+  if (!item || message.to !== team.members[0]?.id || !live(item.state)) return;
+  if (message.status === 'rejected') {
+    notifyRejected(team, message, now);
+    return;
+  }
+  if (message.status !== 'unknown' || item.state === 'needs_input') return;
   wait(team, item, 'input_unknown', 'Whether the sub-session received its last input is unknown, so it is not sent again.', now);
   enqueue(team, team.members[0]!, owner(team), ['sub-unknown', team.id, message.id], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title,
     body: 'Whether the sub-session received its last input is unknown, so it is not sent again. Send it again with send_to_sub_session, or stop it.' }), now);

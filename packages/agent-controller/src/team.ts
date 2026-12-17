@@ -34,7 +34,7 @@ export interface TeamRuntimeAccess {
   create(provider: string, creation: SessionCreation, extensions: AgentSessionExtensions): Promise<string>;
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
-  resident?(provider: string, sessionId: string): boolean;
+  resident?(provider: string, sessionId: string, agent?: RemoteHostSessionLease['agent']): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
   workspace?(provider: string, sessionId: string): Promise<string | undefined>;
   /** Ends the session's runtime now, whoever holds it; its history stays readable. For a seat that is never used again. */
@@ -491,7 +491,9 @@ export class TeamRuntime implements SessionRole {
           if (target.providerId !== member.providerId || target.nativeSessionId !== member.nativeSessionId) continue;
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           let held = this.leases.get(leaseKey);
-          if (held && nativeSessionRefKey(held.target) !== nativeSessionRefKey(target)) { this.release(leaseKey, held); held = undefined; }
+          // A released runtime may have been replaced under the same native id. Never claim input for its old lease.
+          if (held && (nativeSessionRefKey(held.target) !== nativeSessionRefKey(target)
+            || this.access.resident?.(target.providerId, target.nativeSessionId, held.lease.agent) === false)) { this.release(leaseKey, held); held = undefined; }
           if (!held) {
             const lease = await this.access.acquire(target.providerId, target.nativeSessionId); held = { target, lease };
             if (record.seat.task && member.role === 'leader') { const seat = record; held.unsubscribe = lease.agent.subscribe(event => this.observeWorkerInput(seat, event)); }

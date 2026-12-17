@@ -226,3 +226,18 @@ it('retires the persisted inbox seat only after a sustained absence from the Rel
     expect(await saved()).toEqual([]);
   } finally { now.mockRestore(); await context.close(); }
 });
+
+it('reacquires the native session before claiming input when the held runtime disappeared during reconnect', async () => {
+  let resident = true;
+  const context = await fixture({ resident: () => resident });
+  try {
+    context.payload.runtimeInfo.connection = { state: 'reconnecting' };
+    await context.runtime.tick();
+    const before = context.acquired.length;
+    resident = false;
+    context.payload.runtimeInfo.connection = { state: 'connected' };
+    await context.runtime.tick();
+    expect(context.acquired.length).toBe(before + 1);
+    expect(context.deliveries).toHaveLength(1);
+  } finally { await context.close(); }
+}, 5000);

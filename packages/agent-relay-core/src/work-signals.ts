@@ -4,7 +4,7 @@
  * and passes the facts in.
  */
 import { createHash } from 'node:crypto';
-import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, boardItemOpen, quoteFrames, type Board, type BoardStatus } from '@orchardworks/agent-remote-protocol';
+import { WORK_BASE_MINUTES, WORK_WAITING_MINUTES, boardItemOpen, quoteFrames, type Board, type BoardItem, type BoardStatus } from '@orchardworks/agent-remote-protocol';
 
 /**
  * `messageId`: the message a message signal stands for, which the run marks so that it signals once. `item`: the item a stale-item signal
@@ -23,7 +23,7 @@ export interface WorkFacts {
   checkedAt: number;
   /** When a run last woke the main session: an item that has not changed since had its chance, and is not a signal again. */
   wokeAt: number;
-  items: ReadonlyArray<{ key: number; title: string; status: BoardStatus; updatedAt: number; activity?: AssigneeActivity }>;
+  items: ReadonlyArray<{ key: number; title: string; status: BoardStatus; followUp?: BoardItem['followUp']; updatedAt: number; activity?: AssigneeActivity }>;
   /**
    * The items an earlier check named, with when each had last changed: one is not a signal again until it changes. Its assignee's other work is
    * no change of the item: a bot assignee's every turn would otherwise name it again.
@@ -61,7 +61,7 @@ const plain = (text: string, limit: number) => { const flat = text.replace(/\s+/
 export function workSignals(facts: WorkFacts): WorkSignal[] {
   const { now, intervalMs, checkedAt } = facts, signals: WorkSignal[] = [];
   for (const item of facts.items) {
-    if (!boardItemOpen(item.status) || item.status === 'waiting' || item.updatedAt <= facts.wokeAt || now - item.updatedAt < intervalMs) continue;
+    if (item.followUp !== undefined || !boardItemOpen(item.status) || item.status === 'waiting' || item.updatedAt <= facts.wokeAt || now - item.updatedAt < intervalMs) continue;
     if (atWork(item.activity, now - intervalMs)) continue;
     if (facts.judged?.some(judged => judged.key === item.key && judged.at >= item.updatedAt)) continue;
     signals.push({ kind: 'item', line: `item ${item.key} "${plain(item.title, 40)}" ${item.status}, no update for ${minutes(now - item.updatedAt)} min`, item: { key: item.key, at: item.updatedAt } });
@@ -115,4 +115,12 @@ export function triagePrompt(input: { bot: string; signal: string; now: number; 
     ...(unchanged > 0 ? [`${unchanged} other open ${unchanged === 1 ? 'item has' : 'items have'} not changed since the last check.`] : []),
     'Call wake_main once, with one short sentence as the reason, only when a signal needs the assistant now: an item stalled with nobody on it, a result nobody has read, a question nobody answered. When waiting is right (someone is working, a result is on its way, nothing is asked), call nothing. End with one short line saying which you chose.',
   ].join('\n');
+}
+
+/** Legacy boards have no follow-up choice. A handoff or recorded work gives the owner something to check even after a worker leaves. */
+export function ownerFollowUp(item: BoardItem): boolean {
+  if (!boardItemOpen(item.status) || item.followUp === 'hold') return false;
+  if (item.followUp !== undefined) return true;
+  if (item.assignee.startsWith('b_')) return false;
+  return !!(item.result || item.report || item.brief || item.links.length || item.assignee.startsWith('s_'));
 }

@@ -5,6 +5,7 @@
         "key": 7,
         "title": "Run the regression",
         "status": "working",
+        "followUp": "owner",
         "assignee": "b_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "links": [
           {
@@ -45,6 +46,7 @@
         "key": 1,
         "title": "Plan",
         "status": "open",
+        "followUp": 12345678,
         "assignee": "self",
         "links": [],
         "version": 1,

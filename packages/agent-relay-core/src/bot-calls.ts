@@ -23,6 +23,7 @@ import { heldItem, type BotBoard, type ItemEdit, type ItemNotice } from './bot-b
 import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
 import { confirmStop, staffLine, stopBot } from './bot-stop.js';
+import { ownerFollowUp } from './work-signals.js';
 import { endRoutineSubSessions } from './routines.js';
 import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
@@ -276,6 +277,7 @@ export class BotCalls {
     // Repair a missing clock after an interrupted send or a Relay upgrade, including owners without a board.
     const teams = this.broker.ports.read();
     const watched = new Set(teams.flatMap(team => team.status === 'active' && team.inbox?.routines?.some(r => r.by === 'system' && r.id === 'delegations' && r.dueAt !== undefined) ? [team.inbox.botId] : []));
+    const boards = new Set(teams.flatMap(team => team.status === 'active' && team.inbox?.board?.items.some(ownerFollowUp) ? [team.inbox.botId] : []));
     const outstanding = new Set(teams.flatMap(team => {
       if (!team.task || !delegation(team)) return [];
       const owner = team.members[1]!;
@@ -283,7 +285,7 @@ export class BotCalls {
     }));
     for (const bot of directory) {
       const key = this.key(bot.hostId, bot.providerId, bot.nativeSessionId);
-      if (key && !watched.has(bot.key) && outstanding.has(key)) await this.work.watchDelegations(bot);
+      if (key && !watched.has(bot.key) && (outstanding.has(key) || boards.has(bot.key))) await this.work.watchDelegations(bot);
     }
     if (!orphans.length) return;
     const ids = new Set(orphans.map(team => team.id));

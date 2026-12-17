@@ -3,13 +3,13 @@ Module: `agent-relay-core/src/work-signals.ts` (signals, backoff, cost tally; pu
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 38 | 2 | 38 | 0 |
+| 40 | 2 | 40 | 0 |
 
 ## Purpose
 - W1. A standing bot with open board items has one system routine `work` (quiet, by the Relay). When it is due the Relay decides without a model whether anything needs the bot. It wakes nothing and starts nothing unless a concrete signal stands. (Tests: `work-routine.test.ts`.)
 
 ## Signals
-- W2. Stale item: an open item whose status is not `waiting` and whose last update (any field change, report or result) is at least the current interval old. A board of `waiting` items alone gives no stale-item signal. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
+- W2. Stale item: an open item without an explicit follow-up choice whose status is not `waiting` and whose last update (any field change, report or result) is at least the current interval old. A board of `waiting` items alone gives no stale-item signal. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
 - W3. Sub-session: a sub-session the bot's session owns, not started by the person, not a review or triage, and not holding background work (`sub-session-results.md` R3), that is idle (or ended by the person) with a result, whose result is at least one interval old and whose result message to the bot's session was never accepted, and that no earlier run already signalled. (Tests: `work-signals.test.ts`, `work-routine.test.ts`.)
 - W4. Message: a message from another assistant that opened an exchange (hop 1, with a time; an ack has none) and that has stood for at least one interval. It must also not be answered, not be signalled by an earlier run (W21), and not be settled (W22). A message saved before threads were kept (no `root`) is never a signal. A message the bot has not been handed yet is not a signal either: delivery is already on its way. Answer sessions (asks) are not a signal: they answer the person in their own final text, and the main session waits for nothing. (Tests: `work-signals.test.ts` > "the message signal", `work-routine.test.ts` > "the message signal", "a message that is settled or was signalled".)
 - W5. With no signal the run is recorded as `skipped` with outcome `skipped` and the reason "no signal": no message is queued for the bot, no sub-session starts, nothing is counted as a run of the account, and the interval grows. (Tests: `work-routine.test.ts`.)
@@ -128,3 +128,5 @@ Not changed: `BOT_INSTRUCTIONS_VERSION` stays at 19. The base instructions never
 | W37 | `routines.test.ts`, `team-dispatch.test.ts` |
 | W38 | `routines.test.ts`, `work-routine.test.ts` |
 | W39 | `work-routine.test.ts` |
+
+- W40. The same 30-minute clock checks unfinished owner work after a handoff, independently of previous quiet verdicts. The owner sets `followUp` on a board item to `owner` for an outstanding action, `hold` for parked work, notifications or a decision left to the person, or an epoch time in milliseconds for the earliest permitted check. These choices replace ordinary stale-item checks. For older items kept by the owner or a sub-session, a brief, link, report, result or sub-session assignment supplies evidence for the check. Waiting alone does not. The check waits for 30 minutes after the latest update and observes pauses, budget limits, pending deliveries, active work and approval waits. The read-only triage may request a single wake for actionable work. A changed snapshot invalidates that request. Once a wake has been consumed, another missed interval can prompt a new check. Closing the last item leaves no board work to inspect. Tests in `work-routine.test.ts` cover restart, owner isolation, deadlines, full boards, takeover and closure.

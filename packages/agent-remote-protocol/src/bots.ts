@@ -98,7 +98,7 @@ export const BoardLink = Type.Object({ kind: withFallback(Type.Union([Type.Liter
   value: Type.String({ minLength: 1, maxLength: 300 }) }, strict);
 export type BoardLink = Static<typeof BoardLink>;
 /** The fields of an item a writer sets; `changedAt` keeps the version at which each last changed, so a stale write can say what it overwrote. */
-export const BOARD_FIELDS = ['title', 'status', 'assignee', 'parent', 'links', 'brief', 'result'] as const;
+export const BOARD_FIELDS = ['title', 'status', 'assignee', 'parent', 'links', 'brief', 'result', 'followUp'] as const;
 export type BoardField = (typeof BOARD_FIELDS)[number];
 /**
  * One item of a bot's board (bots design 6.1): a piece of work, who does it (`self`, one of the bot's temporary bots or a standing bot
@@ -109,6 +109,8 @@ export const BoardItem = Type.Object({
   key: Type.Integer({ minimum: 1 }),
   title: Type.String({ minLength: 1, maxLength: 120 }),
   status: BoardStatus,
+  /** Owner follow-up, an explicit hold, or the earliest check in epoch milliseconds. */
+  followUp: Type.Optional(Type.Union([Type.Literal('owner'), Type.Literal('hold'), time])),
   assignee: Type.Union([Type.Literal('self'), BotId, SubSessionId]),
   parent: Type.Optional(Type.Integer({ minimum: 1 })),
   links: Type.Array(BoardLink, { maxItems: BOARD_LINK_LIMIT }),
@@ -140,7 +142,7 @@ export type BoardPlan = Static<typeof BoardPlan>;
  * version it read; a new item names none. `assignee` is a bot by name or id, or self. `parent` null clears it.
  */
 export const BoardItemEdit = Type.Object({ key: Type.Optional(BoardItem.properties.key), version: Type.Optional(BoardItem.properties.version), title: Type.Optional(BoardItem.properties.title),
-  status: Type.Optional(BoardStatus), assignee: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), parent: Type.Optional(Type.Union([BoardItem.properties.key, Type.Null()])),
+  status: Type.Optional(BoardStatus), followUp: BoardItem.properties.followUp, assignee: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), parent: Type.Optional(Type.Union([BoardItem.properties.key, Type.Null()])),
   links: Type.Optional(Type.Array(BoardLink, { maxItems: BOARD_LINK_LIMIT })), brief: BoardItem.properties.brief, result: BoardItem.properties.result }, strict);
 export type BoardItemEdit = Static<typeof BoardItemEdit>;
 /** A new text of the plan note with the line saying why, and the version of the note the writer read (none: the first write). */

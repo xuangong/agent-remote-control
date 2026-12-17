@@ -12,7 +12,7 @@ import type { BotRoutines } from './routines.js';
 const fail = (message: string): never => { throw new Error(message); };
 type Writer = BoardItem['updatedBy'];
 /** What a writer sets of one item; `assignee` is a bot id or self, resolved by the caller. A new item has no key. */
-export interface ItemEdit { key?: number; version?: number; title?: string; status?: BoardStatus; assignee?: string; parent?: number | null; links?: BoardLink[]; brief?: string; result?: string }
+export interface ItemEdit { key?: number; version?: number; title?: string; status?: BoardStatus; followUp?: BoardItem['followUp']; assignee?: string; parent?: number | null; links?: BoardLink[]; brief?: string; result?: string }
 export interface PlanEdit { text: string; why: string; version?: number }
 /** A line the Relay queues for a bot, written from the record; `key` makes a repeated notice queue once. `held`: it waits for the receiver's next input. */
 export interface ItemNotice { to: string; text: string; key: unknown[]; held?: true }
@@ -146,7 +146,7 @@ export function writeBoard(box: TeamInbox, edits: readonly ItemEdit[] | undefine
   for (const edit of edits ?? []) {
     if (own !== undefined) {
       if (edit.key === undefined || board.items.find(entry => entry.key === edit.key)?.assignee !== own) fail('A sub-session writes the items it owns, and no other.');
-      if (edit.title !== undefined || edit.assignee !== undefined || edit.parent !== undefined || edit.brief !== undefined) fail('A sub-session writes only the status, links and result of its items.');
+      if (edit.followUp !== undefined || edit.title !== undefined || edit.assignee !== undefined || edit.parent !== undefined || edit.brief !== undefined) fail('A sub-session writes only the status, links and result of its items.');
     }
     if (edit.key === undefined) {
       const title = edit.title ?? fail('A new item needs a title.');

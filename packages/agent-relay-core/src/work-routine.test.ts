@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { TASK_BRIEF_LIMIT, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
 import { ROUTINE_RUN_TIMEOUT_MS } from './routines.js';
 import type { SavedTeam } from './team-delivery.js';
@@ -664,5 +664,94 @@ describe('the independent delegation check', () => {
     await f.endTriage(); await f.tick(30 * MIN);
     expect(f.triages()).toHaveLength(1);
     expect(f.wakes()).toHaveLength(0);
+  });
+});
+
+describe('owner follow-up after a handoff', () => {
+  it('delivers the result immediately, recovers the waiting release after restart, and stops after acceptance without person input', async () => {
+    let f = fixture();
+    await f.board([{ title: 'Accept and release the communication changes', status: 'waiting' }]);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'prep', name: 'Builder', prompt: 'Prepare the candidate.', trackedTaskKeys: [1] });
+    f.settleSubs();
+    const sub = f.subs()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome: 'finished', text: 'Candidate ready for acceptance.' });
+    expect(f.subs()[0]!.messages.some(m => m.status === 'queued' && m.text.includes('Candidate ready'))).toBe(true);
+    f.settleSubs();
+    await f.broker.hostCall('mac', { action: 'stop_sub_session', owner: f.as('chief'), subSessionId: 'Builder' });
+    f.read();
+    const saved = structuredClone(f.state()), box = saved.find(team => team.inbox)!.inbox!;
+    expect(box.board!.items[0]!.status).toBe('waiting');
+    box.routines = box.routines!.filter(r => r.id !== 'delegations');
+    f = fixture({}, saved, f.now());
+    await f.broker.hostCall('mac', { action: 'poll' });
+    await f.tick(30 * MIN - 1);
+    expect(f.triages()).toHaveLength(0);
+    await f.tick(1);
+    expect(f.triages()).toHaveLength(1);
+    expect(f.triages()[0]!.task!.brief).toContain('Candidate ready');
+    expect(await f.wake('Item 1 awaits acceptance.')).toEqual({ woke: true });
+    expect(await f.wake('Duplicate')).toEqual({ woke: false });
+    expect(f.wakes()).toHaveLength(1);
+    await f.endTriage();
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    f.read();
+    await f.tick(30 * MIN);
+    expect(await f.wake('The owner still owes acceptance.')).toEqual({ woke: true });
+    f.read(); await f.endTriage();
+    await f.board([{ key: 1, version: f.inbox().inbox!.board!.items[0]!.version, assignee: 'self', status: 'done', result: 'Accepted and released.' }]);
+    await f.tick(60 * MIN);
+    expect(f.triages()).toHaveLength(2);
+    expect(f.inbox().inbox!.routines!.find(r => r.id === 'delegations')?.dueAt).toBeUndefined();
+  });
+  it('rechecks recorded unfinished work after a quiet verdict and rejects a stale wake when it is parked', async () => {
+    const f = fixture();
+    await f.board([{ title: 'Validate the release', status: 'working', result: 'Build passed.' }]);
+    await f.tick(5 * MIN); await f.endTriage();
+    await f.tick(25 * MIN);
+    expect(f.triages()).toHaveLength(2);
+    expect(f.triages().at(-1)!.task!.brief).toContain('Build passed.');
+    await f.board([{ key: 1, version: 1, followUp: 'hold' }]);
+    expect(await f.wake('Too late')).toEqual({ woke: false });
+    await f.endTriage(); await f.tick(60 * MIN);
+    expect(f.triages()).toHaveLength(2);
+  });
+  it('keeps all item keys in a bounded, parseable brief on a full board', async () => {
+    const f = fixture();
+    for (let batch = 0; batch < 5; batch++) {
+      await f.board(Array.from({ length: 10 }, () => ({ title: 'Verify build', status: 'waiting', followUp: 'owner', result: '"'.repeat(300) })));
+    }
+    await f.tick(30 * MIN);
+    const brief = f.triages()[0]!.task!.brief;
+    expect(brief.length).toBeLessThanOrEqual(TASK_BRIEF_LIMIT);
+    expect(JSON.parse(brief.split('\n').at(-1)!).board).toHaveLength(50);
+  });
+  it('waits a full interval after a later result and rechecks it even after a quiet run', async () => {
+    const f = fixture();
+    await f.board([{ title: 'Follow up', status: 'waiting', followUp: 'owner' }]);
+    await f.tick(8 * MIN);
+    await f.board([{ key: 1, version: 1, result: 'Candidate received.' }]);
+    await f.tick(22 * MIN);
+    expect(f.triages()).toHaveLength(0);
+    await f.tick(8 * MIN);
+    expect(f.triages()).toHaveLength(1);
+    await f.endTriage();
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(2);
+    expect(await f.wake('Review candidate.')).toEqual({ woke: true });
+  });
+  it('checks only due owner work, without leaking another board or starting a model for notices or holds', async () => {
+    const f = fixture();
+    await f.board([{ title: 'Wait for decision', status: 'waiting', result: 'Review', followUp: f.now() + 60 * MIN },
+      { title: 'Parked', status: 'open', followUp: 'hold' }, { title: 'FYI', status: 'waiting' }, { title: 'Cancelled', status: 'cancelled', followUp: 'owner' }]);
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('tracker'), items: [{ title: 'Other board', followUp: 'hold' }] });
+    await f.tick(30 * MIN);
+    expect(f.triages()).toHaveLength(0);
+    await f.tick(30 * MIN);
+    const text = f.triages()[0]!.task!.brief;
+    expect(text).toContain('Wait for decision');
+    expect(text).not.toMatch(/Other board|Parked|FYI|Cancelled/);
+    expect(await f.wake('Review the decision deadline.')).toEqual({ woke: true });
+    expect(f.state().find(t => t.inbox?.botId === ids.tracker)!.messages.some(m => m.text.includes('deadline'))).toBe(false);
   });
 });

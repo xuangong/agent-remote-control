@@ -10,7 +10,6 @@ import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
 import { botLive, ownerTasks, taskAction, type TaskGroups } from './tasks.js';
-import type { GoalTurn } from './sub-goal.js';
 import { ACCOUNT_TEAM_LIMIT, withoutHeldInput, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { pruneCoordination } from './coordination-retention.js';
@@ -285,12 +284,14 @@ export class BotCalls {
     return { message: 'Recorded.' };
   }
   /** A sub-session's turn ended: its Host reports how and with what text; its bot reads the result, and the items it owns carry it as their latest report. */
-  async subTurnEnd(hostId: string, call: Call<'sub_turn_end'>, goalTurn?: { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] }) {
-    const done = await this.tasks.turnEnded(hostId, { ...call, ...(call.goal ? { goal: call.goal } : {}), ...(goalTurn ? { used: goalTurn.used, ...(goalTurn.halt ? { halt: goalTurn.halt } : {}) } : {}) });
-    if (done.duplicate) return done;
-    const team = this.broker.ports.read().find(item => item.id === call.teamId), result = team?.task?.result;
-    const owner = team && this.ownerOf(this.subSession(team));
-    if (owner?.standing && result && !team?.task?.review && !team?.task?.triage && !team?.task?.quiet) await this.board.reportOwned(owner.standing, subSessionId(team.id), clip(result.text, 300));
+  async subTurnEnd(hostId: string, call: Call<'sub_turn_end'>, charge?: Parameters<TaskGroups['turnEnded']>[2]) {
+    let changed = false;
+    const done = await this.tasks.turnEnded(hostId, call, charge, (teams, team) => {
+      const owner = this.ownerOf(this.subSession(team)), task = team.task!;
+      if (owner?.standing && task.result && !task.review && !task.triage && !task.quiet)
+        changed = this.board.reportOwned(teams, owner.standing, subSessionId(team.id), clip(task.result.text, 300));
+    });
+    if (changed) this.work.arm();
     return done;
   }
   /**

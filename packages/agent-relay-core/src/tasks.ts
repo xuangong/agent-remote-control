@@ -4,13 +4,13 @@ import { parseTaskInput, routineSilent, goalView, itemTagText, subGoalText, nati
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import { pruneCoordination } from './coordination-retention.js';
-import type { TeamBrokerPorts } from './teams.js';
+import type { TeamBrokerPorts, TurnLedgers } from './teams.js';
 import { newGoal, reportGoal, settleGoalTurn, type GoalTurn } from './sub-goal.js';
 
 /** What the Team broker lends sub-sessions. */
 export interface TaskBrokerPorts {
   ports: TeamBrokerPorts;
-  change<T>(update: (teams: SavedTeam[]) => T): Promise<T>;
+  change: TeamBrokerPorts['change'];
   provision(teamId: string, memberId: string): Promise<Team>;
 }
 /** The Host facts sub-sessions depend on. */
@@ -332,12 +332,18 @@ export class TaskGroups {
    * The session's turn ended: how it ended and its final text. The result is the `final_summary` the session reported during the turn, or
    * the final text; its bot is told once, and the session is idle with its context kept. A turn the session ran for a person's own `/side` tells no bot.
    */
-  turnEnded(hostId: string, call: Worker & { reportId?: string; outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number }): Promise<{ taskId: string; state: TeamTask['state']; duplicate?: true }> {
-    return this.workerChange(hostId, call, (team, self, item, now) => {
+  turnEnded(hostId: string, call: Worker & { reportId?: string; outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number },
+    charge?: (teams: SavedTeam[], team: SavedTeam, usage: () => TurnLedgers) => { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] } | undefined,
+    report?: (teams: SavedTeam[], team: SavedTeam) => void): Promise<{ taskId: string; state: TeamTask['state']; duplicate?: true }> {
+    return this.workerChange(hostId, call, (team, self, item, now, teams, usage) => {
       if (call.reportId) {
         if (team.turnReports?.includes(call.reportId)) return { taskId: team.id, state: item.state, duplicate: true as const };
         team.turnReports = [...(team.turnReports ?? []).slice(-31), call.reportId];
       }
+      const done = (state: TeamTask['state']) => {
+        report?.(teams, team);
+        return { taskId: team.id, state };
+      };
       // Background work still running at the turn's end is held as work: the result its turn wrote is not the last word (coordination gaps design 5).
       delete team.delegationWake; delete team.resultReview;
       const pending = call.background ?? 0;
@@ -347,19 +353,20 @@ export class TaskGroups {
       const resultAt = Math.max(now, (item.result?.at ?? -1) + 1);
       item.result = { outcome: call.outcome, text: (pending > 0 ? `[${backgroundLine(pending)}]\n${said}` : said).slice(0, TASK_SUMMARY_LIMIT), at: resultAt };
       delete item.reportedSummary;
+      const cost = routineRunChain(team) ? undefined : charge?.(teams, team, usage), used = cost?.used ?? call.used, halt = cost?.halt ?? call.halt;
       // An ended sub-session stays ended: the turn it was stopped in reports its end after the stop, and that revives nothing and tells no one.
-      if (item.state === 'ended') { touch(team, item, now); return { taskId: team.id, state: item.state }; }
+      if (item.state === 'ended') { touch(team, item, now); return done(item.state); }
       delete item.currentStep;
       const goal = item.goal, wanted = goal?.want;
-      const step = goal ? settleGoalTurn(goal, { outcome: call.outcome, ...(call.used?.tools !== undefined ? { tools: call.used.tools } : {}), tokens: call.used?.tokens ?? 0, usd: call.used?.usd ?? 0, ...(call.text ? { text: call.text } : {}),
-        ...(call.goal ? { native: call.goal } : {}), ...(call.halt ? { halt: call.halt } : {}) }, now) : undefined;
+      const step = goal ? settleGoalTurn(goal, { outcome: call.outcome, ...(used?.tools !== undefined ? { tools: used.tools } : {}), tokens: used?.tokens ?? 0, usd: used?.usd ?? 0, ...(call.text ? { text: call.text } : {}),
+        ...(call.goal ? { native: call.goal } : {}), ...(halt ? { halt } : {}) }, now) : undefined;
       if (goal?.mechanism === 'native' && goal.want !== wanted) bump(item);
       if (item.state !== 'needs_input' || item.waiting?.reason !== 'interaction') { delete item.waiting; item.state = inbound(team, self.id) ? 'working' : 'idle'; }
       // A goal that goes on is the sub-session's work, not a result: its bot hears when the goal ends.
       if (goal && step?.continue) {
         if (goal.mechanism === 'loop') startGoalTurn(team, item, now);
         else { item.state = 'working'; touch(team, item, now); }
-        return { taskId: team.id, state: item.state };
+        return done(item.state);
       }
       if (goal && step?.ended) item.result.text = `${goalLine(goal)}\n${item.result.text}`.slice(0, TASK_SUMMARY_LIMIT);
       touch(team, item, now);
@@ -370,7 +377,9 @@ export class TaskGroups {
       // ends with `[SILENT]`: its result stays on the sub-session and the run, and the bot is not woken.
       const runChain = routineRunChain(team);
       if (!item.review && !item.triage && !item.quiet && !(runChain && (call.outcome !== 'finished' || routineSilent(item.result?.text)))) { const sent = enqueue(team, self, owner(team), ['sub-result', team.id, resultAt], resultText(team), now); if (runChain && sent.status === 'queued') sent.chain ??= runChain; }
-      return { taskId: team.id, state: item.state };
+      const state = item.state;
+      if (runChain) { charge?.(teams, team, usage); taskAction(team, now, 'chain'); }
+      return done(state);
     });
   }
   /**
@@ -500,14 +509,14 @@ export class TaskGroups {
       return update(team, task(team), this.broker.ports.now());
     });
   }
-  private workerChange<T>(hostId: string, call: Worker, update: (team: SavedTeam, self: TeamMember, item: TeamTask, now: number) => T): Promise<T> {
+  private workerChange<T>(hostId: string, call: Worker, update: (team: SavedTeam, self: TeamMember, item: TeamTask, now: number, teams: SavedTeam[], usage: () => TurnLedgers) => T): Promise<T> {
     this.ports.assertHost(hostId);
-    return this.broker.change(teams => {
+    return this.broker.change((teams, usage) => {
       const team = teams.find(item => item.id === call.teamId) ?? fail('Sub-session not found.'), item = task(team);
       const self = team.members.find(member => member.id === call.memberId) ?? fail('Team member not found.');
       if (self.hostId !== hostId || self.creation !== 'ready' || self.role !== 'leader') fail('Only the sub-session\'s own session does this.');
       if (team.status !== 'active') fail('This sub-session is gone.');
-      return update(team, self, item, this.broker.ports.now());
+      return update(team, self, item, this.broker.ports.now(), teams, usage ?? (() => fail('Missing turn ledgers.')));
     });
   }
 }

@@ -3,6 +3,7 @@
  * where they stand, and a plan note. Every write names the version it read; a stale write is applied field by field and says what it
  * overwrote. A change to an item another bot holds is told to that bot, written from the record.
  */
+import type { SavedTeam } from './team-delivery.js';
 import { BOARD_ARCHIVE_LIMIT, BOARD_BRIEF_LIMIT, BOARD_FIELDS, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_LINK_LIMIT, BOARD_OPEN_LIMIT, BOARD_PLAN_CHANGES, boardItemOpen, itemChangedText, type Board, type BoardArchivedItem, type BoardField, type BoardItem,
   type BoardLink, type BoardStatus, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
@@ -267,8 +268,16 @@ export class BotBoard {
     return this.change(bot, (box, now) => assignItem(box, key, assignee, brief, by, now, places));
   }
   /** A sub-session's result is the latest report of every open item it owns; the status stays with its owner to change. */
-  reportOwned(bot: Assistant, owner: string, text: string): Promise<void> {
-    return this.change(bot, (box, now) => { for (const item of (box.board?.items ?? []).filter(entry => entry.assignee === owner && boardItemOpen(entry.status))) reportItem(box, owner, item.key, undefined, text, false, now); });
+  reportOwned(teams: SavedTeam[], bot: Assistant, owner: string, text: string): boolean {
+    // A result with no board assignment must not prepare an inbox or send standing instructions.
+    const inbox = this.inboxes.current(teams, bot), box = inbox?.inbox;
+    const items = box?.board?.items.filter(entry => entry.assignee === owner && boardItemOpen(entry.status));
+    if (!inbox || !box || !items?.length) return false;
+    const now = this.broker.ports.now();
+    for (const item of items) reportItem(box, owner, item.key, undefined, text, false, now);
+    this.work.syncWorkRoutine(inbox, now);
+    inbox.revision++; inbox.updatedAt = now;
+    return true;
   }
   /** The assignee of an item that waits for its plan wrote about it (a message naming it, or a sub-session's update): that is its plan. */
   async planned(bot: Assistant, assignee: string, key: number | undefined, text: string): Promise<void> {

@@ -1,3 +1,6 @@
+import { createBrokerState } from './broker-state.js';
+import { createTeamService } from './team-service.js';
+import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage, isTeam, parseTaskInputs, SUB_GOAL_BLOCKED_TURNS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
@@ -262,5 +265,57 @@ describe('a goal on a Codex sub-session (the CLI keeps it)', () => {
     await g.start({ provider: 'codex', goal: ask });
     await g.call(g.as('chief'), 'stop_sub_session', { subSessionId: 'Fix tests' });
     expect(g.sub().task).toMatchObject({ goalRevision: 2, goal: { status: 'paused', want: 'paused' } });
+  });
+});
+
+describe('sub-session receipts in the saved broker transaction', () => {
+  it.each(['chains', 'unattended', 'teams', 'ack', 'concurrent', 'legacy'])('recovers once across %s', async mode => {
+    const seed = fixture(memoryUnattended(), []);
+    await seed.start({ provider: 'codex', goal: ask });
+    seed.settle();
+    const team = seed.sub();
+    let saved: RemoteHostBrokerState = { hosts: [], keys: [], bindings: [], creations: [], teams: seed.state() };
+    let fault = mode, commits = 0;
+    const open = () => {
+      const now = () => 2000;
+      const brokerState = createBrokerState({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
+        onStateChange: async next => {
+          // Reject one field of the proposed snapshot, or lose the ACK just after durable replacement.
+          if (['chains', 'unattended', 'teams'].includes(fault) && next[fault as 'chains' | 'unattended' | 'teams']) throw new Error(fault);
+          saved = structuredClone(next); commits++;
+          if (fault === 'ack') throw new Error(fault);
+        } });
+      const host = { id: 'mac', installationId: 'mac', tasks: 1, providers: [], streams: new Map(), pending: new Map() } as unknown as Host;
+      brokerState.hosts.set(host.id, host);
+      return createTeamService({ brokerState, now, requireHost: () => host, options: { assistantGroups: () => [group()] },
+        assertAssociationOpen: () => {}, associationSource: (_, providerId, nativeSessionId) => ({ controllerId: 'mac', providerId, nativeSessionId }),
+        prefixRecords: () => [], rpc: (() => { throw new Error('Unexpected RPC'); }) as never, hostNotes: {} as never }).teams;
+    };
+    let broker = open();
+    const send = (reportId?: string) => broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id,
+      ...(reportId ? { reportId } : {}), outcome: 'finished', tokens: 1234, usage: { model: 'gpt-5', input: 1200, output: 34 }, text: 'Done' });
+    if (mode === 'legacy') await send();
+    else {
+      if (mode !== 'concurrent') {
+        await expect(send('a')).rejects.toThrow(mode);
+        expect(commits).toBe(mode === 'ack' ? 1 : 0);
+        expect(broker.chains.list()).toHaveLength(0);
+        expect(broker.unattended.usageOf().today.turns).toBe(0);
+        fault = ''; broker = open();
+      }
+      await Promise.all([send('a'), send('a')]);
+      broker = open();
+      await expect(send('a')).resolves.toMatchObject({ duplicate: true });
+    }
+    const charged = saved.teams!.find(item => item.id === team.id)!;
+    expect(charged.task!.goal).toMatchObject({ iterations: 1, tokensUsed: 1234 });
+    expect(charged.messages.filter(message => message.status === 'queued')).toHaveLength(1);
+    expect(saved.chains).toMatchObject([{ turns: 1, usage: { tokens: 1234, estimatedUsd: 0.00184 } }]);
+    expect(broker.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234, usd: 0.00184 });
+    expect(commits).toBe(1);
+    await broker.unattended.patch({ budget: { perDay: 0.003 } });
+    await Promise.all([send('b'), send('b')]);
+    expect(broker.unattended.usageOf().today).toMatchObject({ turns: 2, tokens: 2468 });
+    expect(saved.teams!.find(item => item.id === team.id)!.task!.goal).toMatchObject({ status: 'budget_limited', iterations: 2 });
   });
 });

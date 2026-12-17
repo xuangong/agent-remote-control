@@ -15,7 +15,6 @@ import { BotAsks } from './bot-asks.js';
 import { BotRoutines, type HookCall } from './routines.js';
 import { BotReviews } from './bot-review.js';
 import { reviewPrompt } from './review.js';
-import type { GoalTurn } from './sub-goal.js';
 import { Unattended, memoryUnattended, type UnattendedStore } from './unattended.js';
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
@@ -25,8 +24,9 @@ import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './cha
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
 import { TaskGroups, taskAction, taskPresence, taskSettled, withoutUnsettledApproval, type TaskPorts } from './tasks.js';
-import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, routineSilent, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { botSubSessions, heldByBackground, taskView, type TaskView, estimateCost, type FirstReplySummary, routineRunChain, type UnattendedState, nativeSessionRefKey, type ReviewLogEntry, type Routine, type TeamAskRequest, type BotMessageResult, type NativeSessionRef, isTeamMember, type Team, type TeamAction, type TeamCreate, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat, type TurnCause, type BotChain, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 
+export interface TurnLedgers { chains: BotChain[]; unattended: UnattendedState }
 export interface TeamBrokerPorts {
   /** Timers of the Relay, for what must happen on time: a room's deadline and a member's turn. */
   scheduler?: { setTimeout(callback: () => void, delayMs: number): unknown; clearTimeout(timer: unknown): void };
@@ -35,7 +35,7 @@ export interface TeamBrokerPorts {
   /** generic: the replacement is a generic succession, which may also change the recipient's provider. */
   assertRecipientSupport?(hostId: string, generic?: boolean): void;
   read(): SavedTeam[];
-  change<T>(update: (teams: SavedTeam[]) => T): Promise<T>;
+  change<T>(update: (teams: SavedTeam[], usage?: () => TurnLedgers) => T): Promise<T>;
   createSeat(hostId: string, seat: TeamSeat): Promise<TeamMember>;
   assertHost(hostId: string, providerId: string): void;
   now(): number;
@@ -92,14 +92,16 @@ export class TeamBroker {
   private readonly reviews?: BotReviews;
   /** Moves of bots to other Hosts; absent where the Relay has no bots or no migration ports. */
   readonly migrations?: BotMigrations;
+  private readonly chainStore: ChainStore;
+  private readonly unattendedStore: UnattendedStore;
   readonly chains: BotChains;
   readonly unattended: Unattended;
   readonly library: Library;
   constructor(private readonly ports: TeamBrokerPorts) {
     const key = (session: { hostId: string; providerId: string; nativeSessionId: string }) => { try { return nativeSessionRefKey(ports.resolveSession(session.hostId, session.providerId, session.nativeSessionId)); } catch { return undefined; } };
-    this.unattended = new Unattended(ports.unattended ?? memoryUnattended(), () => ports.now());
+    this.unattended = new Unattended(this.unattendedStore = ports.unattended ?? memoryUnattended(), () => ports.now());
     this.library = new Library(ports.library ?? memoryLibrary(), () => ports.now());
-    this.chains = new BotChains(ports.chains ?? memoryChains(), () => ports.now(), (a, b) => { const left = key(a); return left !== undefined && left === key(b); },
+    this.chains = new BotChains(this.chainStore = ports.chains ?? memoryChains(), () => ports.now(), (a, b) => { const left = key(a); return left !== undefined && left === key(b); },
       (chain, passed) => {
         // The reminder names the bot that started the chain, or the latest of its bots still there when that one is gone.
         const session = [chain.bot, ...[...chain.bots].reverse()].map(bot => this.botSession(bot)).find(Boolean);
@@ -139,8 +141,13 @@ export class TeamBroker {
     const bot = this.ports.assistants ? accountDirectory(this.ports.assistants.groups()).find(item => item.key === botId) : undefined;
     return bot && this.inboxes?.firstReply(bot);
   }
-  private async change<T>(update: (teams: SavedTeam[]) => T): Promise<T> {
-    return this.ports.change(teams => {
+  private async change<T>(update: (teams: SavedTeam[], usage?: () => TurnLedgers) => T): Promise<T> {
+    let memory: TurnLedgers | undefined;
+    const inMemory = () => {
+      if (!this.chainStore.publishMemory || !this.unattendedStore.publishMemory) throw new Error('Persistent turn ledgers require a shared commit.');
+      return memory ??= structuredClone({ chains: [...this.chainStore.read()], unattended: this.unattendedStore.read() });
+    };
+    const value = await this.ports.change((teams, usage) => {
       // teams is a draft: compaction reads the plain Teams and drafts only those it changes.
       const compact = () => plain(teams).forEach((team, index) => {
         const now = this.ports.now();
@@ -148,11 +155,13 @@ export class TeamBroker {
       });
       compact();
       const seen = seenBefore(plain(teams));
-      const result = update(teams);
+      const result = update(teams, usage ?? inMemory);
       stampChain(seen, teams);
       compact();
       return result;
     });
+    if (memory) { this.chainStore.publishMemory!(memory.chains); this.unattendedStore.publishMemory!(memory.unattended); }
+    return value;
   }
   private project(source: SavedTeam): Team {
     const saved = plain(source);
@@ -322,50 +331,43 @@ export class TeamBroker {
     try { return await inChain(scope, run); }
     finally { await this.chains.record(scope, { cause: found.cause, bot }).catch(() => undefined); }
   }
-  /**
-   * What a turn of a sub-session that works toward a goal cost: unattended work of the bot that set the goal, counted in the goal's chain and the
-   * account's ledger. It also says whether unattended work must stop now (the account's budget, a pause, the provider's usage window).
-   */
-  private goalTurn(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt']; record(): Promise<void> } | undefined {
-    const team = this.ports.read().find(item => item.id === call.teamId), goal = team?.task?.goal;
-    if (!team?.task || !goal || team.task.state === 'ended' || !this.bots) return undefined;
-    const seat = team.members[1]!, worker = team.members[0]!;
-    // The bot is named on its own Host, which is not always the worker's.
-    let bot: string | undefined;
-    try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { bot = undefined; }
+  /** Inside the receipt's commit, after the worker and report id have been checked. Only alerts and timers wait for publication. */
+  private chargeSubTurn(teams: SavedTeam[], team: SavedTeam, usage: () => TurnLedgers, call: Extract<TeamHostCall, { action: 'sub_turn_end' }>, published: Array<() => void>) {
+    const worker = team.members[0]!, seat = team.members[1]!, goal = team.task?.goal, run = routineRunChain(team);
+    const worked = { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId ?? '' };
+    const found = run ? { id: run, cause: 'routine' as const } : goal ? { id: goalChainId(team.id, goal.startedAt), cause: 'goal' as const }
+      : worker.nativeSessionId && (call.tokens || call.usage) ? this.chains.known(plain(teams), worked, call.cause ?? { kind: 'framed' }) : undefined;
+    if (!found) return;
     const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
-    // Project the cap for this turn. Only the winner of the persisted report
-    // transaction records usage, even when two copies arrive simultaneously.
-    const halted = bot && this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now(), estimate.usd);
-    const record = async () => {
-      if (!bot) return;
-      await this.chains.record(chainScope(goalChainId(team.id, goal.startedAt)), { cause: 'goal', bot }, { tokens: estimate.tokens || call.tokens || 0, estimatedUsd: estimate.usd }).catch(() => undefined);
-      await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
-      const session = this.botSession(bot), day = this.unattended.view().day;
-      if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
-    };
-    return { record, used: { ...(call.tools !== undefined ? { tools: call.tools } : {}), tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd }, ...(halted ? { halt: { status: halted.status, reason: halted.reason } } : {}) };
-  }
-  /**
-   * A sub-session's turn outside a goal and outside a routine's own run belongs to the chain that handed the sub-session its work (or the
-   * person's chain, when they wrote to it): it counts there, in the unattended budget when that chain is unattended, and as follow-on work of
-   * the routine run that chain is.
-   */
-  private async subTurnInChain(hostId: string, team: SavedTeam, call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<void> {
-    const worker = team.members[0]!, seat = team.members[1]!;
-    if (!this.bots || !worker.nativeSessionId || (!call.tokens && !call.usage)) return;
-    let bot: string | undefined;
-    try { bot = this.bots.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); } catch { return; }
-    const worked = { hostId: worker.hostId, providerId: worker.providerId, nativeSessionId: worker.nativeSessionId };
-    const found = this.chains.known(this.ports.read(), worked, call.cause ?? { kind: 'framed' });    if (!found) return;
-    const estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings()), tokens = estimate.tokens || call.tokens || 0;
-    await this.chains.record(chainScope(found.id), { cause: found.cause, bot }, { tokens, estimatedUsd: estimate.usd });
-    if (!this.chains.unattended(found.id)) return;
-    await this.unattended.record(bot, estimate, call.usage?.model);
-    await this.work?.turnEnded(found.id, { tokens, usd: estimate.usd, flags: estimate.flags }, 'finished', undefined, 'other');
-    await this.leaveRunChain(worked);
-    const session = this.botSession(bot), day = this.unattended.view().day;
-    if (session) for (const item of this.unattended.tripped()) this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+    const used = { tools: call.tools, tokens: estimate.tokens, usd: estimate.usd, flags: estimate.flags };
+    let bot = run ? this.chains.list().find(chain => chain.id === run)?.bot : undefined;
+    if (!bot && seat) {
+      try { bot = this.bots?.callerKey(seat.hostId, { providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '' }); }
+      catch { /* A personal task may have no standing bot. */ }
+    }
+    const unattended = !!run || !!goal || this.chains.unattended(found.id);
+    if (bot) {
+      const draft = usage();
+      const crossed = this.chains.stage(draft.chains, chainScope(found.id), { cause: found.cause, bot }, { tokens: used.tokens, estimatedUsd: used.usd });
+      if (crossed) published.push(() => this.chains.notify(crossed));
+      if (unattended) {
+        this.unattended.stage(draft.unattended, bot, estimate, call.usage?.model);
+        const session = this.botSession(bot);
+        if (session) for (const item of this.unattended.tripped(draft.unattended)) {
+          const day = this.unattended.view().day;
+          published.push(() => this.ports.alertChain?.(session, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`));
+        }
+        if (goal && !run) {
+          const halt = this.unattended.halt(bot, `${worker.hostId}/${worker.providerId}`, this.ports.now(), draft.unattended);
+          return { used, halt };
+        }
+      }
+    }
+    if (run) {
+      const reason = call.outcome === 'finished' ? team.task?.result?.text ?? call.text : call.text;
+      if (this.work?.settleTurn(teams, run, used, call.outcome, reason)) published.push(() => this.work?.arm());
+    } else if (!goal && unattended && bot) this.chains.leave(teams, worked);
+    return { used };
   }
   /** A session's turn ended: it leaves the routine run's (or event's) chain that held that turn, so its later turns are its own work (`BotChains.leave`). */
   private async leaveRunChain(session: { hostId: string; providerId: string; nativeSessionId: string }): Promise<void> {
@@ -457,31 +459,10 @@ export class TeamBroker {
     if (call.action === 'sub_goal_failed') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).goalFailed(hostId, call); }
     if (call.action === 'sub_turn_end') {
       assertCurrent();
-      // A lost acknowledgement may be retried after a restart. Skip accounting as well as delivery.
-      const prior = call.reportId && this.ports.read().find(team => team.id === call.teamId && team.members[0]?.hostId === hostId && team.members[0]?.id === call.memberId);
-      if (prior && prior.task && prior.turnReports?.includes(call.reportId!)) return { taskId: prior.id, state: prior.task.state, duplicate: true };
-      const goal = this.goalTurn(call);
-      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call, goal);
-      if (result.duplicate) return result;
-      await goal?.record();
-      // A routine's run in a sub-session of its own ends with the sub-session's turn; its team is named by the run's chain.
-      const team = this.ports.read().find(item => item.id === call.teamId);
-      const chainId = team ? routineRunChain(team) : undefined;
-      if (chainId) {
-        const bot = this.chains.list().find(chain => chain.id === chainId)?.bot, estimate = estimateCost(call.usage, call.tokens ?? 0, this.unattended.settings());
-        if (bot) {
-          await this.chains.record(chainScope(chainId), { cause: 'routine', bot }, { tokens: call.tokens ?? 0, estimatedUsd: estimate.usd }).catch(() => undefined);
-          await this.unattended.record(bot, estimate, call.usage?.model).catch(() => undefined);
-        }
-        // A finished run carries its result (the sub-session's final summary, or its turn's text) to the next run; a run that ended `[SILENT]` woke nobody.
-        const found = call.outcome === 'finished' ? this.ports.read().find(item => item.id === call.teamId)?.task?.result?.text ?? call.text : call.text;
-        await this.work?.turnEnded(chainId, { tokens: estimate.tokens || call.tokens || 0, usd: estimate.usd, flags: estimate.flags }, call.outcome, found);
-        if (call.outcome === 'finished' && routineSilent(found)) await this.work?.noteRun(chainId, 'silent: nothing for the bot');
-        // The sub-session did its one piece of work: it ends with its run, by itself, and its conversation stays readable. Its bot has the result (or its
-        // routine's notice of a failure) and nothing that says someone ended it.
-        await this.change(teams => { const own = find(teams, call.teamId); if (own.task?.state !== 'ended') taskAction(own, this.ports.now(), 'chain'); }).catch(() => undefined);
-      }
-      else if (team?.task && !team.task.goal) await this.subTurnInChain(hostId, team, call).catch(() => undefined);
+      const published: Array<() => void> = [];
+      const result = await (this.bots ?? fail(unavailableAssistants)).subTurnEnd(hostId, call,
+        (teams, team, usage) => this.chargeSubTurn(teams, team, usage, call, published));
+      for (const notify of published) notify();
       return result;
     }
     if (call.action === 'sub_told') { assertCurrent(); return (this.tasks ?? fail(unavailableTasks)).tell(hostId, call); }

@@ -13,8 +13,9 @@ import { FirstWordClock } from './first-word.js';
 
 const fail = (message: string): never => { throw new Error(message); };
 
+export interface NativeTurn { id: string; session?: string; cumulative?: { tokens: number; parts: UsageParts } }
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
-export interface TurnReport { cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
+export interface TurnReport { native?: NativeTurn; cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
   /** Tool calls the turn made. */ tools?: number;
   /** A finished turn the person's message started: how long they waited for its first visible text (`first-word.ts`). */ firstReplyMs?: number;
   /** Where the CLI's own goal stands at the end of the turn, when it keeps one. */ goal?: TaskGoalReport;
@@ -93,7 +94,7 @@ export const YIELD_DEADLINE_MS = 5_000;
 export interface PersonInput { messageId: string; text: string }
 
 /** Passes a session's stream through, noting the cause of each input, reporting each ended turn with its usage, and each input the person typed. */
-export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
+export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, causes: TurnCauses, report: (turn: TurnReport, native?: NativeTurn) => void, written: (input: PersonInput) => void = () => {}, approvals?: ChainApprovals, limited: (resetsAt?: number) => void = () => {},
   background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; /** The reply the turn writes now reads `words` so far. */ replying?(words: string): void;
     ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
@@ -161,24 +162,29 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
           } else if (event.type === 'timeline' && event.item.type !== 'reasoning' && event.item.type !== 'user_message') writing = false;
           if (event.type === 'timeline' && event.item.type === 'tool_call' && !REPORT_TOOL.test(event.item.name)) calls.add(event.item.callId);
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
-          if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
-            const cause = causeOfTurn(), text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
-            final = ''; writing = false; firstWord.take();
-            const tools = calls.size; calls = new Set(); input = false;
-            if (cause) report({ cause, tokens: 0, tools, outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) });
-          }
-          if (event.type === 'turn_completed') {
-            if (event.usage) accountUsage(usage, event.usage, true);
+          if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') {
+            if (event.type === 'turn_completed' && event.usage) accountUsage(usage, event.usage, true);
             const cause = causeOfTurn(), tokens = usage.tokens - counted.tokens, cost = (usage.costUsd ?? 0) - counted.costUsd;
             const parts = Object.fromEntries((['input', 'cachedInput', 'cacheCreation', 'output'] as const).flatMap(key => usage.parts?.[key] !== undefined ? [[key, usage.parts[key]! - (countedParts[key] ?? 0)]] : []));
             countedParts = { ...usage.parts };
             counted = { tokens: usage.tokens, costUsd: usage.costUsd ?? 0 };
+            const native = event.turnId ? { id: event.turnId, session: ref.nativeSessionId, ...(usage.last?.scope === 'session'
+              ? { cumulative: { tokens: usage.last.tokens, parts: { ...usage.lastParts?.parts } } } : {}) } : undefined;
+            if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
+              const text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
+              final = ''; writing = false; firstWord.take();
+              const tools = calls.size; calls = new Set(); input = false;
+              const model = cause && tokens ? (await session.runtimeInfo().catch(() => undefined))?.model : undefined;
+              if (cause) report({ cause, tokens, tools, ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) }, native);
+              yield item;
+              continue;
+            }
             const info = cause ? await session.runtimeInfo().catch(() => undefined) : undefined, model = info?.model, goal = info?.goal ? goalReport(info.goal) : undefined;
             const tools = calls.size; calls = new Set();
             const finalText = final.trim(), waited = firstWord.take(), firstReplyMs = cause?.kind === 'person' ? waited : undefined;
             final = ''; writing = false; input = false;
             const left = cause && background ? await pending().catch(() => undefined) : undefined;
-            if (cause) report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) });
+            if (cause) report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) }, native);
             if (left && background) {
               watch?.stop();
               watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },

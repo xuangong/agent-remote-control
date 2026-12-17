@@ -336,32 +336,35 @@ export class BotRoutines {
    * next input instead (`batchResult`).
    */
   async turnEnded(chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): Promise<void> {
-    await this.broker.change(teams => {
-      const now = this.broker.ports.now();
-      // A run works in a sub-session of its own when one carries its chain, or when it waits for one to start (`tried`): then that sub-session's turn is the run's own, else the bot's main session's.
-      const inSub = plain(teams).some(team => routineRunChain(team) === chainId);
-      for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
-        const run = routine.runs.find(item => item.chain === chainId);
-        if (!run) continue;
-        // Which session ended the turn decides, never the order the ends arrive in: the bot's turn in the chain of a run in a sub-session is the turn it woke.
-        const own = run.state !== 'done' && run.state !== 'failed' && by === (inSub || run.tried !== undefined ? 'run' : 'main'), woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
-        if (by === 'main') run.wokenTurnEndedAt ??= now;
-        if (!own && !woken) continue;
-        if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
-        if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
-        if (own && run.state === 'failed') this.trouble(team, routine, run, now);
-        // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
-        if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
-        // A run in a sub-session of its own that finished carries what it found, and the time it read up to, to the next run (design E).
-        if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now, run.trigger === 'test'); }
-        if (used && own) {
-          routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
-          run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags;
-        }
-        else if (used) run.followOn = { turns: (run.followOn?.turns ?? 0) + 1, tokens: (run.followOn?.tokens ?? 0) + used.tokens, usd: (run.followOn?.usd ?? 0) + used.usd };
-        team.revision++; team.updatedAt = now;
+    if (await this.broker.change(teams => this.settleTurn(teams, chainId, used, outcome, reason, by))) this.arm();
+  }
+  settleTurn(teams: SavedTeam[], chainId: string, used?: { tokens: number; usd: number; flags: string[] }, outcome: 'finished' | 'failed' | 'interrupted' = 'finished', reason?: string, by: 'run' | 'main' | 'other' = 'run'): boolean {
+    const now = this.broker.ports.now();
+    // A run works in a sub-session of its own when one carries its chain, or when it waits for one to start (`tried`): then that sub-session's turn is the run's own, else the bot's main session's.
+    const inSub = plain(teams).some(team => routineRunChain(team) === chainId);
+    for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
+      const run = routine.runs.find(item => item.chain === chainId);
+      if (!run) continue;
+      // Which session ended the turn decides, never the order the ends arrive in: the bot's turn in the chain of a run in a sub-session is the turn it woke.
+      const own = run.state !== 'done' && run.state !== 'failed' && by === (inSub || run.tried !== undefined ? 'run' : 'main'), woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
+      if (by === 'main') run.wokenTurnEndedAt ??= now;
+      if (!own && !woken) continue;
+      if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+      if (own && by === 'run' && outcome === 'finished' && routineSilent(reason)) run.reason = 'silent: nothing for the bot';
+      if (own && run.state === 'failed' && run.outcome === 'triage') unjudge(routine, run.n);
+      if (own && run.state === 'failed') this.trouble(team, routine, run, now);
+      // The run's own cost is settled: its record has a follow-on figure from now on, empty until the turn it woke ends.
+      if (own) run.followOn ??= { turns: 0, tokens: 0, usd: 0 };
+      // A run in a sub-session of its own that finished carries what it found, and the time it read up to, to the next run (design E).
+      if (own && by === 'run' && outcome === 'finished' && !routine.work && !routine.review) { this.carry(routine, run, reason, now); if (!routineSilent(reason)) batchResult(teams, team, chainId, now, run.trigger === 'test'); }
+      if (used && own) {
+        routine.usage = addUsage(routine.usage, dayKey(now, this.zone(routine)), { usd: used.usd, tokens: used.tokens });
+        run.tokens = (run.tokens ?? 0) + used.tokens; run.usd = (run.usd ?? 0) + used.usd; const flags = [...new Set([...run.flags ?? [], ...used.flags])].slice(0, 6); if (flags.length) run.flags = flags;
       }
-    });
+      else if (used) run.followOn = { turns: (run.followOn?.turns ?? 0) + 1, tokens: (run.followOn?.tokens ?? 0) + used.tokens, usd: (run.followOn?.usd ?? 0) + used.usd };
+      team.revision++; team.updatedAt = now;
+    }
+    return false;
   }
   /** Keeps what a finished run found for the next one: its final text, or the summary before it when the run found nothing new (`[SILENT]`). */
   private carry(routine: Routine, run: RoutineRun, text: string | undefined, now: number): void {

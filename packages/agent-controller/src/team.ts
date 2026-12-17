@@ -1,3 +1,4 @@
+import type { NativeTurn } from './session-core/chain-turns.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, open, rename } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -57,6 +58,9 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   goalApplied?: { revision: number; objective?: string; tokenBudget?: number; want?: 'active' | 'paused' };
   /** FIFO of results awaiting Relay acknowledgement, stored with the seat before sending. */
   reports?: SubTurn[];
+  /** Native identities survive acknowledgement. The session counter advances with the durable queue, never on a retry. */
+  reportedTurns?: string[];
+  counter?: { session: string; tokens: number; parts: NonNullable<NativeTurn['cumulative']>['parts'] };
   receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
 /** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
 const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
@@ -175,6 +179,8 @@ export class TeamRuntime implements SessionRole {
     }
     if (!Array.isArray(this.records) || this.records.length > 384 || this.records.some(record => !record || !isTeamSeat(record.seat) || record.creation === 'ready' && !record.seat.member.nativeSessionId || !record.receipts || typeof record.receipts !== 'object' || Array.isArray(record.receipts) || Object.values(record.receipts).some(receipt => !receipt || typeof receipt.text !== 'string' || !['dispatching','accepted','rejected','unknown'].includes(receipt.status) || receipt.acceptance !== undefined && !['started','queued','handled'].includes(receipt.acceptance) || receipt.resolvedTarget !== undefined && (!isNativeSessionRef(receipt.resolvedTarget) || receipt.resolvedTarget.controllerId !== this.access.controllerId)) || !['dispatching','ready','unknown'].includes(record.creation))) throw new Error('Invalid saved Team bindings.');
     for (const record of this.records) {
+      if (record.reportedTurns !== undefined && (!Array.isArray(record.reportedTurns) || record.reportedTurns.some(id => typeof id !== 'string' || !id || id.length > 256))) throw new Error('Invalid saved native turn ids.');
+      if (record.counter && (typeof record.counter.session !== 'string' || !Number.isSafeInteger(record.counter.tokens) || !record.counter.parts || Object.values(record.counter.parts).some(value => !Number.isSafeInteger(value)))) throw new Error('Invalid saved usage counter.');
       if (record.reports !== undefined && (!Array.isArray(record.reports) || record.reports.some(report =>
         !isTeamHostCall(report) || report.action !== 'sub_turn_end' || !report.reportId || report.teamId !== record.seat.teamId ||
         report.memberId !== record.seat.member.id))) throw new Error('Invalid saved sub-session report.');
@@ -195,11 +201,23 @@ export class TeamRuntime implements SessionRole {
     await pending;
   }
   private readonly reporting = new Map<LocalSeat, Promise<void>>();
-  async reportTurn(call: SubTurn): Promise<void> {
+  async reportTurn(call: SubTurn, native?: NativeTurn): Promise<void> {
     const record = this.records.find(item => item.seat.teamId === call.teamId && item.seat.member.id === call.memberId);
     if (!record) return;
-    const report = { ...call, reportId: randomUUID() };
+    if (call.reportId && (record.reportedTurns?.includes(call.reportId) || record.reports?.some(report => report.reportId === call.reportId))) return this.flushReports(record);
+    const report = { ...call, reportId: call.reportId ?? randomUUID() };
+    const session = native?.session ?? record.seat.member.nativeSessionId;
+    const counter = session && native?.cumulative ? { session, ...native.cumulative } : undefined;
+    if (counter && record.counter && record.counter.session === session) {
+      const previous = record.counter;
+      report.tokens = Math.max(0, counter.tokens - previous.tokens);
+      const parts = Object.fromEntries(Object.entries(counter.parts).map(([key, value]) =>
+        [key, Math.max(0, value - (previous.parts[key as keyof typeof previous.parts] ?? 0))]));
+      if (Object.keys(parts).length) report.usage = { ...call.usage, ...parts };
+    }
     if (!isTeamHostCall(report)) throw new Error('Invalid sub-session report.');
+    if (counter) record.counter = counter;
+    if (call.reportId) (record.reportedTurns ??= []).push(call.reportId);
     (record.reports ??= []).push(report);
     await this.save();
     await this.flushReports(record);

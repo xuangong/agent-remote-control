@@ -31,7 +31,7 @@ export interface BotToolsPorts {
   /** The session was given the bots' tools (`botToolsGiven`). A bot's session that was not answers a message by its final text (bots design 3.3). */
   takesTools?(ref: NativeSessionRef): boolean;
   /** Persist completed turns for replay when the Relay cannot acknowledge them. */
-  reportTurn?(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>): Promise<unknown>;
+  reportTurn?(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>, native?: TurnReport['native']): Promise<unknown>;
   /** The Team and seat of a sub-session on this Host. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
   /** The worktree a worktree sub-session's own session works in, while it exists. */
@@ -132,6 +132,7 @@ export class BotTools {
     }));
     return { ...(listed as object), bots };
   }
+  private readonly turnQueue = new Map<string, Promise<void>>();
   /**
    * A bot's turn ended: its Relay counts the turn and its usage in the turn's chain. When one message from another bot started the
    * turn and the bot's provider takes no tools, the turn's final text goes back to that message's sender as the reply (bots design 3.3):
@@ -142,15 +143,23 @@ export class BotTools {
     void this.ports.work?.turnEnded(ref, this.mainBot(ref) ? turn.background : 0);
     // A sub-session's turn ended: the Relay takes how it ended and its final text (the summary it reported, if any, wins there).
     const seat = this.ports.workerSeat?.(ref);
-    if (seat) void (async () => {
-      // A worktree sub-session's changes reach its bot as a patch with its result.
-      const patch = await this.ports.patch?.(ref).catch(() => undefined), text = turn.finalText ? cutFinal(turn.finalText) : undefined;
-      await (this.ports.reportTurn ?? this.ports.request)({ action: 'sub_turn_end', ...seat, outcome: turn.outcome ?? 'finished', tokens: turn.tokens, cause: turn.cause, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(turn.background ? { background: turn.background } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) });
-    })().catch(() => undefined);
+    if (seat) {
+      const key = JSON.stringify([seat.teamId, seat.memberId]);
+      const reportId = turn.native && createHash('sha256').update(JSON.stringify([key, ref.providerId, ref.nativeSessionId, turn.native.id])).digest('hex');
+      // Patch collection can finish out of order. Queue reports in native terminal order.
+      const pending = (this.turnQueue.get(key) ?? Promise.resolve()).then(async () => {
+        // A worktree sub-session's changes reach its bot as a patch with its result.
+        const patch = await this.ports.patch?.(ref).catch(() => undefined), text = turn.finalText ? cutFinal(turn.finalText) : undefined;
+        const call: Extract<TeamHostCall, { action: 'sub_turn_end' }> = { action: 'sub_turn_end', ...seat, ...(reportId ? { reportId } : {}), outcome: turn.outcome ?? 'finished', tokens: turn.tokens, cause: turn.cause, ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.tools !== undefined ? { tools: turn.tools } : {}), ...(turn.goal ? { goal: turn.goal } : {}), ...(turn.background ? { background: turn.background } : {}), ...(text || patch ? { text: [text, patch].filter(Boolean).join('\n\n').slice(0, TASK_SUMMARY_LIMIT) } : {}) };
+        if (this.ports.reportTurn) void this.ports.reportTurn(call, turn.native).catch(() => undefined);
+        else await this.ports.request(call);
+      }).catch(() => undefined).finally(() => { if (this.turnQueue.get(key) === pending) this.turnQueue.delete(key); });
+      this.turnQueue.set(key, pending);
+    }
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
     if (this.tools(ref) !== 'tasks' && this.ports.answering?.(ref) !== true) return;
-    void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) }).catch(() => undefined);
+    if (!seat) void this.ports.request({ action: 'chain_turn', owner, cause: turn.cause, tokens: turn.tokens, ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.firstReplyMs !== undefined ? { firstReplyMs: Math.min(FIRST_REPLY_MAX_MS, Math.round(turn.firstReplyMs)) } : {}) }).catch(() => undefined);
     if (turn.cause.kind === 'framed' && turn.cause.asked && turn.finalText)
       void this.ports.request({ action: 'bot_answer', owner, text: turn.finalText.slice(0, ASSISTANT_MESSAGE_LIMIT), cause: { kind: 'framed', asked: true } }).catch(() => undefined);
     else if (turn.cause.kind === 'framed' && turn.cause.answers && turn.finalText && this.ports.takesTools?.(ref) === false)

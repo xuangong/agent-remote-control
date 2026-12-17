@@ -204,7 +204,8 @@ it('E15: a bot attaches a file to a message and the receiver downloads it, check
 it('E15: a chief lists the Hosts, starts a sub-session in a new folder of another Host, and the item records where it works', async () => {
   const evidence = 'Compiled. '.repeat(40) + 'Acceptance passed. Next: package shop-42.';
   const studio = await pairSecondHost(stack, { name: 'Studio', installationId: 'e2e-e15-studio', teams: true, workspaces: true, tools: true, sessions: {},
-    turns: text => text.includes('Build the shop API.') ? [{ reply: evidence }] : text.includes('package shop-42.') ? [{ reply: 'Packaged shop-42.' }] : undefined });
+    steer: true, turns: text => text.includes('package shop-42.') ? [{ reply: 'Packaged shop-42.' }]
+      : text.includes('Build the shop API.') ? [{ awaitSteer: true }, { reply: 'Build finished.' }] : undefined });
   try {
     const { context } = await openPage(browser, stack.sessionUrl('chief'));
     await team(context);
@@ -225,16 +226,33 @@ it('E15: a chief lists the Hosts, starts a sub-session in a new folder of anothe
     await expect.poll(() => studio.provider.given(workers()[0]!)?.tools.map(tool => tool.name) ?? [], { timeout: 20_000 }).toContain('communicate_update');
     const board = await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ links: unknown[] }> };
     expect(board.items.at(-1)!.links).toEqual([{ kind: 'host', value: 'Studio' }, { kind: 'folder', value: folder }, { kind: 'sub_session', value: (created as { sub_session_id: string }).sub_session_id }]);
+    expect(studio.hostId).not.toBe(stack.hostId);
+    const worker = workers()[0]!, subId = (created as { sub_session_id: string }).sub_session_id;
+    await expect.poll(() => studio.provider.session(worker)?.isRunning(), { timeout: 20_000 }).toBe(true);
+    const report = (args: Record<string, string>) => studio.provider.useTool(worker, 'communicate_update', args);
+    const notices = () => inputs('chief').flatMap(input => (input.kind === 'progress' || input.kind === 'blocked') && input.title === 'Shop' ? [input.kind] : []);
+    await report({ current_step: 'Reading the build plan.' });
+    await report({ current_step: 'Compiled shop-42.', notice: 'progress' });
+    await expect.poll(notices, { timeout: 20_000 }).toEqual(['progress']);
+    await report({ current_step: 'Compiled shop-42.', notice: 'progress' });
+    await report({ current_step: 'Which local target should I use?', notice: 'blocked' });
+    await expect.poll(notices, { timeout: 20_000 }).toEqual(['progress', 'blocked']);
+    await report({ final_summary: evidence });
+    expect(await stack.provider.useTool('chief', 'send_to_sub_session', {
+      sub_session_id: subId, message: 'Use the sandbox target.', title: 'Select target', operationId: 'target-42',
+    })).toMatchObject({ delivered_as: 'delivered' });
     // Observe only what arrived at the chief. The scripted chief uses the evidence
     // beyond the board preview to dispatch a dependent step across the real uplink.
     const results = () => inputs('chief').flatMap(input => input.kind === 'done' && input.title === 'Shop' ? [input.body] : []);
     await expect.poll(results, { timeout: 20_000 }).toEqual([expect.stringContaining(evidence)]);
     const next = results()[0]!.split('Next: ')[1]!;
-    const followUp = { sub_session_id: (created as { sub_session_id: string }).sub_session_id, message: next, title: 'Package', operationId: 'package-42' };
+    const followUp = { sub_session_id: subId, message: next, title: 'Package', operationId: 'package-42' };
     expect(await stack.provider.useTool('chief', 'send_to_sub_session', followUp)).toMatchObject({ delivered_as: 'delivered' });
     expect(await stack.provider.useTool('chief', 'send_to_sub_session', followUp)).toMatchObject({ delivered_as: 'duplicate' });
     await expect.poll(results, { timeout: 20_000 }).toEqual([expect.stringContaining(evidence), expect.stringContaining('Packaged shop-42.')]);
-    expect(studio.provider.session(workers()[0]!)!.sent.filter(text => text.includes(next))).toHaveLength(1);
+    expect(notices()).toEqual(['progress', 'blocked']);
+    expect(studio.provider.session(worker)!.joined.filter(text => text.includes('Use the sandbox target.'))).toHaveLength(1);
+    expect(studio.provider.session(worker)!.sent.filter(text => text.includes(next))).toHaveLength(1);
     // A standing bot that takes the item over is linked by its name: where it runs is its own detail, and the sub-session's place leaves the item.
     expect(await stack.provider.useTool('chief', 'create_bot', { name: 'Shopkeeper', mission: 'Keep the shop API.', host: studio.hostId, cwd: folder, item: written.items[0]!.key })).toMatchObject({ host: 'Studio', folder });
     const taken = await stack.provider.useTool('chief', 'board', {}) as { items: Array<{ links: unknown[] }> };

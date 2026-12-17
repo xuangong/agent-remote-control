@@ -578,10 +578,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     available: () => !admission.stopped,
     supportedProviders: () => providers.all().filter(({ adapter }) => options.providerEnabled?.(adapter.descriptor.providerId) !== false
       && adapter.descriptor.sessionExtensions?.instructions && adapter.descriptor.sessionExtensions?.tools).map(({ adapter }) => adapter.descriptor.providerId),
-    resident: (providerId, nativeSessionId, agent) => {
-      const binding = sessions.byNative(providerId, nativeSessionId), current = binding && liveAgent(binding.agentId);
-      return !!current && (!agent || current === agent);
-    },
+    resident: sessions.resident,
     // The directory carries the Host's execution policy, so a workspace outside it is refused here as an open would be.
     async workspace(providerId, nativeSessionId) {
       if (admission.stopped || options.providerEnabled?.(providerId) === false) throw new Error('Session provider is unavailable.');

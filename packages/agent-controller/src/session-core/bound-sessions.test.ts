@@ -74,6 +74,9 @@ describe('bound sessions', () => {
     const first = await bind('agent-1', 'native-1');
     await bind('agent-2', 'native-2');
     expect(instance.live()).toEqual([{ binding: first, agent: running }]);
+    expect(instance.resident('claude', 'native-1', running)).toBe(true);
+    expect(instance.resident('claude', 'native-1', { ...running })).toBe(false);
+    expect(instance.resident('claude', 'native-2')).toBe(false);
   });
 
   it('finds the binding a runtime belongs to', async () => {

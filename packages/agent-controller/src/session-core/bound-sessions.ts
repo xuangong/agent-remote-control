@@ -30,6 +30,8 @@ export interface BoundSessions<Agent> {
   all(): SessionBinding[];
   family(providerId: string, nativeSessionId: string): SessionBinding[];
   live(): LiveBinding<Agent>[];
+  /** With a held runtime, check its identity as well as the native session id. */
+  resident(providerId: string, nativeSessionId: string, agent?: object): boolean;
   bindingOf(agent: object): SessionBinding;
 }
 
@@ -46,6 +48,11 @@ export function createBoundSessions<Agent>(liveAgent: (agentId: string) => Agent
     all,
     family: (providerId, nativeSessionId) => nativeFamily(bindings.values(), providerId, nativeSessionId),
     live: () => all().flatMap(binding => { const agent = liveAgent(binding.agentId); return agent ? [{ binding, agent }] : []; }),
+    resident(providerId, nativeSessionId, agent) {
+      const binding = bindings.getByNative(providerId, nativeSessionId);
+      const current = binding && liveAgent(binding.agentId);
+      return !!current && (agent === undefined || current === agent);
+    },
     bindingOf(agent) {
       const found = all().find(binding => liveAgent(binding.agentId) === agent);
       if (!found) throw new OperationCacheError('invalid_operation_target', 'The native session binding is unavailable.');

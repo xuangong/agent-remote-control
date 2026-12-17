@@ -50,7 +50,7 @@ export function useRemoteHosts(service: HostPairingService, enabled: boolean, di
       timer = setTimeout(() => void load(), period());
     };
     document.addEventListener('visibilitychange', visible);
-    const unwatch = watchFeedRefresh(() => void load()), unsignal = watchListChanges('hosts', () => void load(), false);
+    const unwatch = watchFeedRefresh(() => void load(), 'list'), unsignal = watchListChanges('hosts', () => void load(), false);
     void load();
     return () => { retired = true; unwatch(); unsignal(); document.removeEventListener('visibilitychange', visible); clearTimeout(timer); };
   }, [service, enabled, generation, discovery, activeHostId, signalled]);

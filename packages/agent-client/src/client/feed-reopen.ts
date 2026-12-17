@@ -33,13 +33,15 @@ export function watchFeedReopen(listener: () => void): () => void {
  * Refreshes when the feed catch-up is due: at once for a visible page; for a hidden one, once when the page is shown again (the list is due). A page that
  * becomes visible with a live feed refreshes nothing.
  */
-export function watchFeedRefresh(refresh: () => unknown): () => void {
+export function watchFeedRefresh(refresh: () => unknown, scope: 'session' | 'list' = 'session'): () => void {
+  // Session recovery needs current routing metadata as soon as the feed returns. Only list reads share the spread.
+  const subscribers = scope === 'list' ? refreshListeners : listeners;
   let due = false;
   const catchUp = () => { if (pageHidden()) due = true; else void refresh(); };
-  refreshListeners.add(catchUp);
+  subscribers.add(catchUp);
   const visible = () => { if (due && !pageHidden()) { due = false; void refresh(); } };
   const unwatch = watchPageVisibility(visible);
-  return () => { refreshListeners.delete(catchUp); unwatch(); };
+  return () => { subscribers.delete(catchUp); unwatch(); };
 }
 
 /**
@@ -48,6 +50,6 @@ export function watchFeedRefresh(refresh: () => unknown): () => void {
  */
 export function watchList(refresh: () => unknown, intervalMs = 300_000): () => void {
   const stopPolling = watchPagePolling(refresh, intervalMs);
-  const stopFeed = watchFeedRefresh(refresh);
+  const stopFeed = watchFeedRefresh(refresh, 'list');
   return () => { stopPolling(); stopFeed(); };
 }

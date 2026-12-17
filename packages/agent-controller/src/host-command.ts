@@ -30,6 +30,7 @@ Output, exit codes and --operation-id work as for session commands (session --he
   host note [--host H]
   host note set <text>|--file F [--why REASON] [--host H]
   host status [--host H]
+  host team-status  (local owner only, Team delivery and accounting metadata)
   host restart [--host H] [--wait] [--operation-id ID]
   host end-process <session-address|pid> [--host H]
   host end-program <group-id> [--host H]
@@ -135,6 +136,7 @@ export function hostRequest(args: readonly string[]): Record<string, unknown> {
       if (text !== undefined) { const checked = normalizeHostNote(text); if (!checked.ok) usage(checked.message); }
       return defined({ command, action: 'set', ...(text !== undefined ? { text } : { file: options.get('file') }), ...(options.has('why') ? { why: options.get('why') } : {}) });
     }
+    case 'team-status': allow(); extra(0); if (host) usage('Team status is local to this computer.'); return { command };
     case 'status': allow(); extra(0); return defined({ command });
     case 'restart': allow('operation-id', 'wait'); extra(0);
       return defined({ command, operationId: operationUuid(operationId(options.get('operation-id'))), ...(options.has('wait') ? { wait: true } : {}) });
@@ -178,6 +180,30 @@ function hostList(response: HostResponse, request: Record<string, unknown>): Com
 }
 const incidentId = (value: string) => /^inc-[a-z0-9-]{8,60}$/.test(value) ? value : usage('The incident ID is invalid.');
 const safeId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : usage('The preview ID is invalid.');
+
+export async function dispatchHostRequest(request: unknown, caller: 'owner' | 'session', hostId: string | undefined, options: HostAccess & {
+  teamStatus(): Promise<Record<string, unknown> | undefined>;
+  forwardCommand?(scope: string, hostId: string, request: Record<string, unknown>): Promise<CommandAnswer>;
+}): Promise<CommandAnswer> {
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return { error: { code: 'invalid_request', message: 'The host command is invalid.' } };
+  const command = request as Record<string, unknown>;
+  if (command.command === 'team-status') {
+    if (caller !== 'owner' || command.host !== undefined) return { error: { code: 'forbidden', message: 'Team status requires the local owner.' } };
+    const status = await options.teamStatus();
+    return status ? { result: { hostId, ...status } } : { error: { code: 'unsupported_configuration', message: 'Team runtime unavailable.' } };
+  }
+  // Choosing the program a coding agent runs is the owner's decision; a session's shell must not make it, here or on another Host.
+  if (caller === 'session' && command.command === 'providers' && command.action === 'path') return { error: { code: 'forbidden', message: 'Only the owner can choose the executable of a coding agent, not a session.' } };
+  // A note edit made from the command line is the person's; a session records what it learned with update_host_note, under its own name.
+  if (caller === 'session' && command.command === 'note' && command.action === 'set') return { error: { code: 'forbidden', message: 'Only the owner can set a Host note from the command line; a session writes it with the update_host_note tool.' } };
+  const named = typeof command.host === 'string' && !['self', 'local', hostId].includes(command.host) ? command.host : undefined;
+  // Only the Relay keeps the account's Hosts; another Host is reached through it.
+  if (named || command.command === 'list') {
+    if (!options.forwardCommand) return { error: { code: 'host_unreachable', message: 'Other Hosts are reachable through the Relay only.' } };
+    return options.forwardCommand('host', named ?? '', command);
+  }
+  return runHostRequest(command, options);
+}
 
 /** Answers one host command over the access it is given; both the Controller and a command line without one use it. */
 export async function runHostRequest(request: Record<string, unknown>, access: HostAccess): Promise<CommandAnswer> {

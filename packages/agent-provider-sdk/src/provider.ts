@@ -221,7 +221,16 @@ export function resolveAgentNativePrefixCapability(adapter: { readonly nativePre
   return capability;
 }
 
+export interface AgentTurnCounter {
+  id: string;
+  tokens: number;
+  parts: { input: number; cachedInput: number; cacheCreation: number; output: number };
+}
+
 export interface AgentProviderAdapter {
+  /** Ordered native terminal counters without opening the runtime. Omit endingAt for the complete history.
+   * With endingAt, return that terminal and its immediate predecessor (only one for the proven first turn). Ambiguity yields undefined. */
+  readTurnCounters?(nativeSessionId: string, endingAt?: string): Promise<AgentTurnCounter[] | undefined>;
   readonly nativePrefix?: AgentNativePrefixCapability;
   readonly nativeEvidence?: AgentProviderNativeEvidence;
   /** Present only once continuity fixtures prove that live and reread observations share item identities. */

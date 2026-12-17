@@ -1,3 +1,4 @@
+import { validTeamHolds, type TeamHold } from './team-maintenance.js';
 import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
 import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState } from './broker-types.js';
@@ -26,6 +27,7 @@ import { compactTeamDeliveries, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, val
  * Ports: `now` (Clock), `onStateChange` (the account's `AccountStateStore` commit).
  */
 export interface BrokerState {
+  teamHolds: TeamHold[];
   readonly keys: Map<string, DeviceCredential>;
   readonly hosts: Map<string, Host>;
   readonly bindings: Map<string, Binding>;
@@ -38,6 +40,7 @@ export interface BrokerState {
   /** Teams are frozen committed objects; a change replaces the array. */
   teams: SavedTeam[];
   chains: BotChain[] | undefined;
+  chainReceipts: RemoteHostBrokerState['chainReceipts'];
   chainThresholds: ChainThresholds | undefined;
   unattended: UnattendedState | undefined;
   library: AccountLibrary | undefined;
@@ -89,6 +92,8 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
     nativeBindings.set(JSON.stringify([binding.hostId, binding.providerId, binding.nativeSessionId]), binding);
   }
   for (const [key, value] of initialState?.creations ?? []) if (bindings.has(value.agentId)) completedCreations.set(key, value);
+  const chainReceipts = initialState?.chainReceipts && structuredClone(initialState.chainReceipts);
+  if (chainReceipts !== undefined && !validChainReceipts(chainReceipts)) throw new Error('Invalid chain receipts.');
   // The chains an earlier Relay's timers began are read as routines' (a chain lasts seven days).
   const chains = initialState?.chains && structuredClone(initialState.chains).map(chain => (chain.cause as string) === 'timer' ? { ...chain, cause: 'routine' as const } : chain);
   if (chains && !validChains(chains)) throw new Error('Invalid saved chains.');
@@ -111,14 +116,17 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   let commits: Promise<unknown> = Promise.resolve();
   const listeners: Array<() => void> = [];
 
+  const teamHolds = structuredClone(initialState?.teamHolds ?? []);
+  if (!validTeamHolds(teamHolds)) throw new Error('Invalid Team maintenance state.');
   const state: BrokerState = {
+    teamHolds,
     keys, hosts, bindings, nativeBindings, completedCreations,
     pairings: structuredClone(initialState?.pairings ?? []),
     revokedHosts: structuredClone(initialState?.revokedHosts),
     journalDeletions: [...(initialState?.journalDeletions ?? [])],
     associations: migrateBrokerAssociations(initialState?.associations ?? { version: 6, revision: 0, admissions: [], freezes: [], relationChanges: [], relationResets: [] }),
     teams: freeze(savedTeams, true),
-    chains,
+    chains, chainReceipts,
     chainThresholds,
     unattended,
     library,
@@ -137,7 +145,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
       catch (error) { throw new BrokerError(409, 'host_recovery_capacity', error instanceof Error ? error.message : 'Retained Host identities are unavailable.'); }
     },
     snapshot() {
-      return { teams: state.teams, ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
+      return { teams: state.teams, ...(state.teamHolds.length ? { teamHolds: state.teamHolds } : {}), ...(state.chainReceipts ? { chainReceipts: state.chainReceipts } : {}), ...(state.chains?.length ? { chains: state.chains } : {}), ...(state.chainThresholds ? { chainThresholds: state.chainThresholds } : {}), ...(state.unattended ? { unattended: state.unattended } : {}), ...(state.library ? { library: state.library } : {}), ...(state.revokedHosts ? { revokedHosts: structuredClone(state.revokedHosts) } : {}),
         ...(state.journalDeletions.length > 0 ? { journalDeletions: [...state.journalDeletions] } : {}), ...(options.keepsAssociations ? { associations: state.associations } : {}),
         pairings: structuredClone(state.pairings), previews: structuredClone(state.previews?.snapshot() ?? []), ...(options.keepsSharing ? { sharing: state.sharing.snapshot() } : {}),
         keys: [...keys].map(([key, value]) => [key, structuredClone(value)]),
@@ -216,6 +224,12 @@ function retain<T>(values: T[] | undefined, previous: T[] | undefined, key: (val
     return kept;
   });
   return same ? previous : result;
+}
+
+export function validChainReceipts(value: unknown): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([key, r]) =>
+    /^[a-f0-9]{64}$/.test(key) && r && Number.isSafeInteger(r.sequence) && r.sequence > 0 &&
+    typeof r.id === 'string' && /^[a-f0-9]{64}$/.test(r.id) && typeof r.chain === 'string' && /^c_[a-f0-9]{16}$/.test(r.chain));
 }
 
 /** Saved chains: at most `CHAIN_LIMIT`, each well formed, none twice. */

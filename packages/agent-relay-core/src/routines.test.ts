@@ -1,3 +1,6 @@
+import { createBrokerState } from './broker-state.js';
+import { createTeamService } from './team-service.js';
+import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { describe, expect, it } from 'vitest';
 import { FOLLOW_ON_SINCE, isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
@@ -978,4 +981,68 @@ it('retries each inherited waiting chain at its own deadline and keeps an older 
   expect(runs.at(-1)).toMatchObject({ state: 'skipped', reason: 'overlap' });
   expect(next.state().filter(team => team.task?.state === 'working')).toHaveLength(2);
   expect(next.seats).toEqual([]);
+});
+
+it.each(['chains', 'unattended', 'teams', 'chainReceipts', 'ack', 'concurrent', 'legacy'] as const)('settles an automatic main-session turn once across %s', async mode => {
+  const seed = fixture(false, 'codex');
+  await seed.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Check', schedule: everyTen, prompt: 'Check.', model: null });
+  seed.read(); seed.advance(600_000); await seed.fire(); seed.read();
+  expect(seed.routineInputs()).toHaveLength(1);
+  let saved: RemoteHostBrokerState = { hosts: [], keys: [], bindings: [], creations: [], teams: seed.state(), chains: seed.broker.chains.list() };
+  let reject = true, commits = 0;
+  const open = (state = createBrokerState, service = createTeamService) => {
+    const now = () => 1_600_010;
+    const brokerState = state({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
+      onStateChange: async next => {
+        if (reject && mode !== 'legacy' && mode !== 'concurrent' && mode !== 'ack' && next[mode]) throw new Error(mode);
+        saved = structuredClone(next); commits++;
+        if (reject && mode === 'ack') throw new Error(mode);
+      } });
+    const host = { id: 'mac', installationId: 'mac', tasks: 1, providers: [], streams: new Map(), pending: new Map() } as unknown as Host;
+    brokerState.hosts.set(host.id, host);
+    return service({ brokerState, now, requireHost: () => host, options: { assistantGroups: () => [group('codex')], scheduler: { setTimeout: () => 1, clearTimeout() {} } },
+      assertAssociationOpen: () => {}, associationSource: (_, providerId, nativeSessionId) => ({ controllerId: 'mac', providerId, nativeSessionId }),
+      prefixRecords: () => [], rpc: (() => { throw new Error('Unexpected RPC'); }) as never, hostNotes: {} as never }).teams;
+  };
+  let broker = open();
+  const send = (sequence = 1) => broker.hostCall('mac', { action: 'chain_turn', owner: seed.as('chief'), cause: { kind: 'framed' },
+    ...(mode === 'legacy' ? {} : { receipt: { sequence, id: String(sequence).repeat(64) } }),
+    tokens: 52803, usage: { model: 'gpt-5', input: 12, cachedInput: 51967, cacheCreation: 552, output: 272 } });
+  if (mode !== 'legacy' && mode !== 'concurrent') {
+    await expect(send()).rejects.toThrow(mode);
+    expect(commits).toBe(mode === 'ack' ? 1 : 0);
+    expect(broker.unattended.usageOf().today.tokens).toBe(0);
+    reject = false;
+    broker = open();
+  }
+  if (mode === 'legacy') await send();
+  else {
+    await Promise.all([send(), send()]);
+    const peer = process.env.ARC_ACCOUNTING_PEER;
+    if (peer) {
+      const root = peer + '/packages/agent-relay-core/src/';
+      const state = await import(/* @vite-ignore */ root + 'broker-state.ts');
+      const service = await import(/* @vite-ignore */ root + 'team-service.ts');
+      expect(state.createBrokerState).not.toBe(createBrokerState);
+      broker = open(state.createBrokerState, service.createTeamService);
+    } else broker = open();
+    await expect(send()).resolves.toMatchObject({ duplicate: true });
+    await expect(send(3)).rejects.toThrow('Unexpected chain receipt');
+    broker = open();
+    await expect(send()).resolves.toMatchObject({ duplicate: true });
+  }
+  expect(commits).toBe(1);
+  expect(broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', tokens: 52803 });
+  expect(broker.chains.list().map(c => c.usage.tokens)).toEqual([52803]);
+  expect(broker.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 52803 });
+  expect(broker.unattended.usageOf().today.usd).toBeCloseTo(((12 + 552) * 1.25 + 51967 * 0.125 + 272 * 10) / 1e6, 10);
+  if (mode !== 'legacy') {
+    await send(2);
+    const beforeReplay = commits; // The independent main turn can also update its review counter.
+    broker = open();
+    await expect(send()).resolves.toMatchObject({ duplicate: true, stale: true });
+    expect(broker.chains.list().reduce((n, c) => n + c.usage.tokens, 0)).toBe(105606);
+    expect(broker.unattended.usageOf().today.tokens).toBe(52803);
+    expect(commits).toBe(beforeReplay);
+  }
 });

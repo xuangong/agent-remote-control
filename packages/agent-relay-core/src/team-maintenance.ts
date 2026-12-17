@@ -1,0 +1,107 @@
+/** Owner-controlled admission of Team work. Only the owner can attest to local drain. */
+import { createHash } from 'node:crypto';
+import { routineRunChain } from '@orchardworks/agent-remote-protocol';
+import { goalChainId } from './chains.js';
+import type { BrokerState } from './broker-state.js';
+import { BrokerError } from './broker-types.js';
+import { unresolvedTeamDelivery } from './team-delivery.js';
+
+export interface TeamHold {
+  hostId: string;
+  generation: number;
+  phase: 'open' | 'drain' | 'fenced';
+  seats?: string[];
+  revision?: string;
+  source?: string;
+}
+const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const revision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+export function validTeamHolds(value: unknown): value is TeamHold[] {
+  return Array.isArray(value) && value.length <= 128 && value.every(item => item && typeof item.hostId === 'string'
+    && /^[a-zA-Z0-9_-]{1,128}$/.test(item.hostId) && Number.isSafeInteger(item.generation) && item.generation > 0
+    && ['open', 'drain', 'fenced'].includes(item.phase) && (item.revision === undefined || revision(item.revision))
+    && (item.source === undefined || item.phase === 'fenced' && revision(item.source))
+    && (item.seats === undefined || item.phase === 'drain' && Array.isArray(item.seats) && item.seats.length > 0 && item.seats.length <= 128 && item.seats.every(hash)))
+    && new Set(value.map(item => item.hostId)).size === value.length;
+}
+type Seat = { hostId: string; providerId: string; nativeSessionId?: string };
+export const seatKey = (seat: Seat) => createHash('sha256').update(JSON.stringify([seat.hostId, seat.providerId, seat.nativeSessionId])).digest('hex');
+type Registry = Pick<BrokerState, 'teamHolds' | 'teams'> & {
+  hosts: ReadonlyMap<string, { controller?: { revision?: string } }>;
+};
+export function fenced(state: Registry, hostId: string): boolean {
+  const hold = state.teamHolds.find(item => item.hostId === hostId);
+  return hold?.phase === 'fenced' || !!hold?.revision && hold.revision !== state.hosts.get(hostId)?.controller?.revision;
+}
+export function held(state: Registry, seat: Seat): boolean {
+  const hold = state.teamHolds.find(item => item.hostId === seat.hostId);
+  return !!hold && (fenced(state, seat.hostId) || hold.phase === 'drain' && (!hold.seats || hold.seats.includes(seatKey(seat))));
+}
+export function teamInputHeld(state: Registry, seat: Seat): boolean {
+  return held(state, seat) && state.teams.some(team => team.members.some(member => member.hostId === seat.hostId
+    && member.providerId === seat.providerId && member.nativeSessionId === seat.nativeSessionId));
+}
+export function blocksInput(state: Registry, seat: Seat, frame: string): boolean {
+  if (!state.teamHolds.length || !teamInputHeld(state, seat)) return false;
+  try { return ['send_message', 'steer', 'execute_command'].includes(JSON.parse(frame).type); }
+  catch { return false; }
+}
+
+export function inventory(state: BrokerState, hostId: string) {
+  const hold = state.teamHolds.find(item => item.hostId === hostId);
+  const seats = state.teams.flatMap(team => team.members.filter(member => member.hostId === hostId).map(member => {
+    const key = seatKey(member);
+    const deliveries = [...team.messages, ...team.deliveryReceipts ?? []].filter(message => message.to === member.id);
+    const task = member.role === 'leader' ? team.task : undefined;
+    const receipt = state.chainReceipts?.[key];
+    return { key, teamId: team.id, memberId: member.id, role: member.role, creation: member.creation, activity: member.activity,
+      held: held(state, member), chain: routineRunChain(team) ?? (task?.goal ? goalChainId(team.id, task.goal.startedAt) : member.chain?.id), waiting: !!(task?.waiting || team.inbox?.waiting),
+      background: task?.background?.tasks ?? 0, runningRoutines: team.inbox?.routines?.flatMap(routine =>
+        routine.runs.filter(run => run.state === 'running').map(run => run.chain)) ?? [],
+      queued: deliveries.filter(item => item.status === 'queued').map(item => item.id),
+      unresolved: deliveries.filter(unresolvedTeamDelivery).map(item => item.id),
+      ...(task ? { task: task.state, goal: task.goal?.status, reports: team.turnReports ?? [] } : {}),
+      ...(receipt ? { receipt } : {}) };
+  }));
+  const ids = new Set(seats.flatMap(seat => [seat.chain, seat.receipt?.chain, ...seat.runningRoutines]));
+  const chains = state.chains?.filter(chain => ids.has(chain.id)).map(({ id, bot, turns, usage }) => ({ id, bot, turns, usage }));
+  const bots = new Set(chains?.map(chain => chain.bot));
+  const ledger = Object.entries(state.unattended?.ledger ?? {}).flatMap(([day, rows]) =>
+    Object.entries(rows).filter(([bot]) => bots.has(bot)).map(([bot, usage]) => ({ day, bot, usage })));
+  return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
+    fenced: fenced(state, hostId), seats };
+}
+
+/** The durable generation prevents a delayed release from undoing a subsequent hold. */
+export async function changeHold(state: BrokerState, hostId: string, input: unknown) {
+  if (!input || typeof input !== 'object') throw new BrokerError(400, 'invalid_request', 'Supply a maintenance action.');
+  const { action, generation, seats, localDrainConfirmed, targetRevision } = input as Record<string, unknown>;
+  await state.commit(draft => {
+    const host = state.hosts.get(hostId), current = inventory(state, hostId);
+    const conflict = () => new BrokerError(409, 'maintenance_conflict', 'Refresh the writer inventory and verify its drain and revision.');
+    if (!host || generation !== current.generation) throw conflict();
+    const next: TeamHold = { hostId, generation: current.generation + 1, phase: 'drain', revision: current.revision };
+    if (action === 'drain' && current.phase === 'open' && !current.fenced) {
+      if (seats !== undefined) {
+        if (!Array.isArray(seats) || !seats.length || seats.length > 128 || !seats.every(key => hash(key) && current.seats.some(seat => seat.key === key))) throw conflict();
+        next.seats = [...seats];
+      }
+    } else if (action === 'fence' && current.phase === 'drain' && localDrainConfirmed === true) {
+      if (state.teamHolds.find(item => item.hostId === hostId)?.seats || current.seats.some(seat =>
+        seat.unresolved.length || seat.waiting || seat.background || seat.runningRoutines.length || seat.activity !== 'idle' || ['reserved', 'unknown'].includes(seat.creation) || seat.goal === 'active' || seat.task === 'working')) throw conflict();
+      next.phase = 'fenced';
+      if (revision(host.controller?.revision)) next.source = host.controller.revision;
+    } else if (action === 'release' && current.phase === 'fenced' && host.ready && revision(targetRevision)
+        && state.teamHolds.find(item => item.hostId === hostId)?.source !== targetRevision
+        && host.controller?.revision === targetRevision && localDrainConfirmed === true) {
+      next.phase = 'open';
+      next.revision = targetRevision;
+    } else if (action === 'cancel' && current.phase === 'drain') next.phase = 'open';
+    else throw conflict();
+    const holds = [...state.teamHolds.filter(item => item.hostId !== hostId), next];
+    if (!validTeamHolds(holds)) throw conflict();
+    draft.teamHolds = holds;
+    return { value: undefined, publish() { state.teamHolds = holds; } };
+  });
+  return inventory(state, hostId);
+}

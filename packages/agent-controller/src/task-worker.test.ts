@@ -126,6 +126,32 @@ describe('a sub-session and its bot', () => {
     expect(inputs()).toHaveLength(2);
   });
 
+  it('persists native session usage with the FIFO across a lost acknowledgement, replay and a later identical reply', async () => {
+    const sent: Array<{ reportId?: string; tokens?: number; usage?: unknown }> = [];
+    const h = await botsHarness({ tasks: true, intercept: async (call, forward) => {
+      if (call.action !== 'sub_turn_end') return forward(call);
+      sent.push(structuredClone(call));
+      const done = await forward(call);
+      if (sent.length === 1) throw new Error('Lost acknowledgement');
+      return done;
+    } });
+    cleanups.push(() => h.close());
+    await h.host(createSub);
+    await h.runtime.tick();
+    const seat = h.runtime.workerSeat(h.ref('codex', h.created[0]!.id))!;
+    const send = (id: string, input: number, output: number) => h.runtime.reportTurn({
+      action: 'sub_turn_end', ...seat, reportId: id, outcome: 'finished', text: 'Same answer', tokens: input + output,
+      usage: { model: 'gpt-5', input, output },
+    }, { id, cumulative: { tokens: input + output, parts: { input, output } } });
+    await expect(send('first', 1200, 34)).rejects.toThrow('Lost acknowledgement');
+    await h.restart();
+    await h.runtime.tick();
+    await Promise.all([send('first', 1200, 34), send('next', 1700, 101), send('next', 1700, 101)]);
+    await h.runtime.tick();
+    expect(sent).toMatchObject([{ reportId: 'first', tokens: 1234 }, { reportId: 'first', tokens: 1234 },
+      { reportId: 'next', tokens: 567, usage: { input: 500, output: 67 } }]);
+  });
+
   it.each(['request', 'acknowledgement'])('replays a lost %s after restart and advances from the delivered evidence once', async loss => {
     const ids: string[] = [], calls: string[] = [];
     const h = await botsHarness({ tasks: true, intercept: async (call, forward) => {

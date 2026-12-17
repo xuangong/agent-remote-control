@@ -1,3 +1,7 @@
+import { changeHold, inventory, blocksInput, seatKey } from './team-maintenance.js';
+import { createBrokerState } from './broker-state.js';
+import { createTeamService } from './team-service.js';
+import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { describe, expect, it } from 'vitest';
 import { decodeRemoteHostUplinkMessage, isTeam, parseTaskInputs, SUB_GOAL_BLOCKED_TURNS, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
@@ -249,5 +253,127 @@ describe('a goal on a Codex sub-session (the CLI keeps it)', () => {
     await g.start({ provider: 'codex', goal: ask });
     await g.call(g.as('chief'), 'stop_sub_session', { subSessionId: 'Fix tests' });
     expect(g.sub().task).toMatchObject({ goalRevision: 2, goal: { status: 'paused', want: 'paused' } });
+  });
+});
+
+describe('sub-session receipts in the saved broker transaction', () => {
+  it.each(['chains', 'unattended', 'teams', 'ack', 'concurrent', 'legacy'])('recovers once across %s', async mode => {
+    const seed = fixture(memoryUnattended(), []);
+    await seed.start({ provider: 'codex', goal: ask });
+    seed.settle();
+    const team = seed.sub();
+    let saved: RemoteHostBrokerState = { hosts: [], keys: [], bindings: [], creations: [], teams: seed.state() };
+    let fault = mode, commits = 0;
+    const open = () => {
+      const now = () => 2000;
+      const brokerState = createBrokerState({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
+        onStateChange: async next => {
+          // Reject one field of the proposed snapshot, or lose the ACK just after durable replacement.
+          if (['chains', 'unattended', 'teams'].includes(fault) && next[fault as 'chains' | 'unattended' | 'teams']) throw new Error(fault);
+          saved = structuredClone(next); commits++;
+          if (fault === 'ack') throw new Error(fault);
+        } });
+      const host = { id: 'mac', installationId: 'mac', tasks: 1, providers: [], streams: new Map(), pending: new Map() } as unknown as Host;
+      brokerState.hosts.set(host.id, host);
+      return createTeamService({ brokerState, now, requireHost: () => host, options: { assistantGroups: () => [group()] },
+        assertAssociationOpen: () => {}, associationSource: (_, providerId, nativeSessionId) => ({ controllerId: 'mac', providerId, nativeSessionId }),
+        prefixRecords: () => [], rpc: (() => { throw new Error('Unexpected RPC'); }) as never, hostNotes: {} as never }).teams;
+    };
+    let broker = open();
+    const send = (reportId?: string) => broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id,
+      ...(reportId ? { reportId } : {}), outcome: 'finished', tokens: 1234, usage: { model: 'gpt-5', input: 1200, output: 34 }, text: 'Done' });
+    if (mode === 'legacy') await send();
+    else {
+      if (mode !== 'concurrent') {
+        await expect(send('a')).rejects.toThrow(mode);
+        expect(commits).toBe(mode === 'ack' ? 1 : 0);
+        expect(broker.chains.list()).toHaveLength(0);
+        expect(broker.unattended.usageOf().today.turns).toBe(0);
+        fault = ''; broker = open();
+      }
+      await Promise.all([send('a'), send('a')]);
+      broker = open();
+      await expect(send('a')).resolves.toMatchObject({ duplicate: true });
+    }
+    const charged = saved.teams!.find(item => item.id === team.id)!;
+    expect(charged.task!.goal).toMatchObject({ iterations: 1, tokensUsed: 1234 });
+    expect(charged.messages.filter(message => message.status === 'queued')).toHaveLength(1);
+    expect(saved.chains).toMatchObject([{ turns: 1, usage: { tokens: 1234, estimatedUsd: 0.00184 } }]);
+    expect(broker.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234, usd: 0.00184 });
+    expect(commits).toBe(1);
+    await broker.unattended.patch({ budget: { perDay: 0.003 } });
+    await Promise.all([send('b'), send('b')]);
+    expect(broker.unattended.usageOf().today).toMatchObject({ turns: 2, tokens: 2468 });
+    expect(saved.teams!.find(item => item.id === team.id)!.task!.goal).toMatchObject({ status: 'budget_limited', iterations: 2 });
+  });
+});
+
+describe('owner maintenance of Team writers', () => {
+  const old = 'a'.repeat(40), next = 'b'.repeat(40);
+  async function writer() {
+    const seed = fixture(memoryUnattended(), []);
+    await seed.start({ provider: 'codex', goal: ask });
+    let saved: RemoteHostBrokerState = { hosts: [], keys: [], bindings: [], creations: [], teams: seed.state() };
+    const open = (revision: string) => {
+      const now = () => 2000;
+      const state = createBrokerState({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
+        onStateChange: async value => { saved = structuredClone(value); } });
+      const host = { id: 'mac', installationId: 'mac', tasks: 1, providers: [], streams: new Map(), pending: new Map(), ready: true, controller: { revision } } as unknown as Host;
+      state.hosts.set(host.id, host);
+      const { teams } = createTeamService({ brokerState: state, now, requireHost: () => host, options: { assistantGroups: () => [group()] },
+        assertAssociationOpen: () => {}, associationSource: (_, providerId, nativeSessionId) => ({ controllerId: 'mac', providerId, nativeSessionId }),
+        prefixRecords: () => [], rpc: (() => { throw new Error('Unexpected RPC'); }) as never, hostNotes: {} as never });
+      return { state, teams, act: (action: string, generation: number, extra = {}) => changeHold(state, 'mac', { action, generation, ...extra }) };
+    };
+    const team = seed.sub(), member = team.members[0]!, message = team.messages.find(item => item.to === member.id)!;
+    return { open, member, saved: () => saved, claim: { action: 'claim' as const, teamId: team.id, memberId: member.id, messageId: message.id } };
+  }
+  it('keeps a stale poll from claiming, holds input only for selected seats and preserves the queue through recovery', async () => {
+    const { open, member, claim } = await writer();
+    const f = open(old);
+    const view = await f.act('drain', 0, { seats: [seatKey(member)] });
+    expect(JSON.stringify(view)).not.toContain(ask.objective);
+    expect(view.seats.find(item => item.key === seatKey(member))?.queued).toContain(claim.messageId);
+    expect(blocksInput(f.state, member, '{"type":"send_message"}')).toBe(true);
+    expect(blocksInput(f.state, { ...member, nativeSessionId: 'other' }, '{"type":"send_message"}')).toBe(false);
+    expect(blocksInput(f.state, member, '{"type":"interaction_response"}')).toBe(false);
+    const restored = open(old);
+    expect(JSON.stringify(await restored.teams.hostCall('mac', { action: 'poll' }))).not.toContain(claim.messageId);
+    await expect(restored.teams.hostCall('mac', claim)).rejects.toThrow('maintenance');
+    await expect(restored.act('cancel', 0)).rejects.toThrow('Refresh');
+    await restored.act('cancel', 1);
+    await restored.teams.hostCall('mac', claim);
+    await expect(restored.teams.hostCall('mac', claim)).rejects.toThrow();
+  });
+  it('lets a claimed turn settle once while draining and refuses fencing an unresolved claim', async () => {
+    const { open, claim, saved } = await writer();
+    const f = open(old);
+    await f.teams.hostCall('mac', claim);
+    await f.act('drain', 0);
+    await expect(f.act('fence', 1, { localDrainConfirmed: true })).rejects.toThrow('Refresh');
+    const { teamId, memberId } = claim;
+    await f.teams.hostCall('mac', { ...claim, action: 'settle', outcome: 'accepted', acceptance: 'started' });
+    const terminal = { action: 'sub_turn_end' as const, teamId, memberId, outcome: 'finished' as const, reportId: 'end1', tokens: 1234, text: 'Done' };
+    await f.teams.hostCall('mac', terminal);
+    const recovered = open(old);
+    await expect(recovered.teams.hostCall('mac', terminal)).resolves.toMatchObject({ duplicate: true });
+    expect(saved().chains).toMatchObject([{ turns: 1, usage: { tokens: 1234 } }]);
+    expect(recovered.teams.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234 });
+    expect(inventory(recovered.state, 'mac').seats.find(item => item.memberId === memberId)?.reports).toContain('end1');
+  });
+  it('retains isolation after restart, permits the verified release and rejects a returning old writer', async () => {
+    const { open } = await writer();
+    const f = open(old);
+    f.state.teams = [];
+    await f.act('drain', 0);
+    await expect(f.act('fence', 1)).rejects.toThrow('Refresh');
+    await f.act('fence', 1, { localDrainConfirmed: true });
+    const rejoined = open(old);
+    await expect(rejoined.teams.hostCall('mac', { action: 'poll' })).rejects.toThrow('isolated');
+    await expect(rejoined.act('release', 2, { targetRevision: old, localDrainConfirmed: true })).rejects.toThrow('Refresh');
+    await expect(rejoined.act('release', 2, { targetRevision: next, localDrainConfirmed: true })).rejects.toThrow('Refresh');
+    await open(next).act('release', 2, { targetRevision: next, localDrainConfirmed: true });
+    await expect(open(next).teams.hostCall('mac', { action: 'poll' })).resolves.toEqual([]);
+    await expect(open(old).teams.hostCall('mac', { action: 'poll' })).rejects.toThrow('isolated');
   });
 });

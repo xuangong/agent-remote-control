@@ -1,3 +1,4 @@
+import { readTerminalCounters } from './terminal-counters.js';
 import { CodexSessionTakeover } from './session-takeover.js';
 import { codexBehaviour } from './behaviour.js';
 import { preparePromptEdit, verifyPromptEditBranch, type CodexPromptEditTarget } from './prompt-edit.js';
@@ -142,6 +143,17 @@ export class CodexAppServerProvider implements AgentProviderAdapter {
       return readCodexThreadSummary(response.thread, 'thread/read');
     } catch (error) { throw runtimeError(error, this.options.connectionMode === 'shared'); }
     finally { await transport.dispose(); }
+  }
+
+  async readTurnCounters(nativeSessionId: string, endingAt?: string) {
+    const transport = await this.createTransport();
+    try {
+      await initializeCodexTransport(transport);
+      const result = await transport.request('thread/read', { threadId: nativeSessionId, includeTurns: false });
+      if (!isRecord(result) || !isRecord(result.thread) || result.thread.id !== nativeSessionId) return;
+      const path = readString(result.thread.path);
+      if (path && isAbsolute(path)) return await readTerminalCounters(path, nativeSessionId, endingAt);
+    } finally { await transport.dispose(); }
   }
 
   async readSessionTitle(nativeSessionId: string): Promise<string | undefined> {

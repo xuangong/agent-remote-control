@@ -10,7 +10,7 @@ import type { SavedTeam } from './team-delivery.js';
 import type { ChainScope } from './chain-scope.js';
 import { folderCovers } from './sub-session-approvals.js';
 
-export interface ChainStore { read(): readonly BotChain[]; change<T>(update: (chains: BotChain[]) => T): Promise<T>;
+export interface ChainStore { publishMemory?(next: BotChain[]): void; read(): readonly BotChain[]; change<T>(update: (chains: BotChain[]) => T): Promise<T>;
   thresholds(): ChainThresholds; setThresholds(thresholds: ChainThresholds): Promise<void> }
 export type Passed = NonNullable<BotChain['passed']>[number];
 type Session = { providerId: string; nativeSessionId: string };
@@ -30,7 +30,7 @@ export const routineChainId = (inboxId: string, routine: string, at: number, run
 /** An in-memory store, for a broker without saved state. */
 export function memoryChains(): ChainStore {
   let chains: BotChain[] = [], thresholds: ChainThresholds = {};
-  return { read: () => chains, change: async update => { const draft = structuredClone(chains); const value = update(draft); chains = draft; return value; },
+  return { publishMemory: next => { chains = next; }, read: () => chains, change: async update => { const draft = structuredClone(chains); const value = update(draft); chains = draft; return value; },
     thresholds: () => thresholds, setThresholds: async next => { thresholds = structuredClone(next); } };
 }
 
@@ -81,28 +81,30 @@ export class BotChains {
   /** Adds what a call in a chain did, starting the chain at this bot if it is new. */
   async record(scope: ChainScope, start: { cause: BotChain['cause']; bot: string }, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }): Promise<void> {
     if (!turn && !scope.messages && !scope.created && !scope.subSessions && !scope.bots.size) return;
+    const crossed = await this.store.change(chains => this.stage(chains, scope, start, turn));
+    if (crossed) this.notify(crossed);
+  }
+  notify(crossed: { chain: BotChain; passed: Passed[] }): void { this.passed(crossed.chain, crossed.passed); }
+  stage(chains: BotChain[], scope: ChainScope, start: { cause: BotChain['cause']; bot: string }, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }) {
     const limits = this.store.thresholds();
-    const crossed = await this.store.change(chains => {
-      const now = this.now();
-      const chain = chains.find(item => item.id === scope.id) ?? began(chains, scope.id, start, now);
-      for (const bot of scope.bots) if (!chain.bots.includes(bot) && chain.bots.length < CHAIN_BOT_LIMIT) chain.bots.push(bot);
-      chain.messages += scope.messages; chain.created += scope.created; if (scope.subSessions) chain.subSessions = (chain.subSessions ?? 0) + scope.subSessions; chain.depth = Math.max(chain.depth, scope.depth);
-      if (turn) {
-        chain.turns++; chain.usage.tokens += turn.tokens;
-        if (turn.costUsd !== undefined) chain.usage.costUsd = (chain.usage.costUsd ?? 0) + turn.costUsd;
-        if (turn.estimatedUsd !== undefined) chain.usage.estimatedUsd = (chain.usage.estimatedUsd ?? 0) + turn.estimatedUsd;
-      }
-      chain.updatedAt = now;
-      // What the chain passed for the first time, measured against the person's thresholds as they are now.
-      const over = { tokens: limits.tokens !== undefined && chain.usage.tokens >= limits.tokens, depth: limits.depth !== undefined && chain.depth >= limits.depth,
-        minutes: limits.minutes !== undefined && now - chain.startedAt >= limits.minutes * 60_000 };
-      const passed = (Object.keys(over) as Passed[]).filter(key => over[key] && !chain!.passed?.includes(key));
-      if (passed.length) chain.passed = [...chain.passed ?? [], ...passed];
-      const found = structuredClone(chain);
-      prune(chains, now);
-      return passed.length ? { chain: found, passed } : undefined;
-    });
-    if (crossed) this.passed(crossed.chain, crossed.passed);
+    const now = this.now();
+    const chain = chains.find(item => item.id === scope.id) ?? began(chains, scope.id, start, now);
+    for (const bot of scope.bots) if (!chain.bots.includes(bot) && chain.bots.length < CHAIN_BOT_LIMIT) chain.bots.push(bot);
+    chain.messages += scope.messages; chain.created += scope.created; if (scope.subSessions) chain.subSessions = (chain.subSessions ?? 0) + scope.subSessions; chain.depth = Math.max(chain.depth, scope.depth);
+    if (turn) {
+      chain.turns++; chain.usage.tokens += turn.tokens;
+      if (turn.costUsd !== undefined) chain.usage.costUsd = (chain.usage.costUsd ?? 0) + turn.costUsd;
+      if (turn.estimatedUsd !== undefined) chain.usage.estimatedUsd = (chain.usage.estimatedUsd ?? 0) + turn.estimatedUsd;
+    }
+    chain.updatedAt = now;
+    // What the chain passed for the first time, measured against the person's thresholds as they are now.
+    const over = { tokens: limits.tokens !== undefined && chain.usage.tokens >= limits.tokens, depth: limits.depth !== undefined && chain.depth >= limits.depth,
+      minutes: limits.minutes !== undefined && now - chain.startedAt >= limits.minutes * 60_000 };
+    const passed = (Object.keys(over) as Passed[]).filter(key => over[key] && !chain!.passed?.includes(key));
+    if (passed.length) chain.passed = [...chain.passed ?? [], ...passed];
+    const found = structuredClone(chain);
+    prune(chains, now);
+    return passed.length ? { chain: found, passed } : undefined;
   }
   /** The person allowed tool use in a folder for the rest of a chain, which starts at this bot if it is new; the same choice twice is one. */
   async approve(id: string, start: { cause: BotChain['cause']; bot: string }, cwd: string): Promise<void> {

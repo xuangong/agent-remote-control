@@ -5,12 +5,12 @@
  */
 import { dayKey, PROVIDER_LIMIT_PROBE_MS, USAGE_DAYS_KEPT, type Estimate, type ModelRates, type Routine, type UnattendedBudget, type UnattendedSettings, type UnattendedState, type UnattendedView, type UsageDay } from '@orchardworks/agent-remote-protocol';
 
-export interface UnattendedStore { read(): UnattendedState; change<T>(update: (state: UnattendedState) => T): Promise<T> }
+export interface UnattendedStore { publishMemory?(next: UnattendedState): void; read(): UnattendedState; change<T>(update: (state: UnattendedState) => T): Promise<T> }
 export const emptyUnattended = (): UnattendedState => ({ settings: {}, ledger: {}, limits: {} });
 /** An in-memory store, for a broker without saved state. */
 export function memoryUnattended(): UnattendedStore {
   let state = emptyUnattended();
-  return { read: () => state, change: async update => { const draft = structuredClone(state); const value = update(draft); state = draft; return value; } };
+  return { publishMemory: next => { state = next; }, read: () => state, change: async update => { const draft = structuredClone(state); const value = update(draft); state = draft; return value; } };
 }
 export const DEFAULT_ABSENCE_DAYS = 14;
 /** The system bound on unattended runs a day, whatever the budget says. */
@@ -42,16 +42,17 @@ export class Unattended {
   }
   /** Adds what an unattended turn used to its bot's day. */
   record(bot: string, estimate: Estimate, model?: string): Promise<void> {
-    return this.store.change(state => {
-      const day = this.day(), row = (state.ledger[day] ??= {})[bot] ??= blank();
-      row.usd += estimate.usd; row.tokens += estimate.tokens; row.turns++;
-      if (estimate.flags.includes('price unknown')) {
-        row.unpriced = (row.unpriced ?? 0) + 1;
-        const name = model ?? 'unknown model', seen = (state.unpriced ??= {});
-        if (seen[name] !== undefined || Object.keys(seen).length < 50) seen[name] = (seen[name] ?? 0) + 1;
-      }
-      this.prune(state);
-    });
+    return this.store.change(state => this.stage(state, bot, estimate, model));
+  }
+  stage(state: UnattendedState, bot: string, estimate: Estimate, model?: string): void {
+    const day = this.day(), row = (state.ledger[day] ??= {})[bot] ??= blank();
+    row.usd += estimate.usd; row.tokens += estimate.tokens; row.turns++;
+    if (estimate.flags.includes('price unknown')) {
+      row.unpriced = (row.unpriced ?? 0) + 1;
+      const name = model ?? 'unknown model', seen = (state.unpriced ??= {});
+      if (seen[name] !== undefined || Object.keys(seen).length < 50) seen[name] = (seen[name] ?? 0) + 1;
+    }
+    this.prune(state);
   }
   /** Counts a run the Relay started for a bot. */
   countRun(bot: string): Promise<void> {
@@ -100,8 +101,8 @@ export class Unattended {
    * What stops unattended work of a bot on a provider now, or undefined. In order: the account's pause, the bot's pause, the person's
    * long absence, the provider's usage window, the cost caps (account, then bot). `status` says whether a usage window or a budget did it.
    */
-  halt(bot: string, provider: string, now: number): { status: 'budget_limited' | 'usage_limited'; reason: string; code: string } | undefined {
-    const state = this.store.read(), settings = state.settings;
+  halt(bot: string, provider: string, now: number, state = this.store.read()): { status: 'budget_limited' | 'usage_limited'; reason: string; code: string } | undefined {
+    const settings = state.settings;
     if (settings.paused) return { status: 'budget_limited', reason: 'The person paused unattended work.', code: 'paused' };
     if (settings.bots?.[bot]?.paused) return { status: 'budget_limited', reason: 'The person paused unattended work of this bot.', code: 'bot paused' };
     const absence = settings.absenceDays ?? DEFAULT_ABSENCE_DAYS;

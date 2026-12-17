@@ -17,6 +17,8 @@ function access(routes: Record<string, (body?: unknown) => HostResponse>, regist
 
 it('parses host commands, rejecting options that do not apply', () => {
   expect(hostRequest(['read', '--host', 'h'])).toEqual({ command: 'read', host: 'h' });
+  expect(hostRequest(['team-status'])).toEqual({ command: 'team-status' });
+  expect(() => hostRequest(['team-status', '--host', 'h'])).toThrow();
   expect(hostRequest(['providers', 'set', 'claude', '--enabled', 'false'])).toEqual({ command: 'providers', action: 'set', providerId: 'claude', enabled: false });
   expect(hostRequest(['providers', 'path', 'claude', 'C:\\Tools\\claude.exe'])).toEqual({ command: 'providers', action: 'path', providerId: 'claude', path: 'C:\\Tools\\claude.exe' });
   expect(hostRequest(['providers', 'path', 'claude', 'auto', '--host', 'h'])).toEqual({ command: 'providers', action: 'path', providerId: 'claude', path: null, host: 'h' });

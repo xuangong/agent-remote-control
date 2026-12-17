@@ -22,6 +22,32 @@ function watched() {
 }
 
 describe('the causes and usage of a bot\'s turns', () => {
+  it('binds terminal outcomes to the native turn across reattachment and isolates failed usage from the next turn', async () => {
+    const calls: Array<{ reportId?: string; tokens?: number; outcome?: string }> = [];
+    const attach = () => {
+      const session = new ScriptedSession('fake', 'native', [boundary()]);
+      const tools = new BotTools({ tasks: () => true, workerSeat: () => ({ teamId: 'sub', memberId: 'worker' }),
+        request: async call => { if (call.action !== 'sub_turn_end') throw new Error('unexpected'); calls.push(call); return {}; } });
+      void (async () => { for await (const _ of watchChainTurns(session, ref, new TurnCauses(),
+        (turn, native) => tools.turnEnded(ref, { ...turn, native })).observe()) void _; })();
+      session.push(input('Go.', 'u'));
+      session.push(event({ type: 'usage_updated', provider: 'fake', turnId: 'a', usage: { tokenScope: 'session', totalTokens: 1234 } }));
+      session.push(event({ type: 'turn_failed', provider: 'fake', turnId: 'a', error: 'Failed' }));
+      return session;
+    };
+    attach();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const session = attach();
+    session.push(event({ type: 'turn_canceled', provider: 'fake', turnId: 'b', reason: 'Stopped' }));
+    session.push(event({ type: 'turn_completed', provider: 'fake', turnId: 'c', usage: { tokenScope: 'session', totalTokens: 1801 } }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls.map(call => call.tokens)).toEqual([1234, 1234, 0, 567]);
+    expect(calls.map(call => call.outcome)).toEqual(['failed', 'failed', 'interrupted', 'finished']);
+    expect(calls[0]!.reportId).toMatch(/^[a-f0-9]{64}$/);
+    expect(calls[1]!.reportId).toEqual(calls[0]!.reportId);
+    expect(new Set(calls.map(call => call.reportId)).size).toBe(3);
+  });
+
   it('reports the parts of a turn\'s usage with its model, each turn only what it used, and the provider\'s usage window once', async () => {
     const session = new ScriptedSession('fake', 'native', [boundary()]);
     const causes = new TurnCauses(), turns: TurnReport[] = [], limits: Array<number | undefined> = [], base = await session.runtimeInfo();

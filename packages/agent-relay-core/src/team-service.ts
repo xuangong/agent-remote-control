@@ -20,7 +20,7 @@ import { committed, detached } from './drafts.js';
 import { TEAM_RECORD_BYTES, teamBytes, teamStateBytes, trimTeamDeliveryReceipts, validSavedTeam, invalidTeamError, type SavedTeam } from './team-delivery.js';
 import { createHostPlaces } from './host-places.js';
 import { botHostNotes, type HostNotes } from './host-notes.js';
-import { TeamBroker, teamMessageBudgetBytes } from './teams.js';
+import { type TurnLedgers, TeamBroker, teamMessageBudgetBytes } from './teams.js';
 import type { MigrationPorts } from './bot-migration.js';
 import type { HostSession } from './host-session.js';
 import type { Succession } from './succession-service.js';
@@ -110,8 +110,10 @@ export function createTeamService(ports: TeamServicePorts) {
     now, read: () => brokerState.teams,
     change: update => brokerState.commit(draft => {
       // Only the Teams a change touches are copied, measured and validated; the others stay the committed objects.
+      let ledgers: TurnLedgers | undefined;
+      const usage = () => ledgers ??= structuredClone({ chains: brokerState.chains ?? [], unattended: brokerState.unattended ?? emptyUnattended() });
       let value!: ReturnType<typeof update>;
-      let next = committed.produce(brokerState.teams, teams => { value = structuredClone(detached(update(teams))); });
+      let next = committed.produce(brokerState.teams, teams => { value = structuredClone(detached(update(teams, usage))); });
       const previous = new Map(brokerState.teams.map(team => [team.id, team]));
       const changed = (team: SavedTeam) => team !== previous.get(team.id);
       // A Team over its bound first loses its oldest settled receipts.
@@ -129,7 +131,18 @@ export function createTeamService(ports: TeamServicePorts) {
       if (next.some(team => changed(team) && teamBytes(team) > TEAM_RECORD_BYTES && grown(team))) throw new Error('Team storage capacity reached.');
       const growth = teamStateBytes(next) - teamStateBytes(brokerState.teams);
       if (growth > 0 && options.stateRoom && growth > options.stateRoom().growth) throw new Error('Team storage capacity reached.');
-      draft.teams = next; return { value, publish() { brokerState.teams = next; } };
+      // A report receipt must never be saved apart from either ledger or the input it authorized.
+      if (ledgers) {
+        if (!validChains(ledgers.chains)) throw new Error('Invalid chains.');
+        if (!isUnattendedState(ledgers.unattended)) throw new Error('Invalid unattended state.');
+        draft.chains = ledgers.chains;
+        draft.unattended = ledgers.unattended;
+      }
+      draft.teams = next;
+      return { value, publish() {
+        brokerState.teams = next;
+        if (ledgers) { brokerState.chains = ledgers.chains; brokerState.unattended = ledgers.unattended; }
+      } };
     }),
     assertHost(hostId, providerId) { const host = ports.requireHost(hostId); if (!host.teamManagement) throw new Error('Update the Controller to use Teams.'); if (!host.providers.some(provider => provider.providerId === providerId)) throw new Error('Provider is unavailable on this Host.'); },
     async createSeat(hostId, seat) {

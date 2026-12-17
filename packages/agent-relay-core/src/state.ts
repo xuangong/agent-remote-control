@@ -22,7 +22,7 @@ import type { HostedGrant } from './auth.js';
 import { hostedAuthStateConfig, hostedAuthNamespace, validAllowedEmail, type HostedAuthOptions } from './hosted-auth.js';
 import type { RemoteHostBrokerState } from './broker.js';
 import { joinBoardArchives, splitBoardArchives, type StoredBoardArchives } from './board-archive-storage.js';
-import { validChains } from './broker-state.js';
+import { validChains, validChainReceipts } from './broker-state.js';
 import { isAccountLibrary, isChainThresholds, isUnattendedState } from '@orchardworks/agent-remote-protocol';
 import type { HostPreviewState } from './host-previews.js';
 import { validPreviewNames } from './preview-names.js';
@@ -132,6 +132,7 @@ function validBroker(value: unknown): value is RemoteHostBrokerState {
   if (!record(value) || !Array.isArray(value.keys) || value.keys.length > 128 || !Array.isArray(value.hosts) || value.hosts.length > 128 ||
     !Array.isArray(value.bindings) || value.bindings.length > 4096 || !Array.isArray(value.creations) || value.creations.length > 4096) return false;
   if (value.teams !== undefined && (!Array.isArray(value.teams) || value.teams.length > ACCOUNT_TEAM_LIMIT || !value.teams.every((team: unknown) => legacySupportTeam(team) || legacyTaskTeam(team) || isOrdinaryTeam(team) || validSavedTeam(withoutLegacyTeamResources(team))) || !unique(value.teams, (team: {id:string}) => team.id))) return false;
+  if (value.chainReceipts !== undefined && !validChainReceipts(value.chainReceipts)) return false;
   if (value.chains !== undefined && !validChains(value.chains)) return false;
   if (value.chainThresholds !== undefined && !isChainThresholds(value.chainThresholds)) return false;
   if (value.unattended !== undefined && !isUnattendedState(value.unattended)) return false;

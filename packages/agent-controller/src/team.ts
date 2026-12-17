@@ -1,3 +1,4 @@
+import { ChainReports } from './chain-reports.js';
 import { advances, fields, recoverUsage, validCounter } from './turn-counters.js';
 import type { AgentTurnCounter } from '@orchardworks/agent-provider-sdk';
 import type { NativeTurn } from './session-core/chain-turns.js';
@@ -19,7 +20,7 @@ import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey
 import { OperationCacheError, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
 export interface TeamRuntimeAccess {
-  turnCounters?(provider: string, session: string): Promise<AgentTurnCounter[] | undefined>;
+  turnCounters?(provider: string, session: string, endingAt?: string): Promise<AgentTurnCounter[] | undefined>;
   /** Every bot's tools, bound to the session that calls them: what a temporary bot (a task's worker) uses to report and message. */
   botTools?(actual: () => NativeSessionRef | undefined, kind?: 'sub' | 'routine'): AgentSessionToolNamespace;
   controllerId: string;
@@ -157,16 +158,19 @@ export class TeamRuntime implements SessionRole {
   private readonly startedAt = Date.now();
   /** The sub-sessions an earlier run of this Controller kept, which the Relay has not yet been told this run runs nothing of (sub-session results R8). */
   private readonly unconfirmed = new Set<string>();
+  readonly chainReports: ChainReports;
   private readonly timer: ReturnType<typeof setInterval>;
   /** Where each sub-session stopped reading the conversation it was started from. */
   private readonly readCursors = new ReadCursors();
   constructor(private readonly directory: string, private readonly access: TeamRuntimeAccess, private readonly request: (call: TeamHostCall) => Promise<unknown>, tickMs = 3000) {
+    this.chainReports = new ChainReports(directory, request, access.turnCounters);
     this.ready = this.restore();
     void this.ready.catch(() => undefined);
     this.timer = setInterval(() => { void this.tick().catch(() => {}); }, tickMs); this.timer.unref?.();
   }
   private async restore() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await this.chainReports.restore();
     try { this.records = JSON.parse(await readFile(join(this.directory, 'seats.json'), 'utf8')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     // Seats of Call For Support groups, which bots replaced (bots design 9): forgotten, with the worktrees they left.
@@ -597,6 +601,7 @@ export class TeamRuntime implements SessionRole {
     this.ticking = true;
     try {
       await this.ready;
+      this.chainReports.retry();
       for (const record of this.records) if (record.creation === 'unknown') await this.removeSeatWorktree(record);
       if (!this.records.some(record => record.creation === 'ready')) return;
       // Replay before polling so restart recovery sees the settled turn. A failed seat
@@ -781,6 +786,7 @@ export class TeamRuntime implements SessionRole {
    * receipt made durable before the one native call; they settle together.
    */
   private async dispatch(items: Delivery[], lease: RemoteHostSessionLease, target: NativeSessionRef) {
+    if (!items.length || this.chainReports.blocked(target)) return;
     if (items.some(({ record }) => this.needsUsage(record) || this.unsaved.has(record))) return;
     const first = items[0]!, seat = first.record.seat;
     // Tasks, links, rooms and inboxes deliver between turns: steering races a turn that is ending, and their work does not need it. Input
@@ -791,7 +797,7 @@ export class TeamRuntime implements SessionRole {
     const receipts: Array<{ item: Delivery; receipt: LocalSeat['receipts'][string] }> = [];
     const check = () => {
       for (const { record } of items) {
-        if (this.needsUsage(record) || this.unsaved.has(record)) throw new AgentOperationRejectedError('team_not_ready', 'Worker usage verification pending.');
+        if (this.chainReports.blocked(target) || this.needsUsage(record) || this.unsaved.has(record)) throw new AgentOperationRejectedError('team_not_ready', 'Worker usage verification pending.');
         try { this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target); }
         catch (error) { throw new AgentOperationRejectedError('team_recipient_unavailable', errorText(error)); }
       }
@@ -970,5 +976,5 @@ export class TeamRuntime implements SessionRole {
     void this.request({ action: 'sub_told', teamId: record.seat.teamId, memberId: record.seat.member.id, operationId: id,
       text: text.length > TASK_TOLD_LIMIT ? `${text.slice(0, TASK_TOLD_LIMIT - 1)}…` : text }).catch(() => undefined);
   }
-  async close() { this.closed = true; clearInterval(this.timer); for (const held of this.leases.values()) { held.unsubscribe?.(); held.lease.release(); } this.leases.clear(); await this.persistence; }
+  async close() { this.closed = true; clearInterval(this.timer); for (const held of this.leases.values()) { held.unsubscribe?.(); held.lease.release(); } this.leases.clear(); await this.chainReports.close(); await this.persistence; }
 }

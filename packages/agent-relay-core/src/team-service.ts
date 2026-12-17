@@ -111,7 +111,7 @@ export function createTeamService(ports: TeamServicePorts) {
     change: update => brokerState.commit(draft => {
       // Only the Teams a change touches are copied, measured and validated; the others stay the committed objects.
       let ledgers: TurnLedgers | undefined;
-      const usage = () => ledgers ??= structuredClone({ chains: brokerState.chains ?? [], unattended: brokerState.unattended ?? emptyUnattended() });
+      const usage = () => ledgers ??= structuredClone({ receipts: brokerState.chainReceipts ?? {}, chains: brokerState.chains ?? [], unattended: brokerState.unattended ?? emptyUnattended() });
       let value!: ReturnType<typeof update>;
       let next = committed.produce(brokerState.teams, teams => { value = structuredClone(detached(update(teams, usage))); });
       const previous = new Map(brokerState.teams.map(team => [team.id, team]));
@@ -120,7 +120,9 @@ export function createTeamService(ports: TeamServicePorts) {
       if (next.some(team => changed(team) && teamBytes(team) > TEAM_RECORD_BYTES)) next = committed.produce(next, teams => {
         next.forEach((team, index) => { if (changed(team)) trimTeamDeliveryReceipts(teams[index]!, TEAM_RECORD_BYTES, teamBytes(team)); });
       });
-      if (next === brokerState.teams || next.length === brokerState.teams.length && next.every((team, index) => team === brokerState.teams[index] || isDeepStrictEqual(team, brokerState.teams[index]))) return { value, unchanged: true, publish() {} };
+      const sameLedgers = !ledgers || isDeepStrictEqual(ledgers.receipts, brokerState.chainReceipts ?? {}) &&
+        isDeepStrictEqual(ledgers.chains, brokerState.chains ?? []) && isDeepStrictEqual(ledgers.unattended, brokerState.unattended ?? emptyUnattended());
+      if (sameLedgers && (next === brokerState.teams || next.length === brokerState.teams.length && next.every((team, index) => team === brokerState.teams[index] || isDeepStrictEqual(team, brokerState.teams[index])))) return { value, unchanged: true, publish() {} };
       const unchecked = next.filter(team => !brokerState.validTeams.has(team));
       const invalid = unchecked.find(team => !validSavedTeam(team));
       if (invalid) throw invalidTeamError(invalid);
@@ -136,12 +138,13 @@ export function createTeamService(ports: TeamServicePorts) {
         if (!validChains(ledgers.chains)) throw new Error('Invalid chains.');
         if (!isUnattendedState(ledgers.unattended)) throw new Error('Invalid unattended state.');
         draft.chains = ledgers.chains;
+        if (Object.keys(ledgers.receipts).length) draft.chainReceipts = ledgers.receipts;
         draft.unattended = ledgers.unattended;
       }
       draft.teams = next;
       return { value, publish() {
         brokerState.teams = next;
-        if (ledgers) { brokerState.chains = ledgers.chains; brokerState.unattended = ledgers.unattended; }
+        if (ledgers) { brokerState.chainReceipts = draft.chainReceipts; brokerState.chains = ledgers.chains; brokerState.unattended = ledgers.unattended; }
       } };
     }),
     assertHost(hostId, providerId) { const host = ports.requireHost(hostId); if (!host.teamManagement) throw new Error('Update the Controller to use Teams.'); if (!host.providers.some(provider => provider.providerId === providerId)) throw new Error('Provider is unavailable on this Host.'); },

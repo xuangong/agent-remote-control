@@ -370,6 +370,13 @@
       },
       {
         "action": "chain_turn",
+        "owner": { "providerId": "codex", "nativeSessionId": "main" },
+        "cause": { "kind": "framed" },
+        "tokens": 1200
+      },
+      {
+        "action": "chain_turn",
+        "receipt": { "id": "1111111111111111111111111111111111111111111111111111111111111111", "sequence": 1 },
         "owner": {
           "providerId": "claude",
           "nativeSessionId": "main"
@@ -829,6 +836,13 @@
         "results": [],
         "reply": "Linux is next.",
         "completedTools": ["update_board"]
+      },
+      {
+        "action": "chain_turn",
+        "receipt": { "id": "1111111111111111111111111111111111111111111111111111111111111111", "sequence": 0 },
+        "owner": { "providerId": "codex", "nativeSessionId": "main" },
+        "cause": { "kind": "framed" },
+        "tokens": 1
       },
       {
         "action": "chain_turn",

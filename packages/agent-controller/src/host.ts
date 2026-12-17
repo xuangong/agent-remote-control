@@ -607,7 +607,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     execute: executeOperation('host:team'),
   };
   const team: TeamRuntime | undefined = options.team?.request ? new TeamRuntime(options.team.stateDirectory, {...automationAccess, sessionRouting: successionService?.roleRouting ?? automationAccess.sessionRouting!,
-    turnCounters: async (providerId, session) => providers.require(providerId).adapter.readTurnCounters?.(session), genericSuccession: () => !!successionService && options.team?.genericSuccession?.() === true,
+    turnCounters: async (providerId, session, endingAt) => providers.require(providerId).adapter.readTurnCounters?.(session, endingAt), genericSuccession: () => !!successionService && options.team?.genericSuccession?.() === true,
     tasks: () => options.team?.tasks?.() === true,
     toolNamespaces: providerId => !!providers.require(providerId).adapter.descriptor.sessionExtensions?.toolNamespaces,
     readOnlyProviders: () => automationAccess.supportedProviders().filter(providerId => providers.require(providerId).adapter.descriptor.sessionAccess?.readOnly),
@@ -635,7 +635,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
     write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
   const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}), restartReported: () => { void team?.tick().catch(() => undefined); },
-    running: ref => { const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), live = binding && liveAgent(binding.agentId); return !!live && live.snapshot().payload.activeTurn !== null; }, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), reportTurn: (call, native) => team!.reportTurn(call, native), ownWorktree: ref => team?.ownWorktree(ref),
+    running: ref => { const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), live = binding && liveAgent(binding.agentId); return !!live && live.snapshot().payload.activeTurn !== null; }, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), reportTurn: (call, native) => team!.reportTurn(call, native), reportChain: async (call, native) => { await team!.ready; await team!.chainReports.enqueue(call, native); }, ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

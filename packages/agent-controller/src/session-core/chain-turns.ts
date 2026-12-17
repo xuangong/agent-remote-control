@@ -13,7 +13,7 @@ import { FirstWordClock } from './first-word.js';
 
 const fail = (message: string): never => { throw new Error(message); };
 
-export interface NativeTurn { id: string; session?: string; cumulative?: { tokens: number; parts: UsageParts } }
+export interface NativeTurn { id: string; previous?: { tokens: number; parts: UsageParts }; session?: string; cumulative?: { tokens: number; parts: UsageParts } }
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { native?: NativeTurn; cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
   /** Tool calls the turn made. */ tools?: number;
@@ -98,6 +98,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   background?: { ended(kind: 'quiet' | 'expired'): void; /** A turn started. */ started?(): void; /** The reply the turn writes now reads `words` so far. */ replying?(words: string): void;
     ports?: Pick<BackgroundWatchPorts, 'now' | 'setTimeout' | 'clearTimeout'> }): AgentSession {
   const usage: SessionUsage = { tokens: 0 };
+  let previous: NativeTurn['cumulative'];
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
   let input = false, watch: BackgroundWatch | undefined;
@@ -168,8 +169,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             const parts = Object.fromEntries((['input', 'cachedInput', 'cacheCreation', 'output'] as const).flatMap(key => usage.parts?.[key] !== undefined ? [[key, usage.parts[key]! - (countedParts[key] ?? 0)]] : []));
             countedParts = { ...usage.parts };
             counted = { tokens: usage.tokens, costUsd: usage.costUsd ?? 0 };
-            const native = event.turnId ? { id: event.turnId, session: ref.nativeSessionId, ...(usage.last?.scope === 'session'
+            const native = event.turnId ? { id: event.turnId, ...(previous ? { previous } : {}), session: ref.nativeSessionId, ...(usage.last?.scope === 'session'
               ? { cumulative: { tokens: usage.last.tokens, parts: { ...usage.lastParts?.parts } } } : {}) } : undefined;
+            previous = native?.cumulative;
             if (event.type === 'turn_failed' || event.type === 'turn_canceled') {
               const text = (event.type === 'turn_failed' ? final.trim() || event.error : final.trim() || event.reason).trim();
               final = ''; writing = false; firstWord.take();
@@ -184,7 +186,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             const finalText = final.trim(), waited = firstWord.take(), firstReplyMs = cause?.kind === 'person' ? waited : undefined;
             final = ''; writing = false; input = false;
             const left = cause && background ? await pending().catch(() => undefined) : undefined;
-            if (cause) report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) }, native);
+            if (cause) await report({ cause, tokens, tools, ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) }, native);
             if (left && background) {
               watch?.stop();
               watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },

@@ -610,6 +610,7 @@ describe('the independent delegation check', () => {
     await f.broker.hostCall('mac', { action: 'sub_turn_end', ...target, outcome: 'finished', text: 'Done.' });
     f.settleSubs();
     expect(await f.wake('Late')).toEqual({ woke: false });
+    expect(f.queued()).toEqual([]);
     await f.endTriage(); await f.tick(30 * MIN);
     expect(f.triages()).toHaveLength(1);
     expect(f.wakes()).toHaveLength(0);

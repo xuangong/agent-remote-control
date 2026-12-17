@@ -327,13 +327,22 @@ describe('owner maintenance of Team writers', () => {
     const seed = fixture(memoryUnattended(), []);
     await seed.start({ provider: 'codex', goal: ask });
     let saved: RemoteHostBrokerState = { hosts: [], keys: [], bindings: [], creations: [], teams: seed.state() };
-    const open = (revision: string) => {
+    const root = process.env.ARC_DELIVERY_PEER;
+    const peerState = root ? (await import(/* @vite-ignore */ root + '/packages/agent-relay-core/src/broker-state.ts')).createBrokerState : createBrokerState;
+    const peerService = root ? (await import(/* @vite-ignore */ root + '/packages/agent-relay-core/src/team-service.ts')).createTeamService : createTeamService;
+    if (root) {
+      expect(peerState).not.toBe(createBrokerState);
+      expect(peerService).not.toBe(createTeamService);
+    }
+    const open = (revision: string, recover = false) => {
+      const restore: typeof createBrokerState = recover ? peerState : createBrokerState;
+      const connect: typeof createTeamService = recover ? peerService : createTeamService;
       const now = () => 2000;
-      const state = createBrokerState({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
+      const state = restore({ initialState: saved, now, keepsAssociations: false, keepsSharing: false,
         onStateChange: async value => { saved = structuredClone(value); } });
       const host = { id: 'mac', installationId: 'mac', tasks: 1, providers: [], streams: new Map(), pending: new Map(), ready: true, controller: { revision } } as unknown as Host;
       state.hosts.set(host.id, host);
-      const { teams } = createTeamService({ brokerState: state, now, requireHost: () => host, options: { assistantGroups: () => [group()] },
+      const { teams } = connect({ brokerState: state, now, requireHost: () => host, options: { assistantGroups: () => [group()] },
         assertAssociationOpen: () => {}, associationSource: (_, providerId, nativeSessionId) => ({ controllerId: 'mac', providerId, nativeSessionId }),
         prefixRecords: () => [], rpc: (() => { throw new Error('Unexpected RPC'); }) as never, hostNotes: {} as never });
       return { state, teams, act: (action: string, generation: number, extra = {}) => changeHold(state, 'mac', { action, generation, ...extra }) };
@@ -350,25 +359,26 @@ describe('owner maintenance of Team writers', () => {
     expect(blocksInput(f.state, member, '{"type":"send_message"}')).toBe(true);
     expect(blocksInput(f.state, { ...member, nativeSessionId: 'other' }, '{"type":"send_message"}')).toBe(false);
     expect(blocksInput(f.state, member, '{"type":"interaction_response"}')).toBe(false);
-    const restored = open(old);
+    const restored = open(old, true);
     expect(JSON.stringify(await restored.teams.hostCall('mac', { action: 'poll' }))).not.toContain(claim.messageId);
     await expect(restored.teams.hostCall('mac', claim)).rejects.toThrow('maintenance');
     await expect(restored.act('cancel', 0)).rejects.toThrow('Refresh');
     await restored.act('cancel', 1);
-    await restored.teams.hostCall('mac', claim);
-    await expect(restored.teams.hostCall('mac', claim)).rejects.toThrow();
+    const claimed = await restored.teams.hostCall('mac', claim);
+    await expect(open(old).teams.hostCall('mac', claim)).resolves.toEqual(claimed);
   });
   it('lets a claimed turn settle once while draining and refuses fencing an unresolved claim', async () => {
     const { open, claim, saved } = await writer();
     const f = open(old);
     await f.teams.hostCall('mac', claim);
     await f.act('drain', 0);
+    await expect(open(old, true).teams.hostCall('mac', claim)).rejects.toThrow('maintenance');
     await expect(f.act('fence', 1, { localDrainConfirmed: true })).rejects.toThrow('Refresh');
     const { teamId, memberId } = claim;
     await f.teams.hostCall('mac', { ...claim, action: 'settle', outcome: 'accepted', acceptance: 'started' });
     const terminal = { action: 'sub_turn_end' as const, teamId, memberId, outcome: 'finished' as const, reportId: 'end1', tokens: 1234, text: 'Done' };
     await f.teams.hostCall('mac', terminal);
-    const recovered = open(old);
+    const recovered = open(old, true);
     await expect(recovered.teams.hostCall('mac', terminal)).resolves.toMatchObject({ duplicate: true });
     expect(saved().chains).toMatchObject([{ turns: 1, usage: { tokens: 1234 } }]);
     expect(recovered.teams.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234 });
@@ -381,11 +391,11 @@ describe('owner maintenance of Team writers', () => {
     await f.act('drain', 0);
     await expect(f.act('fence', 1)).rejects.toThrow('Refresh');
     await f.act('fence', 1, { localDrainConfirmed: true });
-    const rejoined = open(old);
+    const rejoined = open(old, true);
     await expect(rejoined.teams.hostCall('mac', { action: 'poll' })).rejects.toThrow('isolated');
     await expect(rejoined.act('release', 2, { targetRevision: old, localDrainConfirmed: true })).rejects.toThrow('Refresh');
     await expect(rejoined.act('release', 2, { targetRevision: next, localDrainConfirmed: true })).rejects.toThrow('Refresh');
-    await open(next).act('release', 2, { targetRevision: next, localDrainConfirmed: true });
+    await open(next, true).act('release', 2, { targetRevision: next, localDrainConfirmed: true });
     await expect(open(next).teams.hostCall('mac', { action: 'poll' })).resolves.toEqual([]);
     await expect(open(old).teams.hostCall('mac', { action: 'poll' })).rejects.toThrow('isolated');
   });

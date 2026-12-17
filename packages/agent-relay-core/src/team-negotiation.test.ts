@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { afterEach, expect, test } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAgentRemoteRelay, createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
-import { isTeam, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { isTeam, readTeamPollDelta, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { createHostBroker, type RemoteHostBrokerState } from './broker.js';
 import { memoryHostClient, relaySocket } from './test-utils/ws-relay-socket.js';
 import { type SavedTeam } from './team-delivery.js';
@@ -129,3 +129,67 @@ test('the Relay acknowledges bots when offered, and the Controller learns it fro
   expect(unoffered.tasks).toBe(false);
   await expect(unoffered.teamRequest({ action: 'task_status', owner: { providerId: 'codex', nativeSessionId: 'main' } })).rejects.toThrow('Update the Relay to use tasks.');
 }, 10000);
+
+test('the Relay answers a Controller that offered Team deltas with what changed since its cursor, over the real uplink (item 128)', async () => {
+  const current = await currentRelay(), url = await current.listen();
+  const connect = async (offer: { teamDeltas?: true }) => {
+    const host = createRemoteHostUplinkClient({ relay: createAgentRemoteRelay({ providers: [] }), url, installationId: 'controller', name: 'Host', remoteKey: 'key',
+      teamManagement: true, tasks: true, coordinatorProviders: ['codex'], ...offer, providers: [{ providerId: 'codex', displayName: 'Codex' }], resolveSession: () => undefined, control: () => ({ status: 200, body: '{}' }) });
+    close.push(() => host.close()); await host.ready; return host;
+  };
+  const offered = await connect({ teamDeltas: true });
+  expect(offered.teamDeltas).toBe(true);
+  const first = readTeamPollDelta(await offered.teamRequest({ action: 'poll', cursor: '' }))!;
+  expect(first).toMatchObject({ full: true, left: [], teams: [expect.objectContaining({ id: 'team' })] });
+  expect(isTeam(first.teams[0])).toBe(true);
+  const second = readTeamPollDelta(await offered.teamRequest({ action: 'poll', cursor: first.cursor }))!;
+  expect(second).toEqual({ cursor: expect.any(String), teams: [], left: [] });
+  // The same Team read by a full poll and by the first delta are the same.
+  expect(await offered.teamRequest({ action: 'poll' })).toEqual(first.teams);
+  await offered.close();
+  // A Controller that did not offer it is not told, and polls in full as before.
+  const unoffered = await connect({});
+  expect(unoffered.teamDeltas).toBe(false);
+  expect(Array.isArray(await unoffered.teamRequest({ action: 'poll' }))).toBe(true);
+}, 10000);
+
+test('a Controller that offers Team deltas to a Relay that predates them learns it from registration and keeps full polls (item 128)', async () => {
+  const f = await relayWithoutSuccession();
+  const relay = createAgentRemoteRelay({ providers: [] }); close.push(() => relay.close());
+  const host = createRemoteHostUplinkClient({ relay, url: f.url, installationId: 'controller', name: 'Host', remoteKey: 'key', teamManagement: true, teamDeltas: true, providers: [],
+    resolveSession: () => undefined, control: () => ({ status: 200, body: '{}' }), reconnectBaseDelayMs: 5, reconnectMaxDelayMs: 10 });
+  close.push(() => host.close()); await host.ready;
+  expect(host.teamDeltas).toBe(false);
+  expect(await host.teamRequest({ action: 'poll' })).toEqual([]);
+}, 10000);
+
+test('a committed claim survives a Relay restart and an old poller without reissuing an uncertain delivery', async () => {
+  const current = await currentRelay(), url = await current.listen();
+  const connect = async (modern: boolean) => {
+    const relay = createAgentRemoteRelay({ providers: [] });
+    const host = createRemoteHostUplinkClient({ relay, url, installationId: 'controller', name: 'Host', remoteKey: 'key',
+      teamManagement: true, tasks: true, coordinatorProviders: ['codex'], ...(modern ? { teamDeltas: true as const } : {}),
+      providers: [{ providerId: 'codex', displayName: 'Codex' }], resolveSession: () => undefined, control: () => ({ status: 200, body: '{}' }) });
+    close.push(async () => { await host.close(); await relay.close(); });
+    await host.ready;
+    return host;
+  };
+  const claim = { action: 'claim' as const, teamId: 'team', memberId: 'worker', messageId: 'message', expectedNativeSessionId: 'A' };
+  const writer = await connect(true);
+  const claimed = await writer.teamRequest(claim);
+  expect(claimed).toMatchObject({ status: 'dispatching', resolvedTarget: { nativeSessionId: 'A' } });
+  await writer.close();
+  current.restart();
+  const earlier = await connect(false);
+  expect(earlier.teamDeltas).toBe(false);
+  expect(await earlier.teamRequest({ action: 'poll' })).toMatchObject([{ messages: [{ status: 'dispatching' }] }]);
+  await earlier.close();
+  const recovered = await connect(true);
+  expect(await recovered.teamRequest(claim)).toEqual(claimed);
+  await recovered.teamRequest({ action: 'settle', teamId: 'team', memberId: 'worker', messageId: 'message', outcome: 'unknown' });
+  await recovered.close();
+  current.restart();
+  const rejoined = await connect(true);
+  await expect(rejoined.teamRequest(claim)).rejects.toThrow('already claimed');
+  expect(await rejoined.teamRequest({ action: 'poll' })).toMatchObject([{ messages: [{ status: 'unknown' }] }]);
+}, 10_000);

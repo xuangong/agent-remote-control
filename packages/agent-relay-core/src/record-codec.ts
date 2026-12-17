@@ -407,7 +407,7 @@ export function decodeHostedSnapshot(manifests: HostedManifest[], chunks: Hosted
     return tenant;
   });
   if (consumed.size !== records.size) invalid('orphan or unlisted record');
-  const state = validateRelayState(relay, auth);
+  const state = validateRelayState(relay, auth, true);
   // Re-encoding checks payload-derived identities, parent versions and complete coverage after the owning validators.
   // Identities are verified against the state as stored, not as loaded: loading drops and converts what an earlier build
   // wrote (Windows, bots, Teams, Call For Support state, handoff receipts), and the stored records still carry their bytes.

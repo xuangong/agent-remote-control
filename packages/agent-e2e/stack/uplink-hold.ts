@@ -4,7 +4,7 @@
  *
  * Contract. `startUplinkHold(target, holds)` listens on a free loopback port; `url` replaces the Relay's uplink address. Every connection is
  * passed to `target` with its path and authorization, and every frame both ways is passed on as it is, in order, except a frame from the
- * Controller for which `holds(text)` is true while the hold is on: such frames wait, in order, until `release()`. `close()` ends every connection.
+ * Controller matching `holds` or a frame from the Relay matching `holdsReply` while the hold is on: such frames wait, in order, until `release()`. `close()` ends every connection.
  */
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
@@ -15,7 +15,7 @@ export interface UplinkHold {
   close(): Promise<void>;
 }
 
-export async function startUplinkHold(target: string, holds: (text: string) => boolean): Promise<UplinkHold> {
+export async function startUplinkHold(target: string, holds: (text: string) => boolean, holdsReply?: (text: string) => boolean): Promise<UplinkHold> {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0, perMessageDeflate: false });
   await new Promise<void>((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
   const port = (server.address() as { port: number }).port;
@@ -30,7 +30,11 @@ export async function startUplinkHold(target: string, holds: (text: string) => b
       if (holding && !binary && holds(data.toString())) waiting.push(() => sendToRelay(data, binary));
       else sendToRelay(data, binary);
     });
-    relay.on('message', (data, binary) => { if (controller.readyState === WebSocket.OPEN) controller.send(data, { binary }); });
+    relay.on('message', (data, binary) => {
+      const send = () => { if (controller.readyState === WebSocket.OPEN) controller.send(data, { binary }); };
+      if (holding && !binary && holdsReply?.(data.toString())) waiting.push(send);
+      else send();
+    });
     const end = () => { controller.close(); relay.close(); };
     controller.on('close', end); relay.on('close', end);
     controller.on('error', end); relay.on('error', end);

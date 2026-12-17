@@ -1,6 +1,6 @@
 // The Team roster the page reads: tasks, rooms and bots' inboxes are Teams on the Relay, and the task directory, rooms and boards show them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { errorWords, RemoteTeamClient, watchList, withMessageKey } from '@orchardworks/agent-client';
+import { errorWords, listSignalsLive, RemoteTeamClient, watchList, watchListChanges, watchListSignalsLive, withMessageKey } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { Team } from '@orchardworks/agent-remote-protocol';
 import { workspaceFetch } from './workspace-access.js';
@@ -55,36 +55,43 @@ export function useTeamRoster({ baseUrl, enabled, teams, tasks, publish }: Input
   useEffect(() => {
     ++generation.current;
     if (!enabled) return;
-    let stopped = false, inFlight = false;
-    const load = async () => { if (stopped || inFlight || document.visibilityState === 'hidden') return; inFlight = true;
+    let stopped = false, inFlight = false, again = false;
+    // A change told while a read is out is read once more after it, since that read may have started before the change.
+    const load = async () => { if (stopped || document.visibilityState === 'hidden') return; if (inFlight) { again = true; return; } inFlight = true;
       let deadline: ReturnType<typeof setTimeout> | undefined;
       // A read given up at its deadline publishes nothing when it answers later: the next read takes a newer generation.
       const late = new Promise<never>((_, reject) => { deadline = setTimeout(() => { ++generation.current; reject(withMessageKey(new Error('Team service is unavailable.'), 'client.error.teamUnavailable')); }, ROSTER_READ_DEADLINE_MS); });
       try { await Promise.race([refresh(), late]); }
       catch (error) { if (!stopped) setLoadError(errorWords(error, t, 'team.team.operationFailed')); } finally { clearTimeout(deadline); inFlight = false; }
+      if (again && !stopped) { again = false; void load(); }
     };
     loader.current = load;
-    const unwatch = watchList(load);
-    return () => { stopped = true; ++generation.current; if (loader.current === load) loader.current = undefined; unwatch(); };
+    // A Relay that signals changes says when the roster changed; the periods below then stop (`signalled`).
+    const unwatch = watchList(load), unsignal = watchListChanges('teams', load);
+    return () => { stopped = true; ++generation.current; if (loader.current === load) loader.current = undefined; unwatch(); unsignal(); };
   }, [client, enabled, baseUrl]);
   // An open room changes as its members speak, and a question asked of a bot is waiting for its answer, so both are followed closely; otherwise the roster stays current twice a minute
   // instead of polling every few seconds on every open page.
   const boardShown = useSyncExternalStore(listener => { boardViewListeners.add(listener); return () => { boardViewListeners.delete(listener); }; }, () => boardViews > 0);
   const watching = boardShown || !!teams?.some(team => team.room?.state === 'open') || !!tasks?.some(team => team.status === 'active' && team.ask?.entries.some(entry => !entry.answer));
   const periods = useContext(TeamRefresh);
+  const signalled = useSyncExternalStore(watchListSignalsLive, listSignalsLive);
   useEffect(() => {
     if (!enabled) return;
     // A room just opened: refresh at once.
     if (watching) void loader.current?.();
+    // With change signals the roster is read when it changed, and never faster while the Relay is away.
+    if (signalled) return;
     const timer = setInterval(() => void loader.current?.(), watching ? periods.watchingMs : periods.idleMs);
     return () => clearInterval(timer);
-  }, [client, enabled, baseUrl, watching, periods]);
+  }, [client, enabled, baseUrl, watching, periods, signalled]);
   // A change the page sees on its shared feeds (a bot's turn began or ended, where it may have started or ended a sub-session) reads the roster again soon,
   // once for a burst of changes, instead of waiting for the next period.
   const soon = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(soon.current), []);
   const refreshSoon = useCallback(() => {
-    if (soon.current !== undefined) return;
+    // A Relay that signals changes says when the roster changed: a feed change needs no read of its own.
+    if (soon.current !== undefined || listSignalsLive()) return;
     soon.current = setTimeout(() => { soon.current = undefined; void loader.current?.(); }, TEAM_NUDGE_MS);
   }, []);
   return { loadError, refreshSoon };

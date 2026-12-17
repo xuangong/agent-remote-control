@@ -1,6 +1,7 @@
 import { isPreviewDomain, isStaticSiteFile, controllerContentSecurityPolicy, FILE_FRAME_PATH, fileFrameDocument, fileFrameHeaders, staticFileCacheControl } from '@orchardworks/agent-relay-core';
 import type { RelayEnvironment } from './relay-object.js';
 export { RelayObject } from './relay-object.js';
+import { callRelay } from './relay-call.js';
 
 export default {
   async fetch(request: Request, env: RelayEnvironment): Promise<Response> {
@@ -9,7 +10,7 @@ export default {
     const policy = controllerContentSecurityPolicy(controlOrigin, env.AGENT_REMOTE_PREVIEW_DOMAIN);
     const previewOrigin = new URL(env.AGENT_REMOTE_PREVIEW_URL || controlOrigin).origin;
     if (url.origin !== controlOrigin) {
-      if (url.origin === previewOrigin || isPreviewDomain(url.origin, env.AGENT_REMOTE_PREVIEW_DOMAIN, controlOrigin)) return env.RELAY.getByName('primary').fetch(request);
+      if (url.origin === previewOrigin || isPreviewDomain(url.origin, env.AGENT_REMOTE_PREVIEW_DOMAIN, controlOrigin)) return callRelay(env, request);
       return new Response(null, { status: 403 });
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && !request.headers.has('upgrade')) {
@@ -36,6 +37,6 @@ export default {
         return served;
       }
     }
-    return env.RELAY.getByName('primary').fetch(request);
+    return callRelay(env, request);
   },
 } satisfies ExportedHandler<RelayEnvironment>;

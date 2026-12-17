@@ -3,7 +3,7 @@ import { TeamBroker } from './teams.js';
 import { isChainAction, isMoveTarget, isPresenceActionRequest, isTeamAskRequest, isTeamCreate, isTeamAction } from '@orchardworks/agent-remote-protocol';
 import { SharingError } from './host-sharing.js';
 import { readBody, principal, type RouteGroup } from './request-input.js';
-import { json } from './http-replies.js';
+import { json, rawJson } from './http-replies.js';
 import { BrokerError, type Host } from './broker-types.js';
 import { type Access } from './access.js';
 import { type BrokerState } from './broker-state.js';
@@ -51,18 +51,7 @@ export function createTeamRoutes(ports: TeamRoutesPorts): RouteGroup {
     if (url.pathname === '/v1/remote/teams' || url.pathname === '/v1/remote/teams/create' || url.pathname === '/v1/remote/teams/ask' || url.pathname === '/v1/remote/teams/action') {
       requireOwner(subject);
       if (url.pathname === '/v1/remote/teams' && request.method === 'GET') {
-        try {
-          const visible = brokerState.teams.filter(team => hostAllowed(team.source.hostId, subject));
-          const current = visible.filter(team => !team.inbox || team.status === 'active');
-          // Active inboxes come first even for pages that predate board history.
-          const owners = new Set(current.flatMap(team => team.inbox ? [team.inbox.botId] : []));
-          const previous = visible.filter(team => team.status === 'archived' && team.inbox?.board && owners.has(team.inbox.botId));
-          const snapshots = previous.map(team => {
-            const view = teams.readForClient(team.id);
-            return { ...view, messages: [], inbox: { botId: view.inbox!.botId, board: view.inbox!.board } };
-          });
-          return json(200, { teams: [...current.map(team => teams.readForClient(team.id)), ...snapshots] });
-        }
+        try { return rawJson({ status: 200, body: teams.clientTeamsBody(team => hostAllowed(team.source.hostId, subject)) }); }
         catch (error) { return json(409, { error: error instanceof Error ? error.message : 'Team request failed.' }); }
       }
       if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });

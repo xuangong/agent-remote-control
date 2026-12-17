@@ -132,3 +132,22 @@ it('refreshes every 4 s while a bot\'s board is shown in its details, and twice 
   expect(await minute()).toBe(2);
   await unmount(view);
 });
+
+it('with change signals reads the roster when it changed, even with a room open, and not on feed nudges or every few seconds (item 128)', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  const { noteListSignals, notifyListsChanged, resetListSignals } = await import('@orchardworks/agent-client');
+  fixture.teams = [room('open')];
+  const view = await render(<Harness />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => { noteListSignals(true); await vi.advanceTimersByTimeAsync(0); });
+  fixture.lists = 0;
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(fixture.lists).toBe(0);
+  act(() => { nudge!(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(TEAM_NUDGE_MS); });
+  expect(fixture.lists).toBe(0);
+  await act(async () => { notifyListsChanged(['teams']); await vi.advanceTimersByTimeAsync(0); });
+  expect(fixture.lists).toBe(1);
+  resetListSignals();
+  await unmount(view);
+});

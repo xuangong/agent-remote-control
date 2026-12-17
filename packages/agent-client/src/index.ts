@@ -45,6 +45,7 @@ export { timelineEntryKey } from './replica/timeline-entry-key.js';
 export * from './page-lifecycle.js';
 export { watchPagePolling } from './client/page-polling.js';
 export { notifyFeedReopened, watchFeedReopen, watchFeedRefresh, watchList } from './client/feed-reopen.js';
+export { LIST_FALLBACK_MS, listSignalsLive, noteListSignals, notifyListsChanged, resetListSignals, watchListChanges, watchListSignalsLive, watchSignalledList } from './client/list-signals.js';
 export * from './device-store.js';
 export type { ResourceTransferOptions } from './client/resource-upload.js';
 export * from './client/image-upload.js';

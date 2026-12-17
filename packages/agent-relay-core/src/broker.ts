@@ -320,6 +320,19 @@ export function createHostBroker(options: HostBrokerOptions) {
     activeStreamCount,
     settled: brokerState.settled,
     visibleHosts,
+    /**
+     * What each list a page reads stands at, for the feed's change signals: the text of the Hosts' and relations' answers, the kept text of
+     * the Teams' answer (computed again only when a Team changed), and the committed records the chains' view is read from.
+     */
+    listFingerprints(subject: string) {
+      const own = owner(subject);
+      return {
+        hosts: [JSON.stringify(visibleHosts(subject))],
+        teams: own ? [teams.clientTeamsBody(team => hostAllowed(team.source.hostId, subject))] : [],
+        chains: own ? [brokerState.chains, brokerState.unattended, brokerState.library, brokerState.teams] : [],
+        relations: [JSON.stringify(this.sessionRelations(subject))],
+      };
+    },
     hasHost: (hostId: string) => brokerState.hosts.has(hostId),
     canAccessHost: hostAllowed,
     sessionStates, presence,

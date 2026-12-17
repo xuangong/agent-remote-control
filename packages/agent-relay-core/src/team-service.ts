@@ -126,7 +126,8 @@ export function createTeamService(ports: TeamServicePorts) {
       const sameLedgers = !ledgers || isDeepStrictEqual(ledgers.receipts, brokerState.chainReceipts ?? {}) &&
         isDeepStrictEqual(ledgers.chains, brokerState.chains ?? []) && isDeepStrictEqual(ledgers.unattended, brokerState.unattended ?? emptyUnattended());
       if (sameLedgers && (next === brokerState.teams || next.length === brokerState.teams.length && next.every((team, index) => team === brokerState.teams[index] || isDeepStrictEqual(team, brokerState.teams[index])))) return { value, unchanged: true, publish() {} };
-      const unchecked = next.filter(team => !brokerState.validTeams.has(team));
+      // A write answers for the Teams it changed: one kept invalid as stored (`team-quarantine.ts`) blocks only writes to itself.
+      const unchecked = next.filter(team => changed(team) && !brokerState.validTeams.has(team));
       const invalid = unchecked.find(team => !validSavedTeam(team));
       if (invalid) throw invalidTeamError(invalid);
       if (unchecked.some(team => teamMessageBudgetBytes(team) > 128 * 1024)) throw new Error('Team storage capacity reached.');

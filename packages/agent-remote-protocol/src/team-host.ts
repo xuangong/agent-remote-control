@@ -32,8 +32,12 @@ const BotCaller = Type.Object({ providerId: id, nativeSessionId: NativeSessionRe
 /** A message that crosses from one bot to another (bots design 3.4). */
 export const BOT_MESSAGE_LIMIT = 300;
 const BotText = Type.String({ minLength: 1, maxLength: BOT_MESSAGE_LIMIT });
+/** The longest cursor a Team poll carries. */
+export const TEAM_POLL_CURSOR_LIMIT = 128;
 export const TeamHostCall = Type.Union([
-  Type.Object({ action: Type.Literal('poll') }, object),
+  // cursor: only to a Relay that acknowledged teamDeltas in registered. The answer is then a `TeamPollDelta`: the Teams changed since the
+  // poll that returned this cursor and the ids that left; a cursor the Relay does not hold (empty, older, from before a restart) gets all of them.
+  Type.Object({ action: Type.Literal('poll'), cursor: Type.Optional(Type.String({ maxLength: TEAM_POLL_CURSOR_LIMIT })) }, object),
   Type.Object({ action: Type.Literal('read'), teamId: id, memberId: id }, object),
   Type.Object({ action: Type.Literal('presence'), teamId: id, memberId: id, activity: withFallback(enumOf('idle', 'busy', 'unknown'), 'unknown'),
     // A task worker's pending native interaction, which only the person answers.
@@ -255,5 +259,18 @@ export const TeamSeat = Type.Object({ teamId: id, source: TeamSource, member: Te
   ask: Type.Optional(Type.Object({ botId: BotId, mission: Type.Optional(BotMission), personality: Type.Optional(BotPersonality), style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), memory: Type.Optional(Type.Array(BotFact, { maxItems: 50 })) }, object)) }, object);
 export type TeamSeat = Static<typeof TeamSeat>;
 
+/**
+ * The answer to a poll with a cursor: the Teams that changed since the poll that returned `since` (each read on its own, as a full poll's are)
+ * and the ids that left; `full` when the Relay did not hold that cursor and `teams` is all of them.
+ */
+export interface TeamPollDelta { cursor: string; full?: true; teams: unknown[]; left: string[] }
+/** A delta answer's shape; its Teams are read one by one by the caller. */
+export const readTeamPollDelta = (value: unknown): TeamPollDelta | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const delta = value as Partial<TeamPollDelta>;
+  if (typeof delta.cursor !== 'string' || delta.cursor.length > TEAM_POLL_CURSOR_LIMIT || !Array.isArray(delta.teams) || !Array.isArray(delta.left) || !delta.left.every(id => typeof id === 'string')
+    || delta.full !== undefined && delta.full !== true) return undefined;
+  return { cursor: delta.cursor, ...(delta.full ? { full: true as const } : {}), teams: delta.teams, left: delta.left };
+};
 export const isTeamHostCall = (value: unknown): value is TeamHostCall => Value.Check(TeamHostCall, value);
 export const isTeamSeat = (value: unknown): value is TeamSeat => Value.Check(TeamSeat, value);

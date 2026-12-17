@@ -1462,7 +1462,10 @@ test.each(['claim-first', 'freeze-first'] as const)('serializes Team %s at the d
     const poll = await host.teamCall({action:'poll'});
     expect(poll.body[0].members[1].nativeSessionId).toBe('B');
     expect(poll.body[0].messages[0]).toMatchObject({status:'dispatching',resolvedTarget:ref('B')});
-    expect((await host.teamCall({...prefixTeamClaim,expectedNativeSessionId:'B'})).status).toBe(409);
+    // A claim sent again after a restart answers with the claim made for B; one for the session it moved from is refused.
+    expect(await host.teamCall({...prefixTeamClaim,expectedNativeSessionId:'B'})).toMatchObject({status:200,body:{status:'dispatching',resolvedTarget:ref('B')}});
+    expect((await host.teamCall({...prefixTeamClaim,expectedNativeSessionId:'A'})).status).toBe(409);
+    expect((await f.saved()).tenants[0]!.broker.teams![0]!.messages[0]).toMatchObject({status:'dispatching',resolvedTarget:ref('B')});
   }
 }, 10000);
 test.each(['unknown', 'accepted', 'queued'] as const)('blocks Team %s receipts at their actual recipient before Relay freezing', async state => {

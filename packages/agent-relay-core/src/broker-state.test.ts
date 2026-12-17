@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBrokerState } from './broker-state.js';
+import { clearTeamQuarantine } from './team-quarantine.js';
 import { BrokerError, type Host, type RemoteHostBrokerState } from './broker-types.js';
 
 const NOW = 1_000;
@@ -35,8 +36,21 @@ describe('BrokerState loading', () => {
     expect(state.chains).toEqual([expect.objectContaining({ cause: 'routine' })]);
   });
 
-  it('refuses saved Teams that are not valid', () => {
-    expect(() => stateWith({ initialState: saved({ teams: [{ id: 'not a team' } as never] }) })).toThrow('Invalid saved Teams.');
+  it('refuses a saved Team that is no Team record at all', () => {
+    expect(() => stateWith({ initialState: saved({ teams: [{ title: 'no id' } as never] }) })).toThrow('Invalid saved Teams.');
+  });
+
+  it('keeps a saved Team this Relay holds invalid as stored, logs it once by id and field, and loads the account', () => {
+    clearTeamQuarantine();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const invalid = { id: 'kept-invalid', title: 'Board over its cap', messages: 'not a list' };
+      const state = stateWith({ initialState: saved({ teams: [invalid as never] }) });
+      expect(state.teams).toEqual([invalid]);
+      stateWith({ initialState: saved({ teams: [structuredClone(invalid) as never] }) });
+      expect(logged.mock.calls.map(call => JSON.parse(String(call[0])))).toEqual([{ event: 'relay_team_quarantined', teamId: 'kept-invalid', problem: expect.any(String) }]);
+      expect(String(logged.mock.calls[0]![0])).not.toContain('Board over its cap');
+    } finally { logged.mockRestore(); clearTeamQuarantine(); }
   });
 });
 

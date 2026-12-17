@@ -10,7 +10,7 @@ import { createJournalConnection, isJournalHostMessage } from './journal-uplink.
 import { createRequestLegs } from './request-legs.js';
 import { diagnosticOperation, diagnosticCloseReason } from './host-diagnostics.js';
 import { BrokerError, type DeviceCredential, type Host, type HostBrokerOptions, type RpcResponse } from './broker-types.js';
-import { type BrokerState } from './broker-state.js';
+import { persistedHost, type BrokerState } from './broker-state.js';
 import { type RelayIds } from './relay-ids.js';
 import { type HostViews } from './host-views.js';
 import { type Expiry } from './credential-expiry.js';
@@ -78,6 +78,8 @@ export interface HostSessionGrants {
   controlRequested?: boolean;
   /** The Controller answers a session's file reads before the session's stream is open (`earlyFileReads=1`). */
   earlyFileReadsRequested?: boolean;
+  /** The Controller sends Team polls with a cursor and reads what changed since (`teamDeltas=1`). */
+  teamDeltasRequested?: boolean;
 }
 
 export interface HostSessionPorts {
@@ -200,7 +202,7 @@ export function createHostSession(ports: HostSessionPorts) {
     host.streams.clear();
   }
   function register(socket: RelaySocket, credential: DeviceCredential, context: BrokerRequestContext, credentialHash: string, grants: HostSessionGrants) {
-    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false, earlyFileReadsRequested = false } = grants;
+    const { enrollmentRequested, teamRequested = false, statesRequested = false, successionRequested = false, tasksRequested = false, statusRequested = false, summaryRequested = false, incidentsRequested = false, maintenanceRequested = false, endProgramRequested = false, outboxRequested = false, journalRequested = 0, journalStartRequested = false, shownRequested = false, warmRequested = false, presenceActionsRequested = false, residentBudgetRequested = false, controlRequested = false, earlyFileReadsRequested = false, teamDeltasRequested = false } = grants;
     let host: Host | undefined;
     let pendingCredential: {hash: string; value: DeviceCredential} | undefined;
     let issuing: Promise<void> | undefined;
@@ -258,7 +260,7 @@ export function createHostSession(ports: HostSessionPorts) {
           send: message => send(journalHost, message), diagnostic: (event, details) => diagnostic(journalHost, { event, ...details }),
           published: (sessionKey, result) => journalPublished(journalHost.id, sessionKey, result) })
         : undefined;
-      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION, ...(journalStartRequested ? { journalStart: 1 as const } : {}) } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat: { intervalMs: heartbeat.intervalMs, timeoutMs: heartbeat.timeoutMs }, tunnelToken: host.tunnelToken });
+      send(host, { uplinkVersion: 2, type: 'registered', ...(statesRequested ? { sessionStates: statesRequested } : {}), ...(host.outbox === 1 ? { outbox: 1 as const } : {}), ...(controlRequested ? { control: 1 as const } : {}), ...(host.journal ? { journal: JOURNAL_VERSION, ...(journalStartRequested ? { journalStart: 1 as const } : {}) } : {}), ...(host.teamSuccession === 1 ? { teamSuccession: 1 } : {}), ...(teamRequested && teamDeltasRequested ? { teamDeltas: 1 as const } : {}), ...(host.tasks === 1 ? { tasks: 1 as const } : {}), ...(host.teamManagement ? {teamManagement: true} : {}), hostId: host.id, ...(host.successionEnrollmentVersion && options.successionEnrollment ? { successionEnrollment: options.successionEnrollment, ...(host.successionEnrollmentVersion !== 1 ? { successionEnrollmentVersion: host.successionEnrollmentVersion } : {}) } : {}), pairingPurpose: host.pairingPurpose ?? (host.gatewayKeyRequested ? 'gateway-setup' : 'host-only'), heartbeat: { intervalMs: heartbeat.intervalMs, timeoutMs: heartbeat.timeoutMs }, tunnelToken: host.tunnelToken });
       if (retired || host.socket !== socket) return;
       host.ready = true; host.offlineAt = undefined; host.reconnectUntil = undefined;
       for (const arrived of [...arrivals.get(host.id) ?? []]) arrived();
@@ -324,6 +326,7 @@ export function createHostSession(ports: HostSessionPorts) {
         if (credential.requiresRotation && !message.credentialRotation) return closeConnection(1008, 'Update Agent Host to enroll this device');
         registration = brokerState.commit(draft => {
           if (brokerState.keys.get(credentialHash) !== credential || credential.claimedAt !== undefined || credential.expires <= now() || (credential.installationId && credential.installationId !== message.installationId)) throw new BrokerError(401, 'device_revoked', 'Registration is not authorized');
+          const keysBefore = JSON.stringify(draft.keys), pairingsBefore = JSON.stringify(draft.pairings ?? []);
           const savedCredential = draft.keys.find(([hash]) => hash === credentialHash)![1];
           savedCredential.installationId = message.installationId;
           if (accountBacked && invitation) savedCredential.claimedAt = now();
@@ -368,7 +371,10 @@ export function createHostSession(ports: HostSessionPorts) {
           if (recovery) for (const item of draft.pairings ?? []) {
             if (item.recovery?.hostId === recovery.hostId && item.usedAt === undefined) item.revokedAt ??= now();
           }
-          return { value: undefined, publish() {
+          // A Host that registers again with what it registered before (a reconnect after a dropped socket or a Relay restart) changes
+          // nothing the Relay keeps: its connection is attached without a write.
+          const unchanged = !!existing && isDeepStrictEqual(persistedHost(existing), persistedHost(next)) && JSON.stringify(draft.keys) === keysBefore && JSON.stringify(draft.pairings ?? []) === pairingsBefore;
+          const publish = () => {
             Object.assign(credential, savedCredential);
             brokerState.pairings = draft.pairings ?? [];
             for (const hash of brokerState.keys.keys()) if (!draft.keys.some(([saved]) => saved === hash)) brokerState.keys.delete(hash);
@@ -383,7 +389,9 @@ export function createHostSession(ports: HostSessionPorts) {
                 registered();
               }
             }
-          } };
+          };
+          if (unchanged) { publish(); return { value: undefined, unchanged: true as const, publish() {} }; }
+          return { value: undefined, publish };
         });
         try { await registration; } finally { registration = undefined; }
         if (accountBacked && message.credentialRotation && credential.kind !== 'device') await issueCredential(invitation);

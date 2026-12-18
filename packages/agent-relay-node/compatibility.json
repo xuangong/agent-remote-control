@@ -92,6 +92,7 @@
         "packages/agent-provider-sdk/vitest.config.ts",
         "packages/agent-relay-cloudflare/.dev.vars.example",
         "packages/agent-relay-cloudflare/README.md",
+        "packages/agent-relay-cloudflare/bench",
         "packages/agent-relay-cloudflare/package.json",
         "packages/agent-relay-cloudflare/scripts",
         "packages/agent-relay-cloudflare/src",
@@ -198,7 +199,7 @@
         "packages/codex-daemon-client/tsconfig.test.json",
         "packages/codex-daemon-client/vitest.config.ts"
       ],
-      "digest": "sha256:98ffef3cfd12d8fb2bb834f6e9010ee20d868c628e771c2b4881f2f7338a9004"
+      "digest": "sha256:3efb7e212b4ebb18f12785a448196c39390e13e5a0c592e638131b7360a7ca67"
     }
   },
   "providers": [

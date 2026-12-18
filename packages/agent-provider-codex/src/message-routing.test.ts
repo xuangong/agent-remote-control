@@ -49,16 +49,22 @@ const input = (text: string) => [{ type: 'text', text, text_elements: [] }];
 describe('Codex steer refusal at the turn boundary through the operation cache', () => {
   it.each([
     ['refusal first', -32602, 'started'],
-    ['idle before refusal, completion after', -32602, 'unknown'],
+    ['idle before refusal, completion after', -32602, 'started'],
     ['completion before refusal', -32602, 'started'],
     ['ambiguous refusal', -32603, 'unknown'],
+    ['newer turn already completed', -32602, 'unknown'],
+    ['active then idle', -32602, 'unknown'],
+    ['different turn then idle', -32602, 'unknown'],
     ['newer turn before refusal', -32602, 'unknown'],
   ] as const)('%s returns %s as a native error and yields %s', async (order, code, outcome) => {
     const complete = () => h.notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
     const h = await harness(() => {
       if (order === 'idle before refusal, completion after') h.notify('thread/status/changed', { status: { type: 'idle' } });
       if (order === 'completion before refusal') complete();
-      if (order === 'newer turn before refusal') h.notify('turn/started', { turn: { id: 'newer-turn' } });
+      if (order === 'active then idle') h.notify('thread/status/changed', { status: { type: 'active', activeFlags: [] } });
+      if (order === 'different turn then idle' || order.startsWith('newer turn')) h.notify('turn/started', { turn: { id: 'newer-turn' } });
+      if (order.endsWith('then idle')) h.notify('thread/status/changed', { status: { type: 'idle' } });
+      if (order === 'newer turn already completed') h.notify('turn/completed', { turn: { id: 'newer-turn', status: 'completed' } });
       throw new NativeFailure('no active turn to steer', code);
     });
     const cache = createOperationCache({ now: () => 1000 });
@@ -67,21 +73,28 @@ describe('Codex steer refusal at the turn boundary through the operation cache',
     try {
       await h.session.sendMessage('Synthetic opening');
       let dispatchError: unknown;
-      const receipt = cache.execute({
+      let dispatches = 0;
+      const submit = () => cache.execute({
         operationId, scope: 'test-host', target: 'codex:thread', kind: 'send_message', parameters: { text, delivery: null },
       }, {
         dispatch: async () => {
+          dispatches += 1;
           try { return { inputAcceptance: await h.session.sendMessage(text, { inputId: operationId }) }; }
           catch (error) { dispatchError = error; throw error; }
         },
       });
-      if (outcome === 'started') {
-        await expect(receipt).resolves.toEqual({ inputAcceptance: { disposition: 'started' } });
-      } else {
-        await expect(receipt).rejects.toMatchObject({ code: 'operation_outcome_unknown' });
-        expect(dispatchError).toMatchObject({ code, message: 'no active turn to steer' });
-      }
+      const verifyReceipt = async () => {
+        if (outcome === 'started') {
+          await expect(submit()).resolves.toEqual({ inputAcceptance: { disposition: 'started' } });
+        } else {
+          await expect(submit()).rejects.toMatchObject({ code: 'operation_outcome_unknown' });
+          expect(dispatchError).toMatchObject({ code, message: 'no active turn to steer' });
+        }
+      };
+      await verifyReceipt();
       if (order !== 'completion before refusal') complete();
+      await verifyReceipt();
+      expect(dispatches).toBe(1);
       const calls = h.requests.filter(row => row.params.clientUserMessageId === operationId);
       expect(calls.map(row => row.method)).toEqual(outcome === 'started' ? ['turn/steer', 'turn/start'] : ['turn/steer']);
       expect(calls[0]?.params.expectedTurnId).toBe('turn-1');

@@ -176,6 +176,8 @@ export class CodexAppServerSession implements AgentSession {
   private runtimeRevision = 0;
   private settingsRevision = 0;
   private statusRevision = 0;
+  // Idle can precede completion. Remember intervening activity even if it has already ended.
+  private activityRevision = 0;
   private nativeTurnRevision = 0;
   private readonly observedTurnIds = new Set<string>();
   private planningModes: CodexPlanningModes | undefined;
@@ -780,14 +782,16 @@ export class CodexAppServerSession implements AgentSession {
       let expectedTurnId = this.activeTurnId;
       for (let attempt = 0; ; attempt += 1) {
         const revision = this.statusRevision;
+        const activity = this.activityRevision;
         try {
           return await this.steerTurn(input, expectedTurnId, options);
         } catch (error) {
           if (!(error instanceof CodexAppServerRpcError) || error.code !== -32602) throw error;
           this.assertMessageReady();
+          if (this.activityRevision !== activity) throw error;
           if (error.message === 'no active turn to steer') {
             // A native rejection confirms non-delivery, but a newer turn notification wins.
-            if (this.activeTurnId && (this.activeTurnId !== expectedTurnId || this.statusRevision !== revision)) throw error;
+            if (this.activeTurnId && this.activeTurnId !== expectedTurnId) throw error;
             if (this.runtimeStatus === 'failed' || this.runtimeStatus === 'closed'
               || (this.statusRevision !== revision && this.runtimeStatus !== 'idle')) throw error;
             this.activeTurnId = undefined;
@@ -1327,6 +1331,7 @@ export class CodexAppServerSession implements AgentSession {
     const threadId = readString(response.thread.id);
     if (!threadId) throw new Error(`Codex ${method} returned no thread id`);
     this.communicationHistory.rememberThread(response.thread);
+    this.activityRevision += 1;
     this.threadId = threadId;
     if (this.ownsRuntime) this.runtime.registerRoot(threadId);
     this.applyThreadSettings({ ...response.thread, ...response, sandboxPolicy: response.sandbox ?? response.thread.sandboxPolicy,
@@ -1491,6 +1496,7 @@ export class CodexAppServerSession implements AgentSession {
     if (observation.event.type === 'turn_started') {
       this.usageLimit = undefined;
       this.latestFailure = undefined;
+      this.activityRevision += 1;
       this.activeTurnId = observation.event.turnId;
       this.statusRevision += 1;
       this.runtimeStatus = 'running';
@@ -1563,6 +1569,7 @@ export class CodexAppServerSession implements AgentSession {
     if (!this.ownsRuntime && method === 'thread/started' && isRecord(params) && isRecord(params.thread) && params.thread.id === this.threadId) {
       if (!this.ownsRuntime) {
         this.inputCapabilitiesRevision += 1;
+        this.activityRevision += 1;
         this.acceptsDirectInput = params.thread.canAcceptDirectInput === true;
         this.runtimeStatus = readThreadRuntimeStatus(params.thread.status) ?? this.runtimeStatus;
         if (this.runtimeStatus !== 'closed') this.restoreInteractions();
@@ -1584,6 +1591,7 @@ export class CodexAppServerSession implements AgentSession {
       if (!status) return true;
       const wasClosed = this.runtimeStatus === 'closed';
       this.statusRevision += 1;
+      if (status !== 'idle') this.activityRevision += 1;
       this.runtimeStatus = status;
       if (status === 'closed' && !this.ownsRuntime) {
         this.inputCapabilitiesRevision += 1;

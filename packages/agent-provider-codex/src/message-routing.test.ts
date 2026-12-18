@@ -1,4 +1,5 @@
 import readline from 'node:readline';
+import { createOperationCache } from '@orchardworks/agent-session-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CodexAppServerProvider } from './provider.js';
 import { createFakeChildProcess } from './test-utils/fake-child.js';
@@ -28,7 +29,7 @@ async function harness(steer: (expected: string, attempt: number) => unknown | P
           : request.method === 'skills/list' ? { data: [] }
           : request.method === 'model/list' ? { data: [{ model: 'model' }] }
           : request.method === 'collaborationMode/list' ? { data: [{ mode: 'plan', model: 'model' }, { mode: 'default', model: 'model' }] }
-          : request.method === 'turn/start' ? { turn: { id: `turn-${++turns}` } }
+          : request.method === 'turn/start' ? { turn: { id: `turn-${++turns}`, status: 'inProgress' } }
           : request.method === 'turn/steer' ? await steer(String(request.params.expectedTurnId), ++steers)
           : {};
         child.stdout.write(`${JSON.stringify({ id: request.id, result })}\n`);
@@ -44,6 +45,50 @@ async function harness(steer: (expected: string, attempt: number) => unknown | P
   return { session, requests, notify, nativeRequest, nativeResponses };
 }
 const input = (text: string) => [{ type: 'text', text, text_elements: [] }];
+
+describe('Codex steer refusal at the turn boundary through the operation cache', () => {
+  it.each([
+    ['refusal first', -32602, 'started'],
+    ['idle before refusal, completion after', -32602, 'unknown'],
+    ['completion before refusal', -32602, 'started'],
+    ['ambiguous refusal', -32603, 'unknown'],
+    ['newer turn before refusal', -32602, 'unknown'],
+  ] as const)('%s returns %s as a native error and yields %s', async (order, code, outcome) => {
+    const complete = () => h.notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    const h = await harness(() => {
+      if (order === 'idle before refusal, completion after') h.notify('thread/status/changed', { status: { type: 'idle' } });
+      if (order === 'completion before refusal') complete();
+      if (order === 'newer turn before refusal') h.notify('turn/started', { turn: { id: 'newer-turn' } });
+      throw new NativeFailure('no active turn to steer', code);
+    });
+    const cache = createOperationCache({ now: () => 1000 });
+    const operationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const text = 'Synthetic follow-up';
+    try {
+      await h.session.sendMessage('Synthetic opening');
+      let dispatchError: unknown;
+      const receipt = cache.execute({
+        operationId, scope: 'test-host', target: 'codex:thread', kind: 'send_message', parameters: { text, delivery: null },
+      }, {
+        dispatch: async () => {
+          try { return { inputAcceptance: await h.session.sendMessage(text, { inputId: operationId }) }; }
+          catch (error) { dispatchError = error; throw error; }
+        },
+      });
+      if (outcome === 'started') {
+        await expect(receipt).resolves.toEqual({ inputAcceptance: { disposition: 'started' } });
+      } else {
+        await expect(receipt).rejects.toMatchObject({ code: 'operation_outcome_unknown' });
+        expect(dispatchError).toMatchObject({ code, message: 'no active turn to steer' });
+      }
+      if (order !== 'completion before refusal') complete();
+      const calls = h.requests.filter(row => row.params.clientUserMessageId === operationId);
+      expect(calls.map(row => row.method)).toEqual(outcome === 'started' ? ['turn/steer', 'turn/start'] : ['turn/steer']);
+      expect(calls[0]?.params.expectedTurnId).toBe('turn-1');
+      expect(h.requests.filter(row => row.method === 'turn/start')).toHaveLength(outcome === 'started' ? 2 : 1);
+    } finally { await cache.close(); }
+  });
+});
 
 describe('Codex immediate message delivery', () => {
   it.each(['sendMessage', 'steer'] as const)('settles %s input only after its exact native user-message echo', async method => {

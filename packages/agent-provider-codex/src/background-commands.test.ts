@@ -81,3 +81,40 @@ it('falls back only after an explicit parameter rejection and stops listing on a
   expect(list).toHaveBeenCalledTimes(1);
   expect(tasks.tasks()).toEqual([]);
 });
+
+it('does not probe an unavailable list again on shared resume or later turns, but rechecks on a new transport', async () => {
+  const list = vi.fn()
+    .mockRejectedValueOnce(new CodexAppServerRpcError('Invalid request: unknown variant `thread/backgroundTerminals/list`, expected one of `initialize`', -32600, null))
+    .mockResolvedValue({ data: [terminal] });
+  const { tasks, send } = setup(list);
+  expect(await tasks.hasLoadedTerminals()).toBe(false);
+  await tasks.restore([], true);
+  send('item/started', started);
+  send('rawResponseItem/completed', output);
+  await send('turn/completed', {});
+  expect(tasks.tasks()).toEqual([]);
+  expect(list).toHaveBeenCalledTimes(1);
+  tasks.invalidate();
+  await tasks.restore([], true);
+  expect(tasks.tasks()).toMatchObject([{ status: 'running', title: terminal.command }]);
+});
+
+it('does not confuse a thread that has not loaded with a missing terminal method', async () => {
+  const list = vi.fn().mockRejectedValueOnce(new CodexAppServerRpcError('thread not found: thread', -32600, null))
+    .mockResolvedValue({ data: [terminal] });
+  const { tasks } = setup(list);
+  expect(await tasks.hasLoadedTerminals()).toBe(false);
+  await tasks.restore([], true);
+  expect(tasks.count).toBe(1);
+});
+
+it('retries an unsupported raw events parameter once, without dropping required settings or replaying ambiguous failures', async () => {
+  const params = { cwd: '/here', sandbox: 'read-only', config: { 'features.shell_tool': false } };
+  const request = vi.fn().mockRejectedValueOnce(new CodexAppServerRpcError('thread/start.experimentalRawEvents requires experimentalApi capability', -32600, null))
+    .mockResolvedValueOnce({ thread: { id: 'legacy' } });
+  await expect(openCodexThread({ request }, 'thread/start', params)).resolves.toMatchObject({ thread: { id: 'legacy' } });
+  expect(request.mock.calls).toEqual([['thread/start', { ...params, experimentalRawEvents: true }], ['thread/start', params]]);
+  request.mockRejectedValueOnce(new CodexAppServerRpcError('unexpected error after experimentalRawEvents', -32600, null));
+  await expect(openCodexThread({ request }, 'thread/start', params)).rejects.toThrow('unexpected error');
+  expect(request).toHaveBeenCalledTimes(3);
+});

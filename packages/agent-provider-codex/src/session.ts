@@ -134,7 +134,7 @@ export class CodexAppServerSession implements AgentSession {
   private readonly nativeSettingsObservers = new Set<(settings: CodexEvidenceSettings) => void>();
 
   private readonly background = new BackgroundCommands(
-    cursor => this.transport.request('thread/backgroundTerminals/list', { threadId: this.threadId, ...(cursor ? { cursor } : {}) }, 2000),
+    (cursor, limit) => this.transport.request('thread/backgroundTerminals/list', { threadId: this.threadId, ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }, 2000),
     () => {
       this.nativeEvidence.invalidate();
       if (this.ready && !this.disposed) this.emitRuntimeUpdate();
@@ -725,8 +725,7 @@ export class CodexAppServerSession implements AgentSession {
     // On a loaded thread even a default feature override can reset the native terminal manager.
     // Keep its existing settings when rejoining it, but never omit required Host, tool or role configuration.
     const rejoin = recoveryPlan && !extensions.execution && !bridged.registration && !Object.keys(host.config).length
-      && await transport.request('thread/backgroundTerminals/list', { threadId: handle.sessionId, limit: 1 }, 2000)
-        .then(page => isRecord(page) && Array.isArray(page.data) && page.data.length > 0, () => false);
+      && await session.background.hasLoadedTerminals();
     const resumeThread = (servers?: Record<string, unknown>) => transport.request('thread/resume', {
       threadId: handle.sessionId,
       excludeTurns: !hydrateEmpty,

@@ -8,9 +8,17 @@ export async function openCodexThread(transport: Pick<CodexAppServerTransport, '
   if (method === 'thread/fork') return transport.request(method, params);
   try { return await transport.request(method, { ...params, experimentalRawEvents: true }); }
   catch (error) {
-    if (!(error instanceof CodexAppServerRpcError && error.code === -32602 && error.message.includes('experimentalRawEvents'))) throw error;
+    if (!(error instanceof CodexAppServerRpcError && error.message.includes('experimentalRawEvents')
+      && (error.code === -32602 || error.code === -32600 && /unknown field|requires experimentalApi capability/.test(error.message)))) throw error;
     return transport.request(method, params);
   }
+}
+
+// Some app-servers reject an unknown method while decoding the request enum, before JSON-RPC dispatch.
+function unsupportedList(error: unknown): boolean {
+  return isRecord(error) && (error.code === -32601 || error.code === -32600 && typeof error.message === 'string'
+    && (error.message.startsWith('Invalid request: unknown variant `thread/backgroundTerminals/list`')
+      || error.message.startsWith('thread/backgroundTerminals/list requires experimentalApi capability')));
 }
 
 type Start = { processId: string; turnId: string | undefined; yielded?: boolean; startedAt: string };
@@ -28,7 +36,7 @@ export class BackgroundCommands {
   private discoverOnIdle = false;
 
   constructor(
-    private readonly list: (cursor?: string) => Promise<unknown>,
+    private readonly list: (cursor?: string, limit?: number) => Promise<unknown>,
     private readonly changed: () => void,
     private readonly now: () => number,
   ) {}
@@ -37,6 +45,18 @@ export class BackgroundCommands {
   get busy(): boolean { return this.running.size > 0 || !!this.finished; }
   tasks(): AgentBackgroundTask[] {
     return [...this.running.values(), ...this.ended].slice(0, 50).map(task => ({ ...task }));
+  }
+
+  /** The optional check before a shared resume uses the same capability as the subsequent snapshot. */
+  async hasLoadedTerminals(): Promise<boolean> {
+    if (this.unsupported) return false;
+    try {
+      const page = await this.list(undefined, 1);
+      return isRecord(page) && Array.isArray(page.data) && page.data.length > 0;
+    } catch (error) {
+      if (unsupportedList(error)) this.unsupported = true;
+      return false;
+    }
   }
 
   invalidate(): void {
@@ -48,6 +68,7 @@ export class BackgroundCommands {
 
   /** A snapshot can prove an exit missed while disconnected, but never announces historical commands as new results. */
   restore(items: Iterable<unknown>, idle: boolean): Promise<void> {
+    if (this.unsupported) return Promise.resolve();
     this.invalidate();
     for (const item of items) if (isRecord(item)) this.complete(item);
     this.discoverOnIdle = !idle;
@@ -137,7 +158,7 @@ export class BackgroundCommands {
       } while (cursor);
     } catch (error) {
       if (revision !== this.revision) return;
-      if (isRecord(error) && error.code === -32601) this.unsupported = true;
+      if (unsupportedList(error)) this.unsupported = true;
       if (!restoring) return;
       found.clear();
     } finally {

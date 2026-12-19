@@ -4,6 +4,7 @@ import { CodexAppServerProvider } from './provider.js';
 import { createFakeChildProcess } from './test-utils/fake-child.js';
 
 async function harness(sharedProvider?: CodexAppServerProvider, process = createFakeChildProcess(), savedThreads: Record<string, unknown>[] = []) {
+  const terminals = new Map<string, unknown[]>();
   const requests: Array<{ id: number; method: string; params: Record<string, unknown> }> = [];
   const replies: Array<Record<string, unknown>> = [];
   const readReply: { beforeReply?: () => void } = {};
@@ -21,6 +22,7 @@ async function harness(sharedProvider?: CodexAppServerProvider, process = create
       requests.push(message);
       if (message.method === 'thread/turns/list') { write({ id: message.id, error: { code: -32601, message: 'Method not found' } }); continue; }
       let result: unknown = { data: [] };
+      if (message.method === 'thread/backgroundTerminals/list') result = { data: terminals.get(message.params.threadId) ?? [] };
       if (message.method === 'model/list') result = { data: [{ model: 'codex', displayName: 'Codex' }, { model: 'alternative', displayName: 'Alternative' }] };
       if (message.method === 'configRequirements/read') result = { requirements: null };
       if (message.method === 'thread/start') result = { thread: { id: 'parent' }, cwd: '/workspace', model: 'codex' };
@@ -46,7 +48,7 @@ async function harness(sharedProvider?: CodexAppServerProvider, process = create
     threadId: parentId, turnId, item: { type: 'collabAgentToolCall', id: callId, tool, status: 'completed', senderThreadId: parentId,
       receiverThreadIds: [id], prompt: 'Inspect code', agentsStates: { [id]: { status: 'running', message: null } } },
   });
-  return { process, provider, parent, notify, addChild, spawn, write, requests, replies, threads, readReply };
+  return { process, provider, parent, terminals, notify, addChild, spawn, write, requests, replies, threads, readReply };
 }
 
 async function observations(session: { observe(): AsyncIterable<unknown> }, count: number) {
@@ -486,5 +488,27 @@ it('restores the live run clock from the thread and retires it only when that ch
     h.notify('turn/completed', { threadId: 'child', turn: { id: 'run', status: 'completed', items: [] } });
     await expect.poll(current).toMatchObject({ status: 'idle' });
     expect((await current())?.activeRun).toBeUndefined();
+  } finally { await h.parent.dispose(); }
+});
+
+it('keeps a child working for its own terminal until its original exit, even without raw events', async () => {
+  const h = await harness();
+  try {
+    h.addChild();
+    h.spawn();
+    await expect.poll(async () => (await h.parent.runtimeInfo()).childSessions?.length).toBe(1);
+    const child = await h.provider.openChildSession('parent', 'child');
+    const item = { type: 'commandExecution', id: 'shell', source: 'unifiedExecStartup', command: 'sleep 30', processId: '43' };
+    h.terminals.set('child', [{ itemId: item.id, processId: item.processId, command: item.command }]);
+    h.notify('item/started', { threadId: 'child', turnId: 'child-turn', item: { ...item, status: 'inProgress' } });
+    h.notify('thread/status/changed', { threadId: 'child', status: { type: 'idle' } });
+    h.notify('turn/completed', { threadId: 'child', turn: { id: 'child-turn', status: 'completed' } });
+    await expect.poll(async () => (await child.runtimeInfo()).status).toBe('idle');
+    expect((await child.runtimeInfo()).backgroundTasks).toMatchObject([{ title: item.command, status: 'running' }]);
+    expect((await h.parent.runtimeInfo()).backgroundTasks).toBeUndefined();
+    expect((await h.parent.runtimeInfo()).childSessions).toMatchObject([{ status: 'running' }]);
+    h.notify('item/completed', { threadId: 'child', turnId: 'child-turn', item: { ...item, status: 'completed', exitCode: 0 } });
+    await expect.poll(async () => (await h.parent.runtimeInfo()).childSessions?.[0]?.status).toBe('idle');
+    expect((await child.runtimeInfo()).backgroundTasks).toMatchObject([{ status: 'completed' }]);
   } finally { await h.parent.dispose(); }
 });

@@ -12,6 +12,7 @@ import {
   type AgentProviderNativeEvidence, type AgentSessionNativeEvidence, type AgentSessionTool, type AgentSessionToolNamespace,
 } from '@orchardworks/agent-provider-sdk';
 import { CodexAppServerRpcError, type CodexAppServerTransport } from './app-server-transport.js';
+import { openCodexThread } from './background-commands.js';
 import { executionConfig } from './host-access.js';
 import { initializeCodexTransport } from './initialize.js';
 import { isRecord, readString } from './native.js';
@@ -129,7 +130,7 @@ export class CodexProviderNativeEvidence implements AgentProviderNativeEvidence 
     let nativeId: string | undefined;
     try {
       await initializeCodexTransport(transport);
-      let response = await transport.request('thread/start', { cwd,
+      let response = await openCodexThread(transport, 'thread/start', { cwd,
         ...(instructions ? { developerInstructions: instructions } : {}),
         ...(dynamicTools ? { dynamicTools } : {}),
         ...(source ? { model: source.model, modelProvider: source.modelProvider } : {}),
@@ -192,7 +193,7 @@ interface SessionPorts {
   nativeId(): string | undefined;
   cwd(): string | undefined;
   readable(): boolean;
-  localReadiness(): Pick<AgentNativeReadiness, 'idle' | 'pendingInputs' | 'pendingInteractions'>;
+  localReadiness(): Pick<AgentNativeReadiness, 'idle' | 'pendingInputs' | 'pendingInteractions'> & { backgroundCommands?: number };
   selections(): AgentPreparedTextInput['selections'] | undefined;
   request(method: string, params: unknown): Promise<unknown>;
   dispatch(witness: AgentPreparedTextInput): Promise<AgentInputAcceptance | void>;
@@ -252,6 +253,7 @@ export class CodexSessionNativeEvidence implements AgentSessionNativeEvidence {
     } while (cursor);
     if (!this.current(revision)) reject('native_evidence_stale');
     const local = this.ports.localReadiness();
+    activeChildren += local.backgroundCommands ?? 0;
     const status = response.thread.status;
     const idle = local.idle && response.thread.canAcceptDirectInput && status.type === 'idle'
       && (!Array.isArray(status.activeFlags) || status.activeFlags.length === 0);

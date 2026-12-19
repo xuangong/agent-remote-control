@@ -61,3 +61,14 @@ test('an idle parent keeps its two live working children visible apart from wait
   await expect(line.locator('[data-native-child="child-0"]')).toBeVisible();
   await expect(line.locator('[data-native-child="child-1"]')).toBeVisible();
 });
+
+test('the last failed command keeps its result and elapsed seconds without a running indicator', async ({ page }) => {
+  await page.goto('/e2e/fixtures/assistant-conversation.html?layout=bot&mode=bot&section=notes&bot=chief&empty=1&background=failed');
+  const result = page.locator('.agent-background-results:visible');
+  await expect(result.locator('summary')).toHaveText('Background work · Failed');
+  await result.locator('summary').click();
+  const row = result.locator('[data-status="failed"]');
+  await expect(row).toContainText('sleep 7; exit 7');
+  await expect(row).toContainText('7 s');
+  await expect(page.locator('.agent-background-line:visible')).toHaveCount(0);
+});

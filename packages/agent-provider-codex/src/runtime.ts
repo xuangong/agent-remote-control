@@ -9,6 +9,7 @@ export { historyOverlapsNotifications } from '@orchardworks/codex-daemon-client'
 
 export interface CodexThreadSession {
   hasIdleState(): boolean;
+  waitForBackgroundRestore(): Promise<void> | undefined;
   receiveNotification(method: string, params: unknown): void;
   receiveRequest(method: string, params: unknown, id: string | number): Promise<unknown>;
   receiveTermination(error: Error): void;
@@ -85,6 +86,8 @@ export class CodexSessionRuntime {
   terminate(error: Error): void { this.client.terminate(error); }
 
   async reconcileIdle(): Promise<boolean> {
+    const reads = [...this.uniqueSessions()].flatMap(session => session.waitForBackgroundRestore() ?? []);
+    if (reads.length) await Promise.all(reads);
     if (![...this.uniqueSessions()].every(session => session.hasIdleState())) return false;
     return await this.client.reconcileIdle() && this.canReleaseIdle();
   }

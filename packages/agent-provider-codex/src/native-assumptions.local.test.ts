@@ -7,7 +7,7 @@ import { followSession } from '@orchardworks/agent-provider-sdk/conformance';
 import { codexBehaviour } from './behaviour.js';
 import { CodexAppServerProvider } from './provider.js';
 import { recording, recordingNames } from './recordings.js';
-import { message, shell, startResponsesFixture } from './test-utils/native-responses-fixture.js';
+import { call, message, pause, shell, startResponsesFixture } from './test-utils/native-responses-fixture.js';
 
 /**
  * The native assumption checks of Codex (step B5, section 4.4 of `docs/superpowers/specs/2026-11-21-requirements-vs-external-dependencies.md`):
@@ -149,3 +149,29 @@ describe(`the installed Codex CLI (${installed ?? 'no version'}) against the dec
     } finally { await f.close(); }
   }, 90_000);
 });
+
+it('lists a yielded command before turn end and matches its original failed exit after a second turn', async () => {
+  const f = await startResponsesFixture([
+    call('foreground', 'exec_command', { cmd: 'sleep 0.3', login: false, yield_time_ms: 2500 }),
+    call('background', 'exec_command', { cmd: 'sleep 3; exit 7', login: false, yield_time_ms: 100 }),
+    [pause(500), ...message('m1', 'Launched')],
+    message('m2', 'Next'),
+  ]);
+  const provider = new CodexAppServerProvider({ executable, env: f.env, requestTimeoutMs: 20_000 });
+  const session = await provider.createSession({ sessionId: 'background', cwd: f.cwd, model: 'mock-model' });
+  try {
+    const seen = await opened(session);
+    await session.sendMessage('Run both');
+    await turnEnded(seen);
+    const tasks = () => seen.liveEvents().flatMap(event => event.type === 'runtime_updated' ? event.runtimeInfo.backgroundTasks ?? [] : []);
+    expect(tasks().some(task => task.title === 'sleep 0.3')).toBe(false);
+    const running = seen.liveEvents().slice(0, seen.liveEvents().findIndex(event => event.type === 'turn_completed'))
+      .find(event => event.type === 'runtime_updated' && event.runtimeInfo.backgroundTasks?.length);
+    expect(running).toMatchObject({ runtimeInfo: { status: 'running', backgroundTasks: [{ status: 'running', title: 'sleep 3; exit 7' }] } });
+    expect((await session.nativeEvidence!.inspectReadiness()).activeChildren).toBe(1);
+    await session.sendMessage('Another turn');
+    await seen.until(() => tasks().some(task => task.status === 'failed'), 'original terminal exit', 10_000);
+    expect((await session.runtimeInfo()).backgroundTasks).toMatchObject([{ id: tasks()[0]!.id, status: 'failed' }]);
+    expect((await session.nativeEvidence!.inspectReadiness()).activeChildren).toBe(0);
+  } finally { await session.dispose(); await f.close(); }
+}, 30_000);

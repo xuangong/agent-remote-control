@@ -70,7 +70,7 @@ describe.each(variants)('E55 at %s', (_name, view) => {
       await line(page).locator('summary').click();
       const probe = line(page).locator('[data-background-task="probe"]');
       await expect.poll(() => probe.textContent()).toContain(PROBE);
-      expect(await probe.textContent()).toMatch(/Command · \d+ min · Running/);
+      expect(await probe.textContent()).toMatch(/Command · \d+ s · Running/);
 
       // A second task joins it; the first ends and stays listed as finished while the second runs; when the last ends the line goes.
       stack.provider.startBackground(worker()!, { id: 'watch', title: 'Watch the deploy log', kind: 'monitor' });
@@ -79,6 +79,9 @@ describe.each(variants)('E55 at %s', (_name, view) => {
       await expect.poll(() => line(page).locator('summary').textContent(), { timeout: 20_000 }).toBe('1 running in the background');
       await expect.poll(() => line(page).locator('[data-background-task="probe"]').textContent()).toContain('Finished');
       stack.provider.endBackground(worker()!, 'watch', 'stopped');
+      const results = page.locator('.lab-bot-conversation:visible .agent-background-results');
+      await expect.poll(() => results.locator('summary').textContent(), { timeout: 20_000 }).toBe('Background work · Stopped');
+      await expect.poll(() => results.locator('[data-background-task="probe"]').textContent()).toContain('Finished');
       await expect.poll(() => line(page).count(), { timeout: 20_000 }).toBe(0);
     } finally { await context.close(); }
   }, 120_000);

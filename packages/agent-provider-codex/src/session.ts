@@ -722,10 +722,15 @@ export class CodexAppServerSession implements AgentSession {
       if (names.length) bridged.registration = await toolBridge.register(names, () => session.toolNamespaces);
       session.releaseToolBridge = () => bridged.registration?.release();
     }
+    // On a loaded thread even a default feature override can reset the native terminal manager.
+    // Keep its existing settings when rejoining it, but never omit required Host, tool or role configuration.
+    const rejoin = recoveryPlan && !extensions.execution && !bridged.registration && !Object.keys(host.config).length
+      && await transport.request('thread/backgroundTerminals/list', { threadId: handle.sessionId, limit: 1 }, 2000)
+        .then(page => isRecord(page) && Array.isArray(page.data) && page.data.length > 0, () => false);
     const resumeThread = (servers?: Record<string, unknown>) => transport.request('thread/resume', {
       threadId: handle.sessionId,
       excludeTurns: !hydrateEmpty,
-      config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) },
+      ...(rejoin ? {} : { config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) } }),
       ...host.params,
       ...(stored.cwd ? { cwd: stored.cwd } : {}),
       ...(!expectedNativeSettings && stored.model ? { model: stored.model } : {}),

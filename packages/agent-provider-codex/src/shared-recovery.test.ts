@@ -1216,3 +1216,18 @@ it('rediscovers an idle terminal on Unix reconnect and clears it after a daemon 
   await nextItem(iterator, 'timeline_replacement');
   await expect.poll(async () => (await session.runtimeInfo()).backgroundTasks).toBeUndefined();
 });
+
+it('rejoins a loaded terminal without resetting its configuration on a new shared attachment', async () => {
+  const { server, provider, session } = await harness();
+  const handle = (await session.runtimeInfo()).persistence!;
+  await session.dispose();
+  const data = [{ itemId: 'command', processId: '7', command: 'sleep 60' }];
+  server.requestHook = ({ method, params }) => {
+    if (method === 'thread/resume' && params.config) data.length = 0;
+    if (method === 'thread/backgroundTerminals/list') return { kind: 'result', value: { data } };
+    return undefined;
+  };
+  const reopened = await provider.resumeSession(handle);
+  sessions.push(reopened);
+  expect((await reopened.runtimeInfo()).backgroundTasks).toMatchObject([{ title: 'sleep 60', status: 'running' }]);
+});

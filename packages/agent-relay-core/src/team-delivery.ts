@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -8,6 +8,8 @@ type DeliveryReceipt = Omit<TeamMessage, 'text'> & { fingerprint: string; settle
 /** Stored role anchors and Relay-only evidence, without client projection evidence. */
 export interface SavedTeam extends Omit<Team, 'unresolvedReceipts'> {
   unresolvedReceipts?: never;
+  /** Binding for a single native turn. Survives receipt expiry and later messages on the seat. */
+  routineInputs?: { chain: string; messageId?: string; inputId: string; target: NativeSessionRef; createdAt: number; started?: true; settledTurn?: string }[];
   deliveryReceipts?: DeliveryReceipt[];
   /** A sub-session's standing approvals, kept on the Relay only (sub-session-approvals.ts). */
   subSessionApprovals?: SubSessionApproval[];
@@ -29,7 +31,7 @@ export const ACCOUNT_TEAM_LIMIT = 1024;
  * before each Team had its own record, so no Team has less room than it had then.
  */
 export const TEAM_RECORD_BYTES = 2 * 1024 * 1024;
-const receiptLifetimeMs = 24 * 60 * 60 * 1000;
+export const receiptLifetimeMs = 24 * 60 * 60 * 1000;
 const receiptCount = TEAM_DELIVERY_RECEIPT_LIMIT;
 const receiptBytes = 32 * 1024;
 // Input capacity stays stable while delivery evidence grows. Recipients,
@@ -37,7 +39,7 @@ const receiptBytes = 32 * 1024;
 export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
-  const { deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, turnReports: _reports, ...value } = team;
+  const { routineInputs: _inputs, deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, turnReports: _reports, ...value } = team;
   return value;
 }
 
@@ -141,6 +143,13 @@ export function savedTeamProblem(value: unknown): string | undefined {
     const id = team[key];
     if (id !== undefined && (!team.task || typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) && !(key === 'delegationWake' && id === 'delivered'))) return `/${key}: invalid task evidence`;
   }
+  const inputs = team.routineInputs;
+  if (inputs !== undefined && (!team.inbox || !Array.isArray(inputs) || inputs.length > 128 ||
+      inputs.some(row => !row || !isNativeSessionRef(row.target) || typeof row.inputId !== 'string' || !row.inputId || row.inputId.length > 256 ||
+        !Number.isSafeInteger(row.createdAt) || row.createdAt < 0 || typeof row.chain !== 'string' || !/^c_[0-9a-f]{16}$/.test(row.chain) ||
+        row.messageId !== undefined && (typeof row.messageId !== 'string' || !/^[0-9a-f]{64}$/.test(row.messageId)) ||
+        row.settledTurn !== undefined && (typeof row.settledTurn !== 'string' || !row.settledTurn || row.settledTurn.length > 256) ||
+        row.started !== undefined && row.started !== true) || new Set(inputs.map(row => row.chain)).size !== inputs.length)) return '/routineInputs: invalid main turn bindings';
   const reports = team.turnReports;
   if (reports !== undefined && (!team.task || !Array.isArray(reports) || reports.length > 32 ||
       reports.some(id => typeof id !== 'string' || !id || id.length > 256))) return '/turnReports: invalid task report ids';

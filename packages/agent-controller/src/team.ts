@@ -1,11 +1,12 @@
 import { ChainReports } from './chain-reports.js';
 import { advances, fields, recoverUsage, validCounter } from './turn-counters.js';
-import type { AgentTurnCounter } from '@orchardworks/agent-provider-sdk';
+import type { AgentTurnCounter, AgentSession } from '@orchardworks/agent-provider-sdk';
 import type { NativeTurn } from './session-core/chain-turns.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, open, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentOperationRejectedError, bindAgentSessionTools, type AgentGoalRequest, type AgentInputAcceptance, type AgentSessionGoal, type AgentSessionExtensions, type AgentSessionTool, type AgentSessionToolNamespace } from '@orchardworks/agent-provider-sdk';
+import type { TurnReport } from './session-core/chain-turns.js';
 import type { SessionExecutionRouting } from './session-succession-service.js';
 import type { RoleSuccessionDecision, SessionRole } from './session-role-succession.js';
 import type { SessionCreation } from './role-session-creation.js';
@@ -18,6 +19,22 @@ import { tmpdir } from 'node:os';
 import { readTeamPollDelta, nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
+
+/** The attachment must stay the same while the provider checks for work beyond the visible turn. */
+export async function routineSessionIdle(ref: NativeSessionRef, attached: () => {
+  agent: { snapshot(): { payload: AgentSnapshotPayload } }; session?: AgentSession;
+} | undefined): Promise<boolean | undefined> {
+  const held = attached(), session = held?.session;
+  if (!held) return undefined;
+  if (!session?.nativeEvidence) return false;
+  const info = await session.runtimeInfo();
+  if (info.providerId !== ref.providerId || info.sessionId !== ref.nativeSessionId || info.status !== 'idle') return false;
+  const ready = await session.nativeEvidence.inspectReadiness();
+  const current = attached(), state = held.agent.snapshot().payload;
+  return current?.agent === held.agent && current.session === session && state.status === 'idle' &&
+    state.activeTurn === null && !state.pendingInteractions.length && ready.idle && ready.activeChildren === 0 &&
+    ready.pendingInteractions === 0 && ready.pendingInputs === 0;
+}
 
 export interface TeamRuntimeAccess {
   turnCounters?(provider: string, session: string, endingAt?: string): Promise<AgentTurnCounter[] | undefined>;
@@ -43,6 +60,8 @@ export interface TeamRuntimeAccess {
   acquire(provider: string, sessionId: string): Promise<RemoteHostSessionLease>;
   /** A turn the person started outside Team delivery, observable without waking the session. */
   liveSnapshot?(provider: string, sessionId: string): AgentSnapshotPayload | undefined;
+  /** Read the attached session only. Missing native state never establishes idleness. */
+  routineIdle?(ref: NativeSessionRef): Promise<boolean | undefined>;
   /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
   resident?(provider: string, sessionId: string, agent?: RemoteHostSessionLease['agent']): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
@@ -51,6 +70,7 @@ export interface TeamRuntimeAccess {
   releaseNow?(provider: string, sessionId: string): Promise<void>;
   execute: SessionWireOperationExecutor;
 }
+type RoutineEnd = Omit<Extract<TeamHostCall, { action: 'routine_turn' }>, 'idle'>;
 type SubTurn = Extract<TeamHostCall, { action: 'sub_turn_end' }>;
 interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unknown';
   /** When this Host created the seat's session; a one-shot run is stopped `ONE_SHOT_DEADLINE_MS` after it. */
@@ -78,7 +98,7 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
    * Nothing was sent to the session for them, since a receipt is made durable before the one native call, so the claim is sent again.
    */
   claims?: Record<string, number>;
-  receipts: Record<string, { text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
+  receipts: Record<string, { routine?: { inputId: string; chain: string; terminal?: RoutineEnd; native?: NativeTurn; idleTurn?: string; acknowledged?: true }; text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
 /** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
 const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason } : {}), startedAt: goal.startedAt, updatedAt: goal.updatedAt });
@@ -215,6 +235,13 @@ export class TeamRuntime implements SessionRole {
       if (record.heldReports !== undefined && (!Array.isArray(record.heldReports) || record.heldReports.some(report =>
         !isTeamHostCall(report) || report.action !== 'sub_turn_end' || !report.reportId || report.teamId !== record.seat.teamId ||
         report.memberId !== record.seat.member.id))) throw new Error('Invalid held sub-session report.');
+      for (const [id, receipt] of Object.entries(record.receipts)) {
+        const binding = receipt.routine, end = binding?.terminal;
+        if (binding && (binding.idleTurn !== undefined && (!end || binding.idleTurn !== end.turnId) || binding.acknowledged !== undefined && binding.acknowledged !== true || !record.seat.inbox || !receipt.resolvedTarget || typeof binding.inputId !== 'string' || !binding.inputId ||
+            !/^c_[0-9a-f]{16}$/.test(binding.chain) || end && (!isTeamHostCall({ ...end, idle: true }) || end.action !== 'routine_turn' ||
+            end.messageId !== id || end.inputId !== binding.inputId || end.chain !== binding.chain || end.teamId !== record.seat.teamId ||
+            end.memberId !== record.seat.member.id || nativeSessionRefKey(end.target) !== nativeSessionRefKey(receipt.resolvedTarget)))) throw new Error('Invalid saved routine report.');
+      }
       if (record.reports !== undefined && (!Array.isArray(record.reports) || record.reports.some(report =>
         !isTeamHostCall(report) || report.action !== 'sub_turn_end' || !report.reportId || report.teamId !== record.seat.teamId ||
         report.memberId !== record.seat.member.id))) throw new Error('Invalid saved sub-session report.');
@@ -238,6 +265,73 @@ export class TeamRuntime implements SessionRole {
     await pending;
   }
   private readonly reporting = new Map<LocalSeat, Promise<void>>();
+  /** Capture before any network effect. A later person turn can change the seat's chain while the report waits. */
+  reportRoutine(ref: NativeSessionRef, turn: TurnReport): boolean {
+    const end = turn.routineEnd;
+    if (!end) return false;
+    for (const record of this.records) for (const [messageId, receipt] of Object.entries(record.receipts)) {
+      const binding = receipt.routine;
+      if (!binding || binding.inputId !== end.inputId || !receipt.resolvedTarget || nativeSessionRefKey(ref) !== nativeSessionRefKey(receipt.resolvedTarget)) continue;
+      if (binding.terminal || binding.acknowledged) return true;
+      const terminal: RoutineEnd = { action: 'routine_turn', teamId: record.seat.teamId, memberId: record.seat.member.id,
+        messageId, target: receipt.resolvedTarget, chain: binding.chain, ...end, outcome: turn.outcome ?? 'finished', tokens: turn.tokens,
+        ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.costUsd !== undefined ? { costUsd: turn.costUsd } : {}) };
+      if (isTeamHostCall({ ...terminal, idle: true })) {
+        binding.terminal = terminal;
+        if (turn.native?.cumulative) binding.native = turn.native;
+        void this.save().catch(() => undefined);
+      }
+      return true;
+    }
+    return false;
+  }
+  /** Preserve the original attachment's observation before succession releases it, even if counters are not ready. */
+  async observeRoutineIdle(ref: NativeSessionRef) {
+    if (!this.access.routineIdle || ref.controllerId !== this.access.controllerId) return;
+    const pending = this.records.flatMap(record => Object.values(record.receipts).flatMap(receipt => {
+      const binding = receipt.routine, end = binding?.terminal;
+      return binding && end && !binding.idleTurn && nativeSessionRefKey(end.target) === nativeSessionRefKey(ref) ? [{ binding, end }] : [];
+    }));
+    if (!pending.length || !await this.access.routineIdle(ref).catch(() => false)) return;
+    for (const { binding, end } of pending) if (binding.terminal === end) binding.idleTurn = end.turnId;
+    await this.save();
+  }
+  private async flushRoutineReports(record: LocalSeat) {
+    for (const receipt of Object.values(record.receipts)) {
+      const binding = receipt.routine, end = binding?.terminal;
+      if (!binding || !end || receipt.status !== 'accepted' || receipt.acceptance !== 'started') continue;
+      await this.persistence;
+      if (!binding.acknowledged) {
+        if (binding.native) {
+          if (!binding.native.cumulative || binding.native.id !== end.turnId || binding.native.session !== end.target.nativeSessionId) continue;
+          const report = { ...end, idle: true as const };
+          // Missing counters on one old delivery must not prevent another turn from reporting.
+          try { await this.chainReports.prepare(report, binding.native); } catch { continue; }
+          end.tokens = report.tokens;
+          end.usage = report.usage;
+          delete binding.native;
+          await this.save();
+        }
+        // A receipt observes the original session even after succession. Never send input or inspect its successor here.
+        if (end.target.controllerId !== this.access.controllerId || !this.access.routineIdle) continue;
+        const idle = await this.access.routineIdle(end.target).catch(() => false);
+        // Only an absent attachment may rely on the exact observation saved before a lost reply or a handoff.
+        if (idle === false || idle === undefined && binding.idleTurn !== end.turnId) continue;
+        if (idle && !binding.idleTurn) {
+          binding.idleTurn = end.turnId;
+          await this.save();
+        }
+        const result = await this.request({ ...end, idle: true });
+        if (result !== 'settled' && result !== 'duplicate') continue;
+        binding.acknowledged = true;
+        await this.save();
+      }
+      // A lost acknowledgement of this cleanup can only repeat cleanup, never resend the terminal report.
+      const { teamId, memberId, messageId, target, chain, inputId, turnId } = end;
+      const cleared = await this.request({ action: 'routine_ack', teamId, memberId, messageId, target, chain, inputId, turnId });
+      if (cleared === 'cleared') { delete binding.terminal; delete binding.idleTurn; await this.save(); }
+    }
+  }
   private readonly invalidUsage = new Set<LocalSeat>();
   private readonly checking = new Set<LocalSeat>();
   private readonly retryAt = new Map<LocalSeat, number>();
@@ -371,7 +465,14 @@ export class TeamRuntime implements SessionRole {
   maintenanceStatus() {
     const seats = this.records.map(record => {
       const { member, teamId } = record.seat;
-      const status = { teamId, memberId: member.id, creation: record.creation, reports: record.reports?.length ?? 0,
+      const routineReceipts = Object.entries(record.receipts).flatMap(([messageId, receipt]) => {
+        const binding = receipt.routine;
+        if (!binding || binding.acknowledged && !binding.terminal || receipt.status === 'rejected') return [];
+        return [{ chain: binding.chain, messageId, endedAt: binding.terminal?.endedAt,
+          stage: binding.acknowledged ? 'cleanup' : receipt.acceptance !== 'started' ? 'start' :
+            !binding.terminal ? 'terminal' : binding.native ? 'counter' : 'idle or acknowledgement' }];
+      });
+      const status = { teamId, memberId: member.id, routineReceipts, creation: record.creation, reports: record.reports?.length ?? 0,
         heldReports: record.heldReports?.length ?? 0, pendingIds: record.reports?.map(item => item.reportId), unsaved: this.unsaved.has(record), sending: this.reporting.has(record),
         usagePending: this.needsUsage(record), goalApplied: record.goalApplied?.want };
       try {
@@ -691,6 +792,9 @@ export class TeamRuntime implements SessionRole {
       const answer = await this.poll();
       // Each team is read on its own and past fields a newer Relay adds: one this Controller cannot read never holds the others' deliveries.
       const value = answer.flatMap(item => readTeam(item) ?? []);
+      // An older Relay cannot decode either routine call. Never replay one on the strength of a previous connection.
+      for (const record of this.records) if (record.seat.inbox && value.some(team => team.id === record.seat.teamId && team.routineReports))
+        await this.flushRoutineReports(record).catch(() => undefined);
       const unreadable = new Set(answer.flatMap(item => { const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined; return typeof id === 'string' && !value.some(team => team.id === id) ? [id] : []; }));
       await this.forgetFinishedTasks(value, unreadable);
       await this.stopOverrunning(value as Team[]);
@@ -704,6 +808,8 @@ export class TeamRuntime implements SessionRole {
       for (const team of value as Team[]) for (const member of team.members) {
         const record = this.records.find(item => item.seat.teamId === team.id && item.seat.member.id === member.id && item.creation === 'ready');
         if (!record || member.creation !== 'ready') continue;
+        // A retired mailbox can remain visible solely for receipt cleanup. It must never reacquire a session.
+        if (team.status === 'archived' && team.routineReports && !team.messages.length) continue;
         // A one-shot run stopped at its deadline is not attached again; its task ends and its seat is forgotten.
         if (record.overran) continue;
         if (!member.nativeSessionId) continue;
@@ -832,6 +938,7 @@ export class TeamRuntime implements SessionRole {
     const forgotten = new Set<LocalSeat>(), cancelled = new Set<LocalSeat>(), now = Date.now();
     for (const record of this.records) {
       if (record.heldReports?.length || record.reports?.length || this.unsaved.has(record) || this.invalidUsage.has(record)) continue;
+      if (record.seat.inbox && Object.values(record.receipts).some(receipt => receipt.routine?.terminal)) continue;
       // A retired inbox disappears from polls after the last claim settles. Keep its evidence until then.
       if (record.seat.inbox && Object.values(record.receipts).some(receipt => receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? ''))) continue;
       if (!(record.seat.task || record.seat.ask || record.seat.inbox) || record.creation === 'dispatching' || Object.values(record.receipts).some(receipt => receipt.status === 'dispatching' || receipt.status === 'unknown')) continue;
@@ -945,12 +1052,14 @@ export class TeamRuntime implements SessionRole {
       try {
         for (const item of items) {
           // A message that cannot be claimed now stays queued for a later poll; the ones claimed are still delivered.
-          let claim: TeamMessage;
+          const inputId = items.length === 1 && item.record.seat.inbox && item.message.routineTurn && item.message.chain && target.providerId === 'codex' &&
+            parseTaskInputs(item.message.text)?.[0]?.kind === 'routine' ? randomUUID() : undefined;
+          let claim: TeamMessage & { routineInputId?: string };
           // The claim is noted before it is sent, so an answer that never comes (a timeout, a dropped uplink, a restart) leads to claiming it again,
           // never to an unknown delivery. The Relay answers a repeated claim of the same recipient with the claim it made.
           const reclaim = item.message.status === 'dispatching';
           if (!reclaim) { (item.record.claims ??= {})[item.message.id] = Date.now(); await this.save(); }
-          try { claim = await this.request({ action: 'claim', teamId: item.team.id, memberId: item.record.seat.member.id, messageId: item.message.id, expectedNativeSessionId: target.nativeSessionId }) as TeamMessage; }
+          try { claim = await this.request({ action: 'claim', ...(inputId ? { routineInputId: inputId } : {}), teamId: item.team.id, memberId: item.record.seat.member.id, messageId: item.message.id, expectedNativeSessionId: target.nativeSessionId }) as TeamMessage; }
           catch (error) {
             // A Relay without claim recovery explicitly refuses a repeated claim. A maintenance hold or
             // temporary refusal leaves the original claim pending until that same recipient can resume.
@@ -965,7 +1074,8 @@ export class TeamRuntime implements SessionRole {
             if (items.length === 1) throw error; continue;
           }
           if (!claim.resolvedTarget || nativeSessionRefKey(claim.resolvedTarget) !== nativeSessionRefKey(target)) throw new Error('Claim recipient could not be verified.');
-          const receipt = { text: item.message.text, status: 'dispatching' as const, resolvedTarget: structuredClone(claim.resolvedTarget) };
+          const routine = inputId && claim.routineInputId && item.message.chain ? { inputId: claim.routineInputId, chain: item.message.chain } : undefined;
+          const receipt = { ...(routine ? { routine } : {}), text: item.message.text, status: 'dispatching' as const, resolvedTarget: structuredClone(claim.resolvedTarget) };
           item.record.receipts[item.message.id] = receipt; receipts.push({ item, receipt });
           if (item.record.claims) { delete item.record.claims[item.message.id]; if (!Object.keys(item.record.claims).length) delete item.record.claims; }
           await this.save();
@@ -998,7 +1108,9 @@ export class TeamRuntime implements SessionRole {
       const result = await this.access.execute(lease.agent, { operationId: operationId(identity), kind: 'send_message', parameters: { text, delivery }, maximumResultBytes: 4096 }, {
         beforeDispatch: check,
         dispatch: async () => {
-          check(); return lease.agent.sendMessage(text, {delivery,onAcceptance,onWithdrawn});
+          check();
+          const inputId = receipts[0]?.receipt.routine?.inputId;
+          return lease.agent.sendMessage(text, { delivery, onAcceptance, onWithdrawn, ...(inputId ? { inputId } : {}) });
         },
       });
       if (result && typeof result === 'object' && 'disposition' in result && ['started','queued','handled'].includes(String(result.disposition))) onAcceptance(result as AgentInputAcceptance);

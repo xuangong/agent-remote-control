@@ -252,6 +252,7 @@ export function createSuccessionWiring(ctx: SessionCoreContext) {
     if (operationCache.hasUnsettledMutation(nativeSessionRefKey(source)) || team?.hasUnsettledRecipient(source)) {
       throw new SuccessionPreparationRejected('succession_delivery_unresolved', 'Reconcile unsettled operations before succession.');
     }
+    if (state.idle && !state.pendingInputs && !state.pendingInteractions && !state.activeChildren) await team?.observeRoutineIdle(source);
     assertHandoffState(source);
     const boundary = lease.agent.timelineCursor?.();
     if (!boundary) throw new SuccessionPreparationRejected('succession_boundary_unavailable', 'The native history boundary is unavailable.');

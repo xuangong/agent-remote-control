@@ -3,7 +3,7 @@
 // that skipped a run. What the person does is recorded on `window.routineActions` and changes what is shown next. `?settings` shows the settings page; `?panel=<px>` narrows the routines to a details column.
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
-import { dayKey, type ChainAction, type ChainView, type Routine } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, dayKey, type ChainAction, type ChainView, type Routine } from '@orchardworks/agent-remote-protocol';
 import { noPricedWords } from '@orchardworks/agent-client';
 import { LocaleProvider, useTranslate } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
@@ -36,6 +36,13 @@ let routines: Routine[] = [
   { ...base, id: 'r5', name: 'Quarter check', by: 'person', schedule: { kind: 'once', at: now + 86_400_000 * 20 }, dueAt: now + 86_400_000 * 20, runs: [] },
 ];
 if (new URLSearchParams(location.search).has('empty')) routines = [];
+if (new URLSearchParams(location.search).has('missing')) routines = [{
+  ...base, id: 'inspection', name: 'Inspection', by: 'person', schedule: { kind: 'every', minutes: 15 }, runCount: 2,
+  runs: [
+    { n: 1, trigger: 'schedule', dueAt: now - 10_800_000, state: 'running', reason: MISSING_MAIN_REPORT, chain: 'c_0123456789abcdef' },
+    { n: 2, trigger: 'schedule', dueAt: now - 60_000, state: 'skipped', reason: 'overlap' },
+  ],
+}];
 const actions: unknown[] = (window as unknown as { routineActions: unknown[] }).routineActions = [];
 const view = (): ChainView => ({ chains: [], paused: [], thresholds: {}, names: { [chief]: 'Chief of staff' }, unattended: { settings: { budget: { perDay: 5, perMonth: 60 }, timeZone: 'Asia/Shanghai', backgroundModels: { 'claude-code': 'claude-haiku-4-5', opencode: 'opencode/retired' }, prices: { 'claude-haiku-4-5': { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 }, 'gpt-5.1-codex-mini': { input: 0.25, cacheWrite: 0, cacheRead: 0.03, output: 2 } } }, timeZone: 'Asia/Shanghai', day: '2026-11-30',
   today: { usd: 5.4, bots: { [chief]: { usd: 5.4, tokens: 1_840_000, turns: 12, runs: 7 } } }, month: { usd: 22.15, bots: { [chief]: { usd: 22.15, tokens: 9_100_000, turns: 80, runs: 44 } } },

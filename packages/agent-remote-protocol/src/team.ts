@@ -66,6 +66,8 @@ export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), createdAt: Type.Number(), error: Type.Optional(short),
   /** The chain this message belongs to (bots design 7). */
   chain: Type.Optional(ChainId),
+  /** Host poll only. This Relay can bind a single main routine input to its native terminal receipt. */
+  routineTurn: Type.Optional(Type.Literal(true)),
   /** A bot's acknowledgement (message status `ack`): the Host is not given it until another input is queued for the same seat, and then it arrives with that input. */
   ack: Type.Optional(Type.Literal(true)),
   /**
@@ -210,6 +212,8 @@ export type TeamRoom = Static<typeof TeamRoom>;
 export const Team = Type.Object({ id, operationId: id, revision: Type.Integer({ minimum: 1 }), source: TeamSource,
   title: Type.String({ minLength: 1, maxLength: 256 }), status: enumOf('active', 'archiving', 'archived'),
   members: Type.Array(TeamMember, { minItems: 1, maxItems: 12 }), messages: Type.Array(TeamMessage, { maxItems: 200 }),
+  /** Host poll only. A reconnect must confirm the Relay still understands durable main turn reports. */
+  routineReports: Type.Optional(Type.Literal(true)),
   unresolvedReceipts: Type.Optional(Type.Array(TeamUnresolvedReceipt, { maxItems: TEAM_DELIVERY_RECEIPT_LIMIT })),
   createdAt: Type.Number(), updatedAt: Type.Number(),
   /** Set for a task: the Leader is the worker session and the requester is the main session that owns the task. */

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { AgentMessageOptions } from '@orchardworks/agent-provider-sdk';
+import { routineText, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { createOperationCache, createOperationExecutor, TeamRequestRefused, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
 import { TeamBroker } from '@orchardworks/agent-relay-core/testing';
@@ -71,7 +72,7 @@ async function fixture(options: { observe?: boolean; resident?: () => boolean; w
   state = [{ id: 'team', operationId: 'inbox', revision: 1, source, title: 'Worker', status: 'active', members: [member], messages: [message], createdAt: 1, updatedAt: 1, inbox: { botId: `b_${'0'.repeat(32)}` } }];
   const bound = await runtime.create({ teamId: 'team', source, member: { ...member, creation: 'reserved' }, inbox: { botId: `b_${'0'.repeat(32)}` } });
   const team = state[0]!;
-  return { runtime, payload, deliveries, acquired, message, recipient: ref('worker'), directory, bound, member, source,
+  return { runtime, access, sent: () => lastOptions, payload, deliveries, acquired, message, recipient: ref('worker'), directory, bound, member, source,
     /** The Relay's saved teams, as a test changes them. */
     teams: () => state,
     /** The bot's inbox holds nothing, and the busy its Host last reported stands. */
@@ -414,4 +415,90 @@ it('reacquires the native session before claiming input when the held runtime di
     expect(context.acquired.length).toBe(before + 1);
     expect(context.deliveries).toHaveLength(1);
   } finally { await context.close(); }
+}, 5000);
+
+it.each([false, true])('retries the same native receipt after restart only with original idle evidence (handoff: %s)', async handoff => {
+  const c = await fixture();
+  let runtime: TeamRuntime | undefined;
+  try {
+    await c.runtime.close();
+    const providerId = 'codex', target = { ...c.recipient, providerId }, chain = 'c_0123456789abcdef';
+    const source = { ...c.source, providerId }, member = { ...c.member, id: 'codex-seat', providerId };
+    const message: TeamMessage = { ...c.message, from: member.id, to: member.id, chain, routineTurn: true,
+      text: routineText({ name: 'Inspection', detail: 'run 1', quiet: true }) };
+    const team = { ...c.teams()[0]!, id: 'codex-inbox', source, members: [member], messages: [message] };
+    let idle = false, delivered = false, supported = true, cleanups = 0;
+    const previous = { id: 'before', tokens: 90, parts: { input: 90 } };
+    const current = { id: 'native-turn', tokens: 100, parts: { input: 96, output: 4 } };
+    let available = false, moved = false, detached = false;
+    const access = { ...c.access, sessionRouting: { ...c.access.sessionRouting, assertCurrent: () => {
+      if (moved) throw new Error('The session moved before settlement.');
+    } }, turnCounters: async () => available ? [previous, current] : undefined,
+      supportedProviders: () => [providerId], routineIdle: async (ref: NativeSessionRef) => detached ? undefined : idle && ref.nativeSessionId === target.nativeSessionId };
+    const reports: TeamHostCall[] = [];
+    const start = () => new TeamRuntime(c.directory, access, async call => {
+      if (call.action === 'poll') return [{ ...team, ...(supported ? { routineReports: true } : {}), messages: delivered ? [] : [message] }];
+      if (call.action === 'claim') return { ...message, routineInputId: call.routineInputId, resolvedTarget: target };
+      if (call.action === 'settle') delivered = true;
+      if (call.action === 'routine_ack') {
+        if (++cleanups === 1) throw new Error('lost cleanup reply');
+        return 'cleared';
+      }
+      if (call.action === 'routine_turn') {
+        reports.push(call);
+        if (reports.length === 1) throw new Error('lost acknowledgement');
+        return 'duplicate';
+      }
+      return {};
+    }, 1000000);
+    runtime = start();
+    await runtime.create({ teamId: team.id, source, member: { ...member, creation: 'reserved' }, inbox: { botId: team.inbox!.botId } });
+    c.acceptAs('started');
+    await runtime.tick();
+    const inputId = c.sent()?.inputId;
+    expect(inputId).toBeTruthy();
+    const turn = { cause: { kind: 'framed' }, tokens: 100, native: { session: target.nativeSessionId, id: current.id, cumulative: current }, routineEnd: { inputId: inputId!, turnId: 'native-turn', endedAt: 1000 } } as const;
+    expect(runtime.reportRoutine({ ...target, nativeSessionId: 'another' }, turn)).toBe(false);
+    expect(runtime.reportRoutine(target, { ...turn, cause: { kind: 'person', messageId: 'steer' } })).toBe(true);
+    await runtime.tick();
+    expect(reports).toEqual([]);
+    await runtime.close();
+    runtime = start();
+    moved = true;
+    idle = true; supported = false;
+    await runtime.tick();
+    expect(reports).toEqual([]);
+    supported = true;
+    await runtime.tick();
+    expect(reports).toEqual([]);
+    expect(runtime.maintenanceStatus().seats.flatMap(row => row.routineReceipts)).toEqual([
+      { chain, messageId: message.id, endedAt: 1000, stage: 'counter' },
+    ]);
+    if (handoff) await runtime.observeRoutineIdle(target);
+    available = true; idle = false;
+    await runtime.tick();
+    expect(reports).toEqual([]);
+    detached = true;
+    if (!handoff) {
+      await runtime.tick();
+      expect(reports).toEqual([]);
+      detached = false;
+      idle = true;
+    }
+    await runtime.tick();
+    expect(reports).toHaveLength(1);
+    available = false; detached = true;
+    await runtime.close();
+    runtime = start();
+    await runtime.tick();
+    await runtime.close();
+    runtime = start();
+    await runtime.tick(); await runtime.tick();
+    expect(runtime.maintenanceStatus().seats.flatMap(row => row.routineReceipts)).toEqual([]);
+    expect(cleanups).toBe(2);
+    expect(reports).toHaveLength(2);
+    expect(reports[0]).toEqual(reports[1]);
+    expect(reports[0]).toMatchObject({ messageId: message.id, chain, target, inputId, turnId: 'native-turn', idle: true, tokens: 10, usage: { input: 6, output: 4 } });
+    expect(c.deliveries).toHaveLength(1);
+  } finally { await runtime?.close(); await c.close(); }
 }, 5000);

@@ -44,8 +44,8 @@ export class Unattended {
   record(bot: string, estimate: Estimate, model?: string): Promise<void> {
     return this.store.change(state => this.stage(state, bot, estimate, model));
   }
-  stage(state: UnattendedState, bot: string, estimate: Estimate, model?: string): void {
-    const day = this.day(), row = (state.ledger[day] ??= {})[bot] ??= blank();
+  stage(state: UnattendedState, bot: string, estimate: Estimate, model?: string, endedAt = this.now()): void {
+    const day = dayKey(endedAt, state.settings.timeZone ?? 'UTC'), row = (state.ledger[day] ??= {})[bot] ??= blank();
     row.usd += estimate.usd; row.tokens += estimate.tokens; row.turns++;
     if (estimate.flags.includes('price unknown')) {
       row.unpriced = (row.unpriced ?? 0) + 1;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Routine, RoutineRun } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, type Routine, type RoutineRun } from '@orchardworks/agent-remote-protocol';
 import { translator } from './messages.js';
 import { costWords, nextRunWords, runWords, scheduleWords, weekdayName } from './routine-words.js';
 
@@ -69,4 +69,13 @@ describe('the next run and the runs in words', () => {
     expect(runWords(run({ state: 'done', reason: 'silent: nothing for the bot' }), 'UTC', 'zh', zh)).toBe('第 4 次 · 周一10:00 · 没有新情况，没有唤醒机器人');
     expect(runWords(run({ reason: 'daily cap' }), 'UTC', 'zh', zh)).toContain('已达每日 ≈$ 上限');
   });
+});
+
+it('names the unresolved chain and tells the owner how to check it without repeating input', () => {
+  const run: RoutineRun = { n: 1, dueAt: 1, trigger: 'schedule', state: 'running', reason: MISSING_MAIN_REPORT, chain: 'c_0123456789abcdef' };
+  expect(runWords(run, 'UTC', 'zh', zh)).toContain('链 c_0123456789abcdef 缺少结束报告');
+  expect(runWords(run, 'UTC', 'zh', zh)).toContain('不要重发');
+  expect(runWords(run, 'UTC', 'en', en)).toContain('open the original session without resending');
+  expect(runWords(run, 'UTC', 'en', en)).not.toContain('working');
+  expect(runWords({ ...run, state: 'done' }, 'UTC', 'en', en)).not.toContain('Missing turn report');
 });

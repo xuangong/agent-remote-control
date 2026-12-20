@@ -7,6 +7,9 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { RoutineSchedule } from './routine-schedule.js';
 
+/** Durable marker for the one reminder when the main session has not reported a terminal outcome. */
+export const MISSING_MAIN_REPORT = 'No main turn result yet. Check the original session and chain before retrying.';
+
 // A Host without a model list accepts free text. Respect an explicit list when it has one.
 export function defaultRoutineModel(providerId: string | undefined, offered?: readonly string[]): string | undefined {
   const model = 'gpt-6-luna';

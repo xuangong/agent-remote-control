@@ -10,8 +10,8 @@
  * A due time that finds the run working is skipped. A routine with its own daily limit stops there.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { parseTaskInput, TASK_BRIEF_LIMIT, COMMUNICATION_REPORT, isCommunicationReport as isReport, defaultRoutineModel, firstReplySummary, WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type UnattendedSettings, type BoardItem, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
-import { assertTeamQueueCapacity, pendingTeamMessage, type SavedTeam } from './team-delivery.js';
+import { MISSING_MAIN_REPORT, parseTaskInput, TASK_BRIEF_LIMIT, COMMUNICATION_REPORT, isCommunicationReport as isReport, defaultRoutineModel, firstReplySummary, WORK_BASE_MINUTES, WORK_BATCH_MINUTES, WORK_JUDGED_LIMIT, ROUTINE_CARRY_CHARS, routineDailyCap, routineSilent, routineSpent, routineRunChain, routineRunOperation, WORK_WAITING_MINUTES, addWorkUsage as addUsage, workInterval, workWakeText, eventWakeText, dayKey, REVIEW_HOST_AWAY_MS, REVIEW_QUIET_MINUTES, REVIEW_RUNS_PER_DAY, HOOK_BATCH_LIMIT, HOOK_BODY_LIMIT, HOOK_EVENT_CHARS, HOOK_MIN_GAP_MS, ROUTINE_RUNS_KEPT, ROUTINES_PER_BOT, boardItemOpen, localTime, nextRun, routineText, routineTroubleText, type UnattendedSettings, type BoardItem, type Routine, type RoutineRun, type RoutineSchedule, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { assertTeamQueueCapacity, pendingTeamMessage, receiptLifetimeMs, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
@@ -31,7 +31,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 /** The work routine's first interval and its floor while every open item waits. */
 export const WORK_QUIET_MS = WORK_BASE_MINUTES * 60_000;
 export const WAITING_QUIET_MS = WORK_WAITING_MINUTES * 60_000;
-/** A run the bot took and never finished stops blocking its routine after this long. */
+/** A dedicated worker has a time limit. A main-session run needs a report from its own turn. */
 export const ROUTINE_RUN_TIMEOUT_MS = 2 * 60 * 60_000;
 /** A run for a sub-session whose Host was away is tried again this often. */
 export const SUB_RETRY_MS = 60_000;
@@ -63,7 +63,7 @@ export interface RoutineOptions {
   nameOf?: (botKey: string) => string | undefined;
 }
 /** A run that goes to a sub-session of its own: the routine names a model, and the bot's own session is never switched to it. */
-interface SubStart { workerProvider?: string; chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; quiet?: true; text: string }
+interface SubStart { tried: number; workerProvider?: string; chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; quiet?: true; text: string }
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 /** A webhook's secret and what the routine keeps of it: its id and the secret's hash. The token is the id and the secret, shown to the person once. */
 function newHook(keep?: string, signed = false): { hook: NonNullable<Routine['hook']>; token: string; signing?: string } {
@@ -127,13 +127,36 @@ function syncWorkRoutine(inbox: SavedTeam, now: number): void {
 }
 const delegationCheck = (routine: Routine) => routine.by === 'system' && routine.id === 'delegations';
 const checkingDelegations = (routine: Routine) => delegationCheck(routine) && routine.runs.some(run => run.state === 'waiting' || run.state === 'running');
+/** A replacement may now name a model. Only the run records where the original turn went. */
+const mainRun = (routine: Routine, run: RoutineRun) => routine.by !== 'system' && !run.model && run.events === undefined && !!run.chain;
+/** Both the queued message and its run must have been minted for this exact inbox and occurrence. */
+export function originalMainRun(team: SavedTeam, messageId: string, chain: string, createdAt: number, origin = team.id) {
+  const matches = (team.inbox?.routines ?? []).flatMap(routine => routine.runs.flatMap(run =>
+    mainRun(routine, run) && run.chain === chain && run.tried === undefined && createdAt >= run.dueAt &&
+    digest(['routine', origin, routine.id, run.n]) === messageId && routineChainId(origin, routine.id, createdAt, run.n) === chain
+      ? [{ routine, run }] : []));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+/** The receipt address stays on the original seat. Only a unique run of the same bot can inherit the accounting. */
+export function boundMainRun(teams: SavedTeam[], source: SavedTeam, messageId: string, chain: string, createdAt: number) {
+  const owners = teams.filter(team => team.inbox && team.inbox.botId === source.inbox?.botId &&
+    team.inbox.routines?.some(routine => routine.runs.some(run => run.chain === chain)));
+  const owner = owners[0];
+  if (owners.length !== 1 || !owner || owner.id !== source.id && source.status !== 'archived') return;
+  const found = originalMainRun(owner, messageId, chain, createdAt, source.id);
+  if (found) return { ...found, owner };
+}
+const resultDeadline = (run: RoutineRun) => (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1;
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
-const stirsAt = (routine: Routine): number => {
+const stirsAt = (routine: Routine, inbox: SavedTeam): number => {
   // A handoff can leave several pending runs, numbered by seat rather than by deadline.
   // Keep the result deadline on the routine until its active check ends. Only retries and timeouts can run in the meantime.
   let due = routine.paused || routine.finished || checkingDelegations(routine) ? Infinity : Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity);
   for (const run of routine.runs) {
-    if (run.state === 'running') due = Math.min(due, (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1);
+    if (run.state === 'running' && !(mainRun(routine, run) && run.reason === MISSING_MAIN_REPORT)) due = Math.min(due, resultDeadline(run));
+    // Older deliveries can still be stored as waiting after compaction. A pause stops scheduling, not receipt review.
+    if (run.state === 'waiting' && run.tried === undefined && mainRun(routine, run) &&
+        !inbox.messages.some(row => row.chain === run.chain && pendingTeamMessage(row))) due = Math.min(due, resultDeadline(run));
     if (!routine.paused && !routine.finished && run.state === 'waiting' && run.tried !== undefined) due = Math.min(due, run.tried + SUB_RETRY_MS);
   }
   return due;
@@ -141,17 +164,66 @@ const stirsAt = (routine: Routine): number => {
 const settled = (inbox: SavedTeam) => !inbox.messages.some(pendingTeamMessage);
 const clockText = (instant: number, zone: string) => { const local = localTime(instant, zone), pad = (value: number) => String(value).padStart(2, '0'); return `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][local.weekday - 1]} ${pad(local.hour)}:${pad(local.minute)}`; };
 
-/** The runs of a routine as they stand now: a waiting run whose message was taken is working; a working run the bot never ended has failed. Pure, so views can use it. */
-export function settledRuns(inbox: SavedTeam, routine: Routine, now: number): RoutineRun[] {
+/** A compacted self-delivery drops its chain. Reconstruct both identities before accepting a negative receipt.
+ * An accepted message proves delivery only. Neither a missing message nor another run's result proves completion. */
+function failedDelivery(inbox: SavedTeam, routine: Routine, run: RoutineRun, now: number, teams: readonly SavedTeam[]): RoutineRun | undefined {
+  if (routine.by === 'system' || !run.chain || run.tried !== undefined || run.endedAt !== undefined || run.model || run.wokenTurnEndedAt !== undefined ||
+      run.followOn || run.usd !== undefined || run.tokens !== undefined || !inbox.deliveryReceipts?.length) return;
+  const seat = inbox.members[0];
+  if (!seat) return;
+  const id = digest(['routine', inbox.id, routine.id, run.n]);
+  const receipt = inbox.deliveryReceipts.find(item => item.id === id);
+  if (!receipt || receipt.to !== seat.id || receipt.from !== seat.id || receipt.acceptance !== undefined ||
+      (receipt.status !== 'rejected' && receipt.status !== 'canceled') ||
+      receipt.createdAt < run.dueAt || receipt.settledAt < receipt.createdAt || receipt.settledAt > now ||
+      receipt.settledAt + receiptLifetimeMs <= now || routineChainId(inbox.id, routine.id, receipt.createdAt, run.n) !== run.chain ||
+      inbox.messages.some(message => message.id === id || message.chain === run.chain) ||
+      plain(teams).some(team => routineRunChain(team) === run.chain || team.members.some(member => member.chain?.id === run.chain && member.activity === 'busy') ||
+        team.messages.some(message => message.chain === run.chain && pendingTeamMessage(message)))) return;
+  // Keep the historical observation time and use the same settlement time as an inline rejection.
+  return { ...run, state: 'failed', endedAt: now, reason: receipt.status === 'canceled' ? 'withdrawn' : 'not accepted' };
+}
+
+/**
+ * A paused schedule may never tick again. Commit a proven refusal when the last of pause, delivery and idle
+ * arrives, so a reader without compacted delivery recovery cannot mistake it for a running turn.
+ */
+export function recordPausedRefusals(inbox: SavedTeam, teams: readonly SavedTeam[], now: number, only?: Routine): void {
+  if (inbox.status !== 'active' || inbox.members[0]?.activity !== 'idle' || inbox.inbox?.waiting ||
+      !inbox.deliveryReceipts?.some(row => row.status === 'rejected' && row.acceptance === undefined)) return;
+  for (const routine of inbox.inbox?.routines ?? []) {
+    if (!routine.paused || only && routine.id !== only.id) continue;
+    for (const run of routine.runs) {
+      if ((run.state !== 'waiting' && run.state !== 'running') || inbox.routineInputs?.some(row => row.chain === run.chain)) continue;
+      const failed = failedDelivery(inbox, routine, run, now, teams);
+      if (failed?.reason === 'not accepted') Object.assign(run, failed);
+    }
+  }
+}
+
+/** Project delivery and worker deadlines without publishing reminders or changing stored runs. */
+export function settledRuns(inbox: SavedTeam, routine: Routine, now: number, teams?: readonly SavedTeam[]): RoutineRun[] {
   return routine.runs.map((run): RoutineRun => {
+    if (teams && (run.state === 'waiting' || run.state === 'running')) {
+      const failed = failedDelivery(inbox, routine, run, now, teams);
+      if (failed) return failed;
+    }
     if (run.state === 'waiting' && run.tried === undefined) {
       const message = inbox.messages.find(item => item.chain === run.chain);
       if (message && pendingTeamMessage(message)) return run;
       if (message && (message.status === 'rejected' || message.status === 'canceled')) return { ...run, state: 'failed', endedAt: now, reason: message.status === 'canceled' ? 'withdrawn' : 'not accepted' };
+      if (mainRun(routine, run) && run.startedAt === undefined && !message && (routine.paused || routine.finished || inbox.routineInputs?.some(row => row.chain === run.chain))) {
+        const id = digest(['routine', inbox.id, routine.id, run.n]);
+        const receipt = inbox.deliveryReceipts?.find(row => row.id === id && row.status === 'accepted' && row.acceptance === 'started' &&
+          row.createdAt >= run.dueAt && row.settledAt >= row.createdAt && row.settledAt <= now &&
+          routineChainId(inbox.id, routine.id, row.createdAt, run.n) === run.chain);
+        // Without the receipt the review deadline uses the due time. A read cannot establish when a turn started.
+        return { ...run, state: 'running', ...(receipt ? { startedAt: receipt.settledAt } : {}) };
+      }
       return { ...run, state: 'running', startedAt: run.startedAt ?? now };
     }
     return run;
-  })  .map((run): RoutineRun => run.state === 'running' && now - (run.startedAt ?? run.dueAt) > ROUTINE_RUN_TIMEOUT_MS ? { ...run, state: 'failed', endedAt: now, reason: 'no result' } : run);
+  }).map((run): RoutineRun => run.state === 'running' && !mainRun(routine, run) && now >= resultDeadline(run) ? { ...run, state: 'failed', endedAt: now, reason: 'no result' } : run);
 }
 
 /**
@@ -159,7 +231,7 @@ export function settledRuns(inbox: SavedTeam, routine: Routine, now: number): Ro
  * sub-session ends, so it never stays working however its turn's end was lost (a Controller restart, a runtime stopped at its deadline). Inside a change.
  */
 export function endRoutineSubSessions(teams: SavedTeam[], now: number): void {
-  const live = new Set(teams.flatMap(team => team.status === 'active' ? (team.inbox?.routines ?? []).flatMap(routine => settledRuns(team, routine, now)
+  const live = new Set(teams.flatMap(team => team.status === 'active' ? (team.inbox?.routines ?? []).flatMap(routine => settledRuns(team, routine, now, teams)
     .filter(run => run.state === 'waiting' || run.state === 'running').map(run => run.chain)) : []));
   for (const team of teams) {
     const chain = routineRunChain(team);
@@ -307,8 +379,8 @@ export class BotRoutines {
   }
   /** The routines of a bot as they stand now, with their runs settled. */
   list(botKey: string): Routine[] {
-    const now = this.broker.ports.now(), inbox = this.broker.ports.read().find(team => team.inbox?.botId === botKey && team.status === 'active');
-    return (inbox?.inbox?.routines ?? []).map(routine => ({ ...structuredClone(routine), runs: structuredClone(settledRuns(inbox!, routine, now)) }));
+    const now = this.broker.ports.now(), teams = this.broker.ports.read(), inbox = teams.find(team => team.inbox?.botId === botKey && team.status === 'active');
+    return (inbox?.inbox?.routines ?? []).map(routine => ({ ...structuredClone(routine), runs: structuredClone(settledRuns(inbox!, routine, now, teams)) }));
   }
   /**
    * Sets a routine by name, replacing the one of that name (its runs stay). A bot sets its own; an event routine is the person's alone,
@@ -425,9 +497,9 @@ export class BotRoutines {
     return { status: 'accepted', ...outcome };
   }
   pause(bot: Assistant, name: string, paused: boolean): Promise<{ routines: Routine[] }> {
-    return this.change(bot, (inbox, now) => {
+    return this.change(bot, (inbox, now, teams) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
-      if (paused) routine.paused = true;
+      if (paused) { routine.paused = true; recordPausedRefusals(inbox, teams, now, routine); }
       else { delete routine.paused; if (routine.schedule.kind !== 'event' && !routine.finished) { const dueAt = nextRun(routine.schedule, now, this.zone(routine), routine.anchor); if (dueAt !== undefined) routine.dueAt = dueAt; } }
       return { routines: inbox.inbox!.routines! };
     });
@@ -450,15 +522,34 @@ export class BotRoutines {
     const result = await this.change(bot, (inbox, now) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
       if (delegationCheck(routine)) fail('Delegation checks follow outstanding work.');
-      routine.runs = settledRuns(inbox, routine, now);
-      if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) fail('A run of this routine is still active.');
       const teams = this.broker.ports.read();
+      routine.runs = settledRuns(inbox, routine, now, teams);
+      if (routine.runs.some(run => run.state === 'waiting' || run.state === 'running')) fail('A run of this routine is still active.');
       const run = this.queue(inbox, teams, routine, now, now, 'test', 0, started, routine.schedule.kind === 'event' ? { events: ['{"sample":"This is a test run; no event arrived."}'], dropped: 0 } : undefined);
       return { run: run.n };
     });
     await this.recordStarted(started);
     await this.startSubs();
     return result;
+  }
+  /** A confirmed main turn is consumed in the same transaction as its account usage. Never catch up old ticks. */
+  finishMain(routine: Routine, run: RoutineRun, endedAt: number, outcome: 'finished' | 'failed' | 'interrupted',
+    used: { tokens: number; usd: number; flags: string[] }, now: number): void {
+    run.state = outcome === 'finished' ? 'done' : 'failed';
+    run.endedAt = run.wokenTurnEndedAt = endedAt;
+    run.startedAt ??= endedAt;
+    delete run.reason;
+    if (outcome !== 'finished') run.reason = outcome;
+    run.tokens = used.tokens; run.usd = used.usd;
+    if (used.flags.length) run.flags = used.flags.slice(0, 6);
+    run.followOn = { turns: 0, tokens: 0, usd: 0 };
+    const zone = this.zone(routine);
+    routine.usage = addUsage(routine.usage, dayKey(endedAt, zone), used);
+    if (routine.dueAt !== undefined && routine.dueAt <= now && routine.schedule.kind !== 'event') {
+      const next = nextRun(routine.schedule, now, zone, routine.anchor);
+      if (next === undefined) delete routine.dueAt;
+      else routine.dueAt = next;
+    }
   }
   /**
    * A turn of a routine's chain ended, in the run's own sub-session (`run`), in the main session of the bot whose routine it is (`main`), or in
@@ -483,7 +574,10 @@ export class BotRoutines {
       const own = run.state !== 'done' && run.state !== 'failed' && by === (inSub || run.tried !== undefined ? 'run' : 'main'), woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
       if (by === 'main') run.wokenTurnEndedAt ??= now;
       if (!own && !woken) continue;
-      if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+      if (own) {
+        delete run.tried; delete run.payloads; delete run.reportFacts;
+        if (run.reason === MISSING_MAIN_REPORT) delete run.reason;
+        run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
       if (own && delegationCheck(routine)) {
         checkEnded = true;
         // A failed read-only turn never reached a verdict. Retry on the regular clock, never replay a wake.
@@ -554,7 +648,7 @@ export class BotRoutines {
     const scheduler = this.broker.ports.scheduler;
     if (!scheduler) return;
     scheduler.clearTimeout(this.timer); this.timer = undefined;
-    const due = this.broker.ports.read().flatMap(team => team.inbox && team.status === 'active' ? (team.inbox.routines ?? []).map(stirsAt) : []).filter(Number.isFinite);
+    const due = this.broker.ports.read().flatMap(team => team.inbox && team.status === 'active' ? (team.inbox.routines ?? []).map(routine => stirsAt(routine, team)) : []).filter(Number.isFinite);
     if (!due.length) return;
     const wait = Math.min(Math.max(0, Math.min(...due) - this.broker.ports.now()), DAY_MS);
     this.timer = scheduler.setTimeout(() => { this.timer = undefined; void this.due().catch(() => undefined).finally(() => this.arm()); }, wait);
@@ -703,7 +797,7 @@ export class BotRoutines {
   }
   private subStart(inbox: SavedTeam, routine: Routine, run: RoutineRun, text: string): SubStart {
     const seat = inbox.members[0]!;
-    return { ...(delegationCheck(routine) || isReport(routine) ? { workerProvider: 'codex' } : {}), chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: isReport(routine) || routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(isReport(routine) || routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
+    return { tried: run.tried!, ...(delegationCheck(routine) || isReport(routine) ? { workerProvider: 'codex' } : {}), chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: isReport(routine) || routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(isReport(routine) || routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
   }
   /**
    * A due time past the routine's own daily limit is skipped, and the bot is told once, at the first skip after a run: a short message in its
@@ -740,7 +834,10 @@ export class BotRoutines {
     if (last && told(last) && last.state === run.state && last.reason === run.reason) return;
     const seat = inbox.members[0]!, cause = run.reason ?? (run.state === 'failed' ? 'the run failed' : 'skipped');
     const text = routineTroubleText({ name: routine.name, outcome: run.state, run: run.n, cause, fix: troubleFix(cause, routine) });
-    const message = { id: digest(['routine-trouble', inbox.id, routine.id, run.n]), from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now };
+    // The turn that reads an overlap notice must not report completion on the unresolved main turn's chain.
+    const id = digest(['routine-trouble', inbox.id, routine.id, run.n]);
+    const separate = cause === 'overlap' && routine.runs.some(item => item.state === 'running' && mainRun(routine, item));
+    const message = { id, from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, ...(separate ? { chain: 'c_' + id.slice(0, 16) } : {}) };
     if (inbox.messages.some(item => item.id === message.id)) return;
     try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the run stays recorded. */ }
   }
@@ -778,21 +875,23 @@ export class BotRoutines {
           operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}), ...(item.quiet ? { quiet: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
-        await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'running'; run.startedAt = now; });
+        await this.changeRun(item, (run, now) => { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'running'; run.startedAt = now; });
       } catch (error) {
         const reason = (error instanceof Error ? error.message : 'could not start').slice(0, 100);
         // A Host that is away keeps the run waiting: it is tried again, and the due times that pass meanwhile count as missed.
         const away = /offline|unavailable|not connected/i.test(reason);
-        await this.changeRun(item.chain, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
+        await this.changeRun(item, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
       }
     }
   }
   /** Changes one run, found by its chain. */
-  private async changeRun(chain: string, update: (run: RoutineRun, now: number, routine: Routine, inbox: SavedTeam) => void): Promise<void> {
+  private async changeRun(target: string | SubStart, update: (run: RoutineRun, now: number, routine: Routine, inbox: SavedTeam) => void): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
-        const run = routine.runs.find(candidate => candidate.chain === chain);
+        const run = routine.runs.find(candidate => candidate.chain === (typeof target === 'string' ? target : target.chain));
+        // The worker may have finished, or a newer attempt may own the run, before this start returns.
+        if (typeof target !== 'string' && (run?.state !== 'waiting' || run.tried !== target.tried)) continue;
         if (run) { update(run, now, routine, team); team.revision++; team.updatedAt = now; }
       }
     });
@@ -949,16 +1048,23 @@ export class BotRoutines {
   }
   private async due(): Promise<void> {
     await this.resolveBackgroundModels();
+    const reminders: Array<{ hostId: string; providerId: string; nativeSessionId: string; chain: string }> = [];
     // Each run starts a chain of its own (bots design 7).
     const started: Array<{ id: string; bot: string }> = [];
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       plain(teams).forEach((team, index) => {
-        if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine) <= now)) return;
+        if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine, team) <= now)) return;
         const inbox = teams[index]!, box = inbox.inbox!, zone = (routine: Routine) => this.zone(routine);
-        // A routine past its end is dropped without waking the bot.
-        box.routines = box.routines!.filter(routine => routine.endsAt === undefined || routine.endsAt > now);
-        for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
+        // A schedule can expire before a delayed report. Stop new work without discarding its accounting address.
+        box.routines = box.routines!.filter(routine => {
+          if (routine.endsAt === undefined || routine.endsAt > now) return true;
+          return routine.runs.some(run => run.reason === MISSING_MAIN_REPORT ||
+            run.chain && team.inbox && plain(teams).some(source => source.inbox?.botId === team.inbox!.botId &&
+              source.routineInputs?.some(binding => binding.chain === run.chain && !binding.settledTurn)));
+        });
+        for (const routine of box.routines.filter(item => stirsAt(item, inbox) <= now)) {
+          if (routine.endsAt !== undefined && routine.endsAt <= now) { routine.finished = true; delete routine.dueAt; }
           const delegated = delegationCheck(routine) ? this.pending(inbox, teams) : undefined;
           const watchingBoard = delegated && box.board?.items.some(ownerFollowUp);
           if (delegated && !delegated.deferredReview && !delegated.reviews.length && !delegated.assignments.length && !watchingBoard) {
@@ -966,7 +1072,14 @@ export class BotRoutines {
             for (const run of routine.runs) if (run.state === 'waiting') { run.state = 'skipped'; delete run.tried; run.endedAt = now; }
           }
           const before = new Map(routine.runs.map(run => [run.n, run.state]));
-          routine.runs = settledRuns(inbox, routine, now);
+          routine.runs = settledRuns(inbox, routine, now, teams);
+          for (const run of routine.runs) {
+            if (run.state !== 'running' || !mainRun(routine, run) || resultDeadline(run) > now || run.reason === MISSING_MAIN_REPORT) continue;
+            // A message to the bot could claim the very chain whose turn end is missing. Notify the person out of band.
+            run.reason = MISSING_MAIN_REPORT;
+            const seat = inbox.members[0]!;
+            if (seat.nativeSessionId) reminders.push({ hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId, chain: run.chain! });
+          }
           for (const run of routine.runs) if (run.state === 'failed' && before.get(run.n) !== 'failed' && run.reason !== 'withdrawn') this.trouble(inbox, routine, run, now);
           // A run that could not start in its sub-session is tried again, with the due times that passed since counted in it.
           if (routine.paused || routine.finished) continue;
@@ -1026,8 +1139,8 @@ export class BotRoutines {
           const next = isReport(routine) ? undefined : nextRun(routine.schedule, quiet ? now : dueAt, zone(routine), routine.anchor);
           if (next === undefined) { delete routine.dueAt; if (routine.schedule.kind === 'once') routine.finished = true; } else routine.dueAt = Math.max(next, now + 1);
           // Something already on its way wakes a quiet routine's bot anyway; it only waits again.
-          if (quiet && !settled(inbox)) continue;
-          const waiting = quiet ? undefined : routine.runs.find(run => run.state === 'waiting'), working = quiet ? undefined : routine.runs.find(run => run.state === 'running');
+          const waiting = routine.runs.find(run => run.state === 'waiting'), working = routine.runs.find(run => run.state === 'running');
+          if (quiet && (!settled(inbox) || waiting || working)) continue;
           const message = waiting && inbox.messages.find(item => item.chain === waiting.chain);
           if (waiting && (message?.status === 'queued' || waiting.tried !== undefined)) { waiting.missed = (waiting.missed ?? 0) + 1; if (message) message.text = this.frame(inbox, teams, routine, waiting, now); continue; }
           if (waiting || working) { this.skip(routine, dueAt, now, 'overlap'); this.trouble(inbox, routine, routine.runs.at(-1)!, now); continue; }
@@ -1041,6 +1154,7 @@ export class BotRoutines {
       });
       endRoutineSubSessions(teams, now);
     });
+    for (const { chain, ...session } of reminders) this.broker.ports.alertChain?.(session, `routine-result:${chain}`);
     await this.recordStarted(started);
     await this.startSubs();
   }

@@ -23,6 +23,12 @@ The owner calls GET and POST on /v1/remote/teams/maintenance/HOST_ID, substituti
 - After all shared consumers are safe, send {"action":"release","generation":2,"targetRevision":"APPROVED_FULL_COMMIT","localDrainConfirmed":true} with the actual lowercase 40-hex Controller revision. The registered target must be online and different from the known fenced source. The released pin continues to reject any other or missing revision. Plan a new drain and fence while the pinned revision is connected before any subsequent upgrade. If an unexpected revision arrives, restore the pinned build under isolation first.
 - Reconcile post-release evidence before restoring previously enabled inputs and schedules. Keep disputed work held. Recover the complete state using the matching protected rollback branch and the approved Controller build. Never copy back one ledger or discard a pin.
 
+## Owner-authorized forced first upgrade
+
+If the owner explicitly accepts interruption, keep the initial whole-Host drain during the update. Preserve the reviewed Host and installation inventory, pre-update revisions, outstanding message IDs, receipts and ledgers. Use the official release with the reviewed first-load plan. Offline Hosts stay drained. Check each operation by ID before any retry. Private tasks or an unreported terminal may be lost. Never attest to a local drain on the strength of an upgrade.
+
+After independently verifying that the updated Host has registered with the published full revision and its installation still matches, read the maintenance inventory. For an initial whole-Host drain without a prior pin, the owner can POST `{"action":"resume_updated","generation":1,"targetRevision":"APPROVED_FULL_COMMIT","acceptInterruption":true}` with the observed generation and verified revision. This resumes queued work and new input and pins the revision. It preserves disputed outcomes for reconciliation and does not mark a claim settled or replay a terminal. Re-read the inventory to confirm the open phase, incremented generation, matching pin and no fence. A partial drain, registration conflict, prior pin, fence or absent or mismatched live revision requires separate reconciliation.
+
 ## Delivery recovery across upgrades and rollback
 
 Keep writers isolated during mixed-version operation. Full polling works with an older peer, but recovery from a lost claim reply requires both the Relay and the Controller to support repeated claims. Verify this for the recovery build as well before restoring delivery.

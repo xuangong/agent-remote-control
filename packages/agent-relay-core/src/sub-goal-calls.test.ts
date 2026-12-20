@@ -349,6 +349,7 @@ describe('owner maintenance of Team writers', () => {
     const restored = open(old, true);
     expect(JSON.stringify(await restored.teams.hostCall('mac', { action: 'poll' }))).not.toContain(claim.messageId);
     await expect(restored.teams.hostCall('mac', claim)).rejects.toThrow('maintenance');
+    await expect(restored.act('resume_updated', 1, { targetRevision: old, acceptInterruption: true })).rejects.toThrow('Refresh');
     await expect(restored.act('cancel', 0)).rejects.toThrow('Refresh');
     await restored.act('cancel', 1);
     const claimed = await restored.teams.hostCall('mac', claim);
@@ -370,6 +371,32 @@ describe('owner maintenance of Team writers', () => {
     expect(saved().chains).toMatchObject([{ turns: 1, usage: { tokens: 1234 } }]);
     expect(recovered.teams.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234 });
     expect(inventory(recovered.state, 'mac').seats.find(item => item.memberId === memberId)?.reports).toContain('end1');
+  });
+  it('pins a forced update under full drain and preserves an in-flight result across reconnect', async () => {
+    const { open, claim, member, saved } = await writer();
+    const f = open(old);
+    await f.teams.hostCall('mac', claim);
+    await f.act('drain', 0);
+    const resume = { targetRevision: next, acceptInterruption: true };
+    await expect(f.act('resume_updated', 1, resume)).rejects.toThrow('Refresh');
+    const updated = open(next);
+    await expect(updated.act('resume_updated', 1, { targetRevision: next })).rejects.toThrow('Refresh');
+    const host = updated.state.hosts.get('mac')!;
+    host.ready = false;
+    await expect(updated.act('resume_updated', 1, resume)).rejects.toThrow('Refresh');
+    host.ready = true;
+    expect(blocksInput(updated.state, member, '{"type":"send_message"}')).toBe(true);
+    await expect(updated.act('resume_updated', 1, resume)).resolves.toMatchObject({ generation: 2, revision: next, phase: 'open' });
+    expect(blocksInput(updated.state, member, '{"type":"send_message"}')).toBe(false);
+    await expect(open(old).teams.hostCall('mac', { action: 'poll' })).rejects.toThrow('isolated');
+    await updated.teams.hostCall('mac', { ...claim, action: 'settle', outcome: 'accepted', acceptance: 'started' });
+    const terminal = { action: 'sub_turn_end' as const, teamId: claim.teamId, memberId: claim.memberId,
+      outcome: 'finished' as const, reportId: 'end1', tokens: 1234, text: 'Done' };
+    await updated.teams.hostCall('mac', terminal);
+    const restored = open(next, true);
+    await expect(restored.teams.hostCall('mac', terminal)).resolves.toMatchObject({ duplicate: true });
+    expect(saved().chains).toMatchObject([{ turns: 1, usage: { tokens: 1234 } }]);
+    expect(restored.teams.unattended.usageOf().today).toMatchObject({ turns: 1, tokens: 1234 });
   });
   it('retains isolation after restart, permits the verified release and rejects a returning old writer', async () => {
     const { open } = await writer();

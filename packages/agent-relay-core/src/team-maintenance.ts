@@ -79,7 +79,7 @@ export function inventory(state: BrokerState, hostId: string) {
 /** The durable generation prevents a delayed release from undoing a subsequent hold. */
 export async function changeHold(state: BrokerState, hostId: string, input: unknown) {
   if (!input || typeof input !== 'object') throw new BrokerError(400, 'invalid_request', 'Supply a maintenance action.');
-  const { action, generation, seats, localDrainConfirmed, targetRevision } = input as Record<string, unknown>;
+  const { action, generation, seats, localDrainConfirmed, targetRevision, acceptInterruption } = input as Record<string, unknown>;
   await state.commit(draft => {
     const host = state.hosts.get(hostId), current = inventory(state, hostId);
     const conflict = () => new BrokerError(409, 'maintenance_conflict', 'Refresh the writer inventory and verify its drain and revision.');
@@ -98,6 +98,12 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
     } else if (action === 'release' && current.phase === 'fenced' && host.ready && revision(targetRevision)
         && state.teamHolds.find(item => item.hostId === hostId)?.source !== targetRevision
         && host.controller?.revision === targetRevision && localDrainConfirmed === true) {
+      next.phase = 'open';
+      next.revision = targetRevision;
+    } else if (action === 'resume_updated' && current.phase === 'drain' && !current.fenced && !current.revision
+        && !state.teamHolds.find(item => item.hostId === hostId)?.seats && host.ready && acceptInterruption === true
+        && revision(targetRevision) && host.controller?.revision === targetRevision) {
+      // A forced first upgrade registers under drain. Pin the admitted build without certifying local settlement.
       next.phase = 'open';
       next.revision = targetRevision;
     } else if (action === 'cancel' && current.phase === 'drain') next.phase = 'open';

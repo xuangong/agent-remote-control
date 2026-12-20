@@ -145,7 +145,7 @@ export class TeamBroker {
           provider: workerProvider,
           models: async (owner, provider = workerProvider(owner.providerId)) => {
             // Native ids are local to a provider. Only a session on the worker's Host can describe the models it offers.
-            const seat = provider === owner.providerId ? owner : accountDirectory(ports.assistants!.groups())
+            const seat = provider === owner.providerId && owner.nativeSessionId ? owner : accountDirectory(ports.assistants!.groups())
               .find(bot => bot.hostId === owner.hostId && bot.providerId === provider);
             return seat?.nativeSessionId ? ports.assistants!.models?.(owner.hostId, provider, seat.nativeSessionId) : undefined;
           },

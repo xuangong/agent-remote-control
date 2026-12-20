@@ -723,12 +723,12 @@ export class BotRoutines {
     try { assertTeamQueueCapacity(inbox, message); inbox.messages.push(message); } catch { /* A full queue already has the bot's attention; the run stays recorded. */ }
   }
   /** A provider switch or a return to inheritance can leave a saved model from the previous provider. */
-  async checkWorkerModel(owner: { hostId: string; providerId: string; nativeSessionId: string }, provider: string, model: string): Promise<void> {
+  async checkWorkerModel(owner: { hostId: string; providerId: string; nativeSessionId?: string }, provider: string, model: string): Promise<void> {
     if (provider === 'codex' && needsCodexConfirmation(owner.providerId, model) || provider === 'claude' && codexModelName(model))
       await this.validateModel(owner, model, provider);
   }
   /** Validate against the worker, including a saved choice from before a provider change. Never substitute another model. */
-  async validateModel(owner: { hostId: string; providerId: string; nativeSessionId: string }, model: string, workerProvider?: string): Promise<void> {
+  async validateModel(owner: { hostId: string; providerId: string; nativeSessionId?: string }, model: string, workerProvider?: string): Promise<void> {
     const review = this.options.review;
     if (!review) return;
     const provider = workerProvider ?? review.provider(owner.providerId);

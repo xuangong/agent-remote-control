@@ -36,6 +36,8 @@ import type { BotHostNotes } from './host-notes.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 type Owner = { providerId: string; nativeSessionId: string };
+/** A native session id identifies a model catalog only on its own Host. */
+const modelOwner = (owner: Owner, home: string, hostId = home) => ({ hostId, providerId: owner.providerId, ...(hostId === home ? { nativeSessionId: owner.nativeSessionId } : {}) });
 /** A bot as the calls see it. A sub-session carries its Team (`task`) and is no bot: it makes only the calls it is given. */
 /** answer: the bot's answer session this caller is, which may read, keep the board and the memory, and answer, nothing more. */
 export type Bot = { key: string; name: string; standing?: Assistant; task?: SavedTeam; answer?: SavedTeam };
@@ -188,7 +190,7 @@ export class BotCalls {
     const standing = self.standing ?? fail('Only a standing bot starts sub-sessions.');
     const items = (call.trackedTaskKeys ?? []).map(key => this.ownItem(self, key));
     const place = await this.chosenPlace(hostId, call);
-    if (call.model) await this.work.checkWorkerModel({ ...call.owner, hostId: place?.hostId ?? hostId }, call.provider ?? call.owner.providerId, call.model);
+    if (call.model) await this.work.checkWorkerModel(modelOwner(call.owner, hostId, place?.hostId), call.provider ?? call.owner.providerId, call.model);
     const first = items[0];
     // The prompt is the sub-session's task. What the items it takes up said before is context only: it comes first, marked as such, and
     // the task comes last, so a stale brief is never read as the work to do. The prompt then becomes the items' brief.
@@ -320,6 +322,9 @@ export class BotCalls {
     if (!this.ports.placeBot) fail('Standing bots cannot be created on this Relay.');
     const providerId = call.provider ?? call.owner.providerId, botHost = place?.hostId ?? hostId;
     this.broker.ports.assertHost(botHost, providerId);
+    // A replay uses the original reservation, even if the Host's model catalog has since changed.
+    if (call.model && !this.broker.ports.read().some(team => team.operationId === call.operationId && team.inbox))
+      await this.work.checkWorkerModel(modelOwner(call.owner, hostId, botHost), providerId, call.model);
     const team = await this.broker.change(teams => {
       const existing = teams.find(item => item.operationId === call.operationId && item.inbox);
       if (existing) return existing;

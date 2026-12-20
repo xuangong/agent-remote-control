@@ -325,9 +325,9 @@ export class BotCalls {
     // A replay uses the original reservation, even if the Host's model catalog has since changed.
     if (call.model && !this.broker.ports.read().some(team => team.operationId === call.operationId && team.inbox))
       await this.work.checkWorkerModel(modelOwner(call.owner, hostId, botHost), providerId, call.model);
-    const team = await this.broker.change(teams => {
+    const { team, notices } = await this.broker.change(teams => {
       const existing = teams.find(item => item.operationId === call.operationId && item.inbox);
-      if (existing) return existing;
+      if (existing) return { team: existing, notices: [] };
       pruneCoordination(teams, 1);
       if (plain(teams).length >= ACCOUNT_TEAM_LIMIT) fail('Team capacity reached.');
       const now = this.broker.ports.now(), botId = newBotId();
@@ -345,12 +345,13 @@ export class BotCalls {
         created.inbox!.recent = [{ id: messageId, from: self.key, hop: 1, operationId: call.operationId }];
       }
       teams.push(created);
-      return created;
+      const notices = item ? this.board.assignRecruit(teams, self.standing!, item.key, botId, call.name, item.brief ?? call.message ?? call.mission) : [];
+      return { team: created, notices };
     });
+    if (item) this.work.arm();
+    await this.notify(notices);
     await this.broker.provision(team.id, team.members[0]!.id).catch(() => undefined);
     await this.inboxes.place(botHost);
-    // The item links the bot by name; where the bot runs is its own detail, not the item's.
-    if (item) await this.notify(await this.board.assign(self.standing!, item.key, team.inbox!.botId, (item?.brief ?? call.message ?? call.mission).slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'bot', value: call.name.slice(0, 300) }]));
     const placed = !this.broker.ports.read().find(entry => entry.id === team.id)?.inbox?.pending;
     return { botId: team.inbox!.botId, status: placed ? 'ready' : 'waiting', ...placeResult(place),
       message: placed ? `Bot "${call.name}" is ready in your group; it reads its mission first and reports in.` : `Bot "${call.name}" is recorded; its session starts when this computer can create it.` };

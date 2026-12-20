@@ -241,15 +241,20 @@ export function reportItem(box: TeamInbox, assignee: string, key: number | undef
 export class BotBoard {
   constructor(private readonly broker: AssistantBrokerPorts, private readonly inboxes: BotInboxes, private readonly work: BotRoutines) {}
   private async change<T>(bot: Assistant, update: (box: TeamInbox, now: number) => T): Promise<T> {
-    const value = await this.broker.change(teams => {
-      const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now) ?? fail('Team capacity reached.');
-      const result = update(inbox.inbox!, now);
-      this.work.syncWorkRoutine(inbox, now);
-      inbox.revision++; inbox.updatedAt = now;
-      return result;
-    });
+    const value = await this.broker.change(teams => this.changeIn(teams, bot, update));
     this.work.arm();
     return value;
+  }
+  private changeIn<T>(teams: SavedTeam[], bot: Assistant, update: (box: TeamInbox, now: number) => T): T {
+    const now = this.broker.ports.now(), inbox = this.inboxes.prepare(teams, bot, now) ?? fail('Team capacity reached.');
+    const result = update(inbox.inbox!, now);
+    this.work.syncWorkRoutine(inbox, now);
+    inbox.revision++; inbox.updatedAt = now;
+    return result;
+  }
+  /** Reserve the bot and hand it the item in the same change. Replaying a reservation must not undo a later handoff. */
+  assignRecruit(teams: SavedTeam[], chief: Assistant, key: number, botId: string, name: string, brief: string): ItemNotice[] {
+    return this.changeIn(teams, chief, (box, now) => assignItem(box, key, botId, brief, chief.key, now, [{ kind: 'bot', value: name.slice(0, 300) }]));
   }
   /** The bot's board as it stands, without the finished items of a week ago, which read as archived, and without its archive. */
   read(bot: Assistant): Board | undefined {

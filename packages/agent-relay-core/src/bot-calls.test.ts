@@ -238,6 +238,22 @@ describe('bots on another Host', () => {
     expect(online.state().find(team => team.inbox?.botId)!.members[0]!.model).toBeUndefined();
   });
 
+  it('keeps a later handoff when a chief retries the original cross-Host recruitment', async () => {
+    const f = fixture(hostPlaces([studio]).places), owner = f.as('chief');
+    await f.broker.hostCall('mac', { action: 'update_board', owner, items: [{ title: 'Verify notes' }] });
+    const recruit = { action: 'create_bot' as const, owner, operationId: 'scribe', name: 'Scribe', mission: 'Write notes.',
+      host: 'studio', cwd: '/Users/x/projects/shop', model: 'gpt-5.5', item: 1 };
+    const created = await f.broker.hostCall('mac', recruit);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner, operationId: 'verify', name: 'Verifier', prompt: 'Review the notes.', trackedTaskKeys: [1] });
+    const board = () => f.broker.hostCall('mac', { action: 'board', owner });
+    const handed = await board();
+    expect(handed).toMatchObject({ items: [{ assignee: subSessionId(f.task().id) }] });
+    expect(await f.broker.hostCall('mac', recruit)).toEqual(created);
+    expect(await board()).toEqual(handed);
+    expect(f.placed).toHaveLength(1);
+    expect(f.seats.filter(seat => seat.model === recruit.model)).toHaveLength(1);
+  });
+
   it('links a bot created for an item by its name; its Host and folder stay the bot\'s own, and the next assignee\'s place replaces them', async () => {
     const { places } = hostPlaces([studio]), f = fixture(places);
     const board = async () => (await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief') }) as { items: Array<{ links: unknown[]; version: number }> }).items[0]!;

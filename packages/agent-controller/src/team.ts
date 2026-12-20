@@ -23,9 +23,10 @@ import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type R
 /** The attachment must stay the same while the provider checks for work beyond the visible turn. */
 export async function routineSessionIdle(ref: NativeSessionRef, attached: () => {
   agent: { snapshot(): { payload: AgentSnapshotPayload } }; session?: AgentSession;
-} | undefined): Promise<boolean> {
+} | undefined): Promise<boolean | undefined> {
   const held = attached(), session = held?.session;
-  if (!held || !session?.nativeEvidence) return false;
+  if (!held) return undefined;
+  if (!session?.nativeEvidence) return false;
   const info = await session.runtimeInfo();
   if (info.providerId !== ref.providerId || info.sessionId !== ref.nativeSessionId || info.status !== 'idle') return false;
   const ready = await session.nativeEvidence.inspectReadiness();
@@ -60,7 +61,7 @@ export interface TeamRuntimeAccess {
   /** A turn the person started outside Team delivery, observable without waking the session. */
   liveSnapshot?(provider: string, sessionId: string): AgentSnapshotPayload | undefined;
   /** Read the attached session only. Missing native state never establishes idleness. */
-  routineIdle?(ref: NativeSessionRef): Promise<boolean>;
+  routineIdle?(ref: NativeSessionRef): Promise<boolean | undefined>;
   /** Whether this Host holds the session's runtime open now; a session it does not hold runs no turn here. */
   resident?(provider: string, sessionId: string, agent?: RemoteHostSessionLease['agent']): boolean;
   /** The session's working directory as its provider recorded it, read without opening its runtime; undefined when the provider keeps none. */
@@ -97,7 +98,7 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
    * Nothing was sent to the session for them, since a receipt is made durable before the one native call, so the claim is sent again.
    */
   claims?: Record<string, number>;
-  receipts: Record<string, { routine?: { inputId: string; chain: string; terminal?: RoutineEnd; native?: NativeTurn; acknowledged?: true }; text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
+  receipts: Record<string, { routine?: { inputId: string; chain: string; terminal?: RoutineEnd; native?: NativeTurn; idleTurn?: string; acknowledged?: true }; text: string; status: 'dispatching' | 'accepted' | 'rejected' | 'unknown'; error?: string; acceptance?: AgentInputAcceptance['disposition']; resolvedTarget?: NativeSessionRef }> }
 /** A goal the Relay keeps as the session's own goal: where it stands, with no action the person could take on it. */
 const loopGoalOf = (goal: TaskGoal): AgentSessionGoal => ({ objective: goal.objective, status: goal.status, iterations: goal.iterations, tokensUsed: goal.tokensUsed,
   ...(goal.tokenBudget !== undefined ? { tokenBudget: goal.tokenBudget } : {}), ...(goal.lastReason ? { lastReason: goal.lastReason } : {}), startedAt: goal.startedAt, updatedAt: goal.updatedAt });
@@ -236,7 +237,7 @@ export class TeamRuntime implements SessionRole {
         report.memberId !== record.seat.member.id))) throw new Error('Invalid held sub-session report.');
       for (const [id, receipt] of Object.entries(record.receipts)) {
         const binding = receipt.routine, end = binding?.terminal;
-        if (binding && (binding.acknowledged !== undefined && binding.acknowledged !== true || !record.seat.inbox || !receipt.resolvedTarget || typeof binding.inputId !== 'string' || !binding.inputId ||
+        if (binding && (binding.idleTurn !== undefined && (!end || binding.idleTurn !== end.turnId) || binding.acknowledged !== undefined && binding.acknowledged !== true || !record.seat.inbox || !receipt.resolvedTarget || typeof binding.inputId !== 'string' || !binding.inputId ||
             !/^c_[0-9a-f]{16}$/.test(binding.chain) || end && (!isTeamHostCall({ ...end, idle: true }) || end.action !== 'routine_turn' ||
             end.messageId !== id || end.inputId !== binding.inputId || end.chain !== binding.chain || end.teamId !== record.seat.teamId ||
             end.memberId !== record.seat.member.id || nativeSessionRefKey(end.target) !== nativeSessionRefKey(receipt.resolvedTarget)))) throw new Error('Invalid saved routine report.');
@@ -284,6 +285,17 @@ export class TeamRuntime implements SessionRole {
     }
     return false;
   }
+  /** Preserve the original attachment's observation before succession releases it, even if counters are not ready. */
+  async observeRoutineIdle(ref: NativeSessionRef) {
+    if (!this.access.routineIdle || ref.controllerId !== this.access.controllerId) return;
+    const pending = this.records.flatMap(record => Object.values(record.receipts).flatMap(receipt => {
+      const binding = receipt.routine, end = binding?.terminal;
+      return binding && end && !binding.idleTurn && nativeSessionRefKey(end.target) === nativeSessionRefKey(ref) ? [{ binding, end }] : [];
+    }));
+    if (!pending.length || !await this.access.routineIdle(ref).catch(() => false)) return;
+    for (const { binding, end } of pending) if (binding.terminal === end) binding.idleTurn = end.turnId;
+    await this.save();
+  }
   private async flushRoutineReports(record: LocalSeat) {
     for (const receipt of Object.values(record.receipts)) {
       const binding = receipt.routine, end = binding?.terminal;
@@ -301,7 +313,14 @@ export class TeamRuntime implements SessionRole {
           await this.save();
         }
         // A receipt observes the original session even after succession. Never send input or inspect its successor here.
-        if (end.target.controllerId !== this.access.controllerId || !await this.access.routineIdle?.(end.target).catch(() => false)) continue;
+        if (end.target.controllerId !== this.access.controllerId || !this.access.routineIdle) continue;
+        const idle = await this.access.routineIdle(end.target).catch(() => false);
+        // Only an absent attachment may rely on the exact observation saved before a lost reply or a handoff.
+        if (idle === false || idle === undefined && binding.idleTurn !== end.turnId) continue;
+        if (idle && !binding.idleTurn) {
+          binding.idleTurn = end.turnId;
+          await this.save();
+        }
         const result = await this.request({ ...end, idle: true });
         if (result !== 'settled' && result !== 'duplicate') continue;
         binding.acknowledged = true;
@@ -310,7 +329,7 @@ export class TeamRuntime implements SessionRole {
       // A lost acknowledgement of this cleanup can only repeat cleanup, never resend the terminal report.
       const { teamId, memberId, messageId, target, chain, inputId, turnId } = end;
       const cleared = await this.request({ action: 'routine_ack', teamId, memberId, messageId, target, chain, inputId, turnId });
-      if (cleared === 'cleared') { delete binding.terminal; await this.save(); }
+      if (cleared === 'cleared') { delete binding.terminal; delete binding.idleTurn; await this.save(); }
     }
   }
   private readonly invalidUsage = new Set<LocalSeat>();

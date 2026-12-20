@@ -18,7 +18,7 @@ const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revis
   binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = [], firstReady?: Promise<void>) {
+function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = [], firstReady?: Promise<void>, installationId?: string) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = initial, now = 1_000_000, workers = initial.filter(team => team.task).length;
   const seats: TeamSeat[] = [], alerts: Array<{ session: string; identity: string }> = [];
@@ -29,7 +29,7 @@ function fixture(brokenSeats = false, providerId = 'claude', reports = false, in
   const chains = memoryChains(), unattended = memoryUnattended();
   const broker = new TeamBroker({ scheduler, chains, unattended,
     alertChain: (session, identity) => { alerts.push({ session: session.nativeSessionId, identity }); },
-    resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
+    resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: installationId ?? hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
     change: async update => {
@@ -1270,6 +1270,7 @@ async function missingInspectionReport(changeSchedule: boolean, routineInputId?:
     expect(repeated).toMatchObject({ routineInputId });
     expect(f.inbox().routineInputs).toHaveLength(1);
   }
+  move(utc('09:51:08.269'));
   await f.broker.hostCall('mac', { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id, outcome: 'accepted', acceptance: 'started' });
   await fireAt(utc('09:51:08.269'));
   const current = () => f.broker.routines(ids.chief)[0]!;
@@ -1707,4 +1708,54 @@ it('retains the accounting address when the schedule expires before the verified
     endedAt: reportDeadline, idle: true, outcome: 'finished', tokens: lateMainTurn.tokens, usage: lateMainTurn.usage })).toBe('settled');
   expect(current().runs[0]).toMatchObject({ state: 'done', usd: 3 });
   expect(f.routineInputs()).toEqual([]);
+});
+
+
+it('settles only the original installation on the authenticated Host, even after a restart', async () => {
+  const f = fixture(false, 'codex', false, [], undefined, 'installation');
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Inspection', schedule: everyTen, model: null, paused: true });
+  f.read();
+  await f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Inspection' });
+  const message = f.inbox().messages.find(row => row.chain)!;
+  await f.take('chief', 'input');
+  const delivery = { teamId: f.inbox().id, memberId: message.to, messageId: message.id };
+  await f.broker.hostCall('mac', { action: 'settle', ...delivery, outcome: 'accepted', acceptance: 'started' });
+  await f.broker.hostCall('mac', { action: 'presence', teamId: delivery.teamId, memberId: delivery.memberId, activity: 'idle' });
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()), undefined, 'installation');
+  const report = { action: 'routine_turn', ...delivery, target: { ...lateMainTurn.owner, controllerId: 'installation' },
+    chain: message.chain!, inputId: 'input', turnId: 'native', endedAt: 1_000_000, idle: true, outcome: 'finished', tokens: 13488 } as const;
+  expect(await reboot.broker.hostCall('other', report)).toBe('unverified');
+  expect(await reboot.broker.hostCall('mac', { ...report, target: { ...report.target, controllerId: 'mac' } })).toBe('unverified');
+  expect(await reboot.broker.hostCall('mac', { ...report, outcome: 'unknown' })).toBe('unverified');
+  expect(await reboot.broker.hostCall('mac', report)).toBe('settled');
+  expect(await reboot.broker.hostCall('mac', report)).toBe('duplicate');
+  expect(reboot.broker.routines(ids.chief)[0]!.runs).toMatchObject([{ state: 'done', tokens: 13488 }]);
+  expect(reboot.unattended.read().ledger[reboot.broker.unattended.view().day]?.[ids.chief]).toMatchObject({ turns: 1, tokens: 13488 });
+});
+
+it.each([false, true])('anchors a paused test at accepted delivery and warns once after restart without another input (legacy: %s)', async legacy => {
+  const f = fixture(false, 'codex');
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Inspection', schedule: everyTen, model: null, paused: true });
+  f.read();
+  await f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Inspection' });
+  const message = f.inbox().messages.find(row => row.chain)!;
+  await f.take('chief', 'input');
+  f.advance(100);
+  await f.broker.hostCall('mac', { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id, outcome: 'accepted', acceptance: 'started' });
+  if (legacy) f.edit(teams => {
+    const run = teams.find(row => row.id === f.inbox().id)!.inbox!.routines![0]!.runs[0]!;
+    run.state = 'waiting';
+    delete run.startedAt;
+  });
+  f.advance(400);
+  expect(f.broker.routines(ids.chief)[0]!.runs[0]?.startedAt).toBe(1_000_100);
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(7_200_100); await reboot.fire();
+  expect(reboot.alerts).toHaveLength(0);
+  reboot.advance(1); await reboot.fire();
+  reboot.advance(86_400_000); await reboot.fire();
+  expect(reboot.alerts).toHaveLength(1);
+  expect(reviewSnapshot(reboot).seats.flatMap(row => row.routineReviews)).toMatchObject([{ startedAt: 1_000_100, missing: 'terminal' }]);
+  expect(reboot.inbox().messages).toEqual([]);
+  expect(reboot.unattended.read().ledger).toEqual({});
 });

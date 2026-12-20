@@ -417,7 +417,7 @@ it('reacquires the native session before claiming input when the held runtime di
   } finally { await context.close(); }
 }, 5000);
 
-it('retries the same native receipt after restart only when the original session is verifiably idle', async () => {
+it.each([false, true])('retries the same native receipt after restart only with original idle evidence (handoff: %s)', async handoff => {
   const c = await fixture();
   let runtime: TeamRuntime | undefined;
   try {
@@ -430,11 +430,11 @@ it('retries the same native receipt after restart only when the original session
     let idle = false, delivered = false, supported = true, cleanups = 0;
     const previous = { id: 'before', tokens: 90, parts: { input: 90 } };
     const current = { id: 'native-turn', tokens: 100, parts: { input: 96, output: 4 } };
-    let available = false, moved = false;
+    let available = false, moved = false, detached = false;
     const access = { ...c.access, sessionRouting: { ...c.access.sessionRouting, assertCurrent: () => {
       if (moved) throw new Error('The session moved before settlement.');
     } }, turnCounters: async () => available ? [previous, current] : undefined,
-      supportedProviders: () => [providerId], routineIdle: async (ref: NativeSessionRef) => idle && ref.nativeSessionId === target.nativeSessionId };
+      supportedProviders: () => [providerId], routineIdle: async (ref: NativeSessionRef) => detached ? undefined : idle && ref.nativeSessionId === target.nativeSessionId };
     const reports: TeamHostCall[] = [];
     const start = () => new TeamRuntime(c.directory, access, async call => {
       if (call.action === 'poll') return [{ ...team, ...(supported ? { routineReports: true } : {}), messages: delivered ? [] : [message] }];
@@ -474,12 +474,20 @@ it('retries the same native receipt after restart only when the original session
     expect(runtime.maintenanceStatus().seats.flatMap(row => row.routineReceipts)).toEqual([
       { chain, messageId: message.id, endedAt: 1000, stage: 'counter' },
     ]);
+    if (handoff) await runtime.observeRoutineIdle(target);
     available = true; idle = false;
     await runtime.tick();
     expect(reports).toEqual([]);
-    idle = true;
+    detached = true;
+    if (!handoff) {
+      await runtime.tick();
+      expect(reports).toEqual([]);
+      detached = false;
+      idle = true;
+    }
     await runtime.tick();
-    available = false;
+    expect(reports).toHaveLength(1);
+    available = false; detached = true;
     await runtime.close();
     runtime = start();
     await runtime.tick();

@@ -148,12 +148,15 @@ export function boundMainRun(teams: SavedTeam[], source: SavedTeam, messageId: s
 }
 const resultDeadline = (run: RoutineRun) => (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1;
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
-const stirsAt = (routine: Routine): number => {
+const stirsAt = (routine: Routine, inbox: SavedTeam): number => {
   // A handoff can leave several pending runs, numbered by seat rather than by deadline.
   // Keep the result deadline on the routine until its active check ends. Only retries and timeouts can run in the meantime.
   let due = routine.paused || routine.finished || checkingDelegations(routine) ? Infinity : Math.min(routine.dueAt ?? Infinity, routine.endsAt ?? Infinity);
   for (const run of routine.runs) {
     if (run.state === 'running' && !(mainRun(routine, run) && run.reason === MISSING_MAIN_REPORT)) due = Math.min(due, resultDeadline(run));
+    // Older deliveries can still be stored as waiting after compaction. A pause stops scheduling, not receipt review.
+    if (run.state === 'waiting' && run.tried === undefined && mainRun(routine, run) &&
+        !inbox.messages.some(row => row.chain === run.chain && pendingTeamMessage(row))) due = Math.min(due, resultDeadline(run));
     if (!routine.paused && !routine.finished && run.state === 'waiting' && run.tried !== undefined) due = Math.min(due, run.tried + SUB_RETRY_MS);
   }
   return due;
@@ -192,6 +195,14 @@ export function settledRuns(inbox: SavedTeam, routine: Routine, now: number, tea
       const message = inbox.messages.find(item => item.chain === run.chain);
       if (message && pendingTeamMessage(message)) return run;
       if (message && (message.status === 'rejected' || message.status === 'canceled')) return { ...run, state: 'failed', endedAt: now, reason: message.status === 'canceled' ? 'withdrawn' : 'not accepted' };
+      if (mainRun(routine, run) && run.startedAt === undefined && !message && (routine.paused || routine.finished || inbox.routineInputs?.some(row => row.chain === run.chain))) {
+        const id = digest(['routine', inbox.id, routine.id, run.n]);
+        const receipt = inbox.deliveryReceipts?.find(row => row.id === id && row.status === 'accepted' && row.acceptance === 'started' &&
+          row.createdAt >= run.dueAt && row.settledAt >= row.createdAt && row.settledAt <= now &&
+          routineChainId(inbox.id, routine.id, row.createdAt, run.n) === run.chain);
+        // Without the receipt the review deadline uses the due time. A read cannot establish when a turn started.
+        return { ...run, state: 'running', ...(receipt ? { startedAt: receipt.settledAt } : {}) };
+      }
       return { ...run, state: 'running', startedAt: run.startedAt ?? now };
     }
     return run;
@@ -620,7 +631,7 @@ export class BotRoutines {
     const scheduler = this.broker.ports.scheduler;
     if (!scheduler) return;
     scheduler.clearTimeout(this.timer); this.timer = undefined;
-    const due = this.broker.ports.read().flatMap(team => team.inbox && team.status === 'active' ? (team.inbox.routines ?? []).map(stirsAt) : []).filter(Number.isFinite);
+    const due = this.broker.ports.read().flatMap(team => team.inbox && team.status === 'active' ? (team.inbox.routines ?? []).map(routine => stirsAt(routine, team)) : []).filter(Number.isFinite);
     if (!due.length) return;
     const wait = Math.min(Math.max(0, Math.min(...due) - this.broker.ports.now()), DAY_MS);
     this.timer = scheduler.setTimeout(() => { this.timer = undefined; void this.due().catch(() => undefined).finally(() => this.arm()); }, wait);
@@ -1026,7 +1037,7 @@ export class BotRoutines {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       plain(teams).forEach((team, index) => {
-        if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine) <= now)) return;
+        if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine, team) <= now)) return;
         const inbox = teams[index]!, box = inbox.inbox!, zone = (routine: Routine) => this.zone(routine);
         // A schedule can expire before a delayed report. Stop new work without discarding its accounting address.
         box.routines = box.routines!.filter(routine => {
@@ -1035,7 +1046,7 @@ export class BotRoutines {
             run.chain && team.inbox && plain(teams).some(source => source.inbox?.botId === team.inbox!.botId &&
               source.routineInputs?.some(binding => binding.chain === run.chain && !binding.settledTurn)));
         });
-        for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
+        for (const routine of box.routines.filter(item => stirsAt(item, inbox) <= now)) {
           if (routine.endsAt !== undefined && routine.endsAt <= now) { routine.finished = true; delete routine.dueAt; }
           const delegated = delegationCheck(routine) ? this.pending(inbox, teams) : undefined;
           const watchingBoard = delegated && box.board?.items.some(ownerFollowUp);

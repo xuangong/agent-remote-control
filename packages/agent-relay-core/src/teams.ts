@@ -514,9 +514,10 @@ export class TeamBroker {
       assertCurrent();
       const team = teams.find(item => item.id === call.teamId), seat = team?.members[0], now = this.ports.now();
       if (!team?.inbox || !seat || (team.status !== 'active' && team.status !== 'archived') || seat.id !== call.memberId || seat.hostId !== hostId ||
-          seat.creation !== 'ready' || call.target.controllerId !== hostId || call.target.providerId !== 'codex') return 'unverified';
+          seat.creation !== 'ready' || call.target.providerId !== 'codex') return 'unverified';
       const binding = team.routineInputs?.find(row => row.chain === call.chain);
       if (!binding) return call.action === 'routine_ack' ? 'cleared' : 'unverified';
+      // The seat authenticates the Host. The claim pins its Controller installation, a different ID, even after succession.
       if (binding.inputId !== call.inputId || nativeSessionRefKey(binding.target) !== nativeSessionRefKey(call.target) || !call.turnId) return 'unverified';
       const found = boundMainRun(teams, team, call.messageId, call.chain, binding.createdAt);
       // A long-disconnected Controller can acknowledge after the history window rotated. Only a committed terminal
@@ -529,7 +530,7 @@ export class TeamBroker {
         if (!team.routineInputs.length) delete team.routineInputs;
         return 'cleared';
       }
-      if (!call.idle || call.endedAt < binding.createdAt) return 'unverified';
+      if (call.outcome === 'unknown' || !call.idle || call.endedAt < binding.createdAt) return 'unverified';
       if (binding.settledTurn) return binding.settledTurn === call.turnId ? 'duplicate' : 'unverified';
       // The authenticated Host proves idleness of the immutable native target, never of its replacement.
       if (!found || !this.work || !account) return 'unverified';
@@ -798,7 +799,8 @@ export class TeamBroker {
     if (call.action === 'list_assistants') return (this.assistants ?? fail(unavailableAssistants)).list(hostId, call);
     if (call.action === 'message_assistant') return (this.assistants ?? fail(unavailableAssistants)).message(hostId, call);
     if (call.action === 'presence') { const status = this.unchangedPresence(hostId, call, visible); if (status) return status; }
-    return this.change(teams => {
+    let startedRoutine = false;
+    const answer = await this.change(teams => {
       assertCurrent();
       const team = find(teams, call.teamId), self = member(team, call.memberId), now = this.ports.now();
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
@@ -850,9 +852,16 @@ export class TeamBroker {
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
         if (call.action === 'settle') {
           const binding = team.routineInputs?.find(row => row.chain === message.chain);
-          if (binding && message.resolvedTarget && nativeSessionRefKey(message.resolvedTarget) === nativeSessionRefKey(binding.target) &&
-              boundMainRun(teams, team, message.id, binding.chain, binding.createdAt)) {
-            if (message.status === 'accepted' && message.acceptance === 'started') binding.started = true;
+          const original = binding && boundMainRun(teams, team, message.id, binding.chain, binding.createdAt);
+          if (binding && original && message.resolvedTarget && nativeSessionRefKey(message.resolvedTarget) === nativeSessionRefKey(binding.target)) {
+            if (message.status === 'accepted' && message.acceptance === 'started') {
+              binding.started = true;
+              if (original.run.state === 'waiting') {
+                original.run.state = 'running';
+                original.run.startedAt ??= now;
+                startedRoutine = true;
+              }
+            }
             if (!binding.started && message.status === 'rejected' && message.acceptance === undefined) {
               team.routineInputs = team.routineInputs!.filter(row => row.chain !== binding.chain);
               if (!team.routineInputs.length) delete team.routineInputs;
@@ -872,6 +881,8 @@ export class TeamBroker {
       active(team);
       return fail('This Host call is not available.');
     });
+    if (startedRoutine) this.work?.arm();
+    return answer;
   }
   /**
    * A Host reports each seat's presence every few seconds, and nearly always nothing changed. Such a report is answered from the committed

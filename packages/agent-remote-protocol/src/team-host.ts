@@ -184,7 +184,7 @@ export const TeamHostCall = Type.Union([
   // The original Controller observed this initiating input, its own terminal event and native quiescence.
   Type.Object({ action: Type.Literal('routine_turn'), teamId: id, memberId: id, messageId: id, target: NativeSessionRef,
     chain: Type.String({ pattern: '^c_[0-9a-f]{16}$' }), inputId: id, turnId: id, idle: Type.Literal(true),
-    outcome: Type.Union([Type.Literal('finished'), Type.Literal('failed'), Type.Literal('interrupted')]), endedAt: Type.Integer({ minimum: 0 }),
+    outcome: withFallback(enumOf('finished', 'failed', 'interrupted', 'unknown'), 'unknown'), endedAt: Type.Integer({ minimum: 0 }),
     tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller,
     receipt: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[a-f0-9]{64}$' }), sequence: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, object)), cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),

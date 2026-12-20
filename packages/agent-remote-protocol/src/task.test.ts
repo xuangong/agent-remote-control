@@ -253,10 +253,12 @@ it('requires a complete, idle, original native routine terminal receipt', () => 
     target: { controllerId: 'mac', providerId: 'codex', nativeSessionId: 'native' }, inputId: 'input', turnId: 'turn',
     endedAt: 100, outcome: 'finished', idle: true, tokens: 50 };
   expect(isTeamHostCall(receipt)).toBe(true);
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify({ uplinkVersion: 2, type: 'team_request', requestId: 'id',
+    call: { ...receipt, outcome: 'new-outcome' } }))).toMatchObject({ status: 'ok', value: { call: { outcome: 'unknown' } } });
   const { teamId, memberId, messageId, target, chain, inputId, turnId } = receipt;
   const ack = { action: 'routine_ack', teamId, memberId, messageId, target, chain, inputId, turnId };
   expect(isTeamHostCall(ack)).toBe(true);
   expect(isTeamHostCall({ ...ack, turnId: '' })).toBe(false);
-  for (const patch of [{ idle: false }, { turnId: '' }, { inputId: '' }, { endedAt: -1 }, { outcome: 'unknown' }, { force: true }])
+  for (const patch of [{ idle: false }, { turnId: '' }, { inputId: '' }, { endedAt: -1 }, { outcome: 'new-outcome' }, { force: true }])
     expect(isTeamHostCall({ ...receipt, ...patch })).toBe(false);
 });

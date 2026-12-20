@@ -1,10 +1,12 @@
-import { createBrokerState } from './broker-state.js';
-import { createTeamService } from './team-service.js';
-import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { describe, expect, it } from 'vitest';
 import { FOLLOW_ON_SINCE, isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { createBrokerState } from './broker-state.js';
+import type { Host, RemoteHostBrokerState } from './broker-types.js';
+import { createTeamService } from './team-service.js';
 import { TeamBroker } from './teams.js';
-import type { SavedTeam } from './team-delivery.js';
+import { memoryChains } from './chains.js';
+import { memoryUnattended } from './unattended.js';
+import { validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { WAITING_QUIET_MS, WORK_QUIET_MS } from './routines.js';
 import { committed, detached } from './drafts.js';
 
@@ -17,12 +19,14 @@ const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revis
 function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = [], firstReady?: Promise<void>) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
   let state: SavedTeam[] = initial, now = 1_000_000, workers = initial.filter(team => team.task).length;
-  const seats: TeamSeat[] = [];
+  const seats: TeamSeat[] = [], alerts: Array<{ session: string; identity: string }> = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
   const fire = async () => { for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.run(); } for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
   const groups = [group(providerId)];
-  const broker = new TeamBroker({ scheduler,
+  const chains = memoryChains(), unattended = memoryUnattended();
+  const broker = new TeamBroker({ scheduler, chains, unattended,
+    alertChain: (session, identity) => { alerts.push({ session: session.nativeSessionId, identity }); },
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
@@ -52,14 +56,14 @@ function fixture(brokenSeats = false, providerId = 'claude', reports = false, in
     if (message) { message.status = 'accepted'; message.acceptance = 'handled'; if (message.chain) team.members[0]!.chain = { id: message.chain, at: now }; } }); };
   const edit = (change: (draft: SavedTeam[]) => void) => { state = committed.produce(state, change); };
   /** The Host hands every message queued for a session to it, as its Controller does between turns: the Relay's own claim decides the session's chain. */
-  const take = async (nativeSessionId: string) => {
+  const take = async (nativeSessionId: string, routineInputId?: string) => {
     // A bot's seat is ready once its Host has attached the session.
     state = committed.produce(state, draft => { for (const team of draft) for (const member of team.members) if (member.nativeSessionId === nativeSessionId) member.creation = 'ready'; });
     for (const team of state) for (const member of team.members) if (member.nativeSessionId === nativeSessionId)
       for (const message of team.messages.filter(item => item.to === member.id && item.status === 'queued'))
-        await broker.hostCall('mac', { action: 'claim', teamId: team.id, memberId: member.id, messageId: message.id, expectedNativeSessionId: nativeSessionId });
+        await broker.hostCall('mac', { action: 'claim', teamId: team.id, memberId: member.id, messageId: message.id, expectedNativeSessionId: nativeSessionId, ...(routineInputId ? { routineInputId } : {}) });
   };
-  return { host, models, broker, as, inbox, routineInputs, read, take, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
+  return { host, models, broker, alerts, unattended, chains, as, inbox, routineInputs, read, take, fire, state: () => state, settleSubs, claimSub, claimInbox, edit, seats, advance: (ms: number) => { now += ms; } };
 }
 const everyTen = { kind: 'every', minutes: 10 } as const;
 describe('a standing bot\'s routines', () => {
@@ -93,6 +97,7 @@ describe('a standing bot\'s routines', () => {
     f.advance(600_000); await f.fire();
     expect(f.routineInputs()).toHaveLength(1);
     f.read();
+    await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1 });
     f.advance(600_000); await f.fire();
     expect(f.routineInputs()).toHaveLength(1);
     f.read();
@@ -1150,4 +1155,468 @@ it('ignores a late start error while the recovered worker is still active', asyn
   expect(runs[1]).toMatchObject({ state: 'skipped', reason: 'overlap' });
   expect(f.state().filter(team => team.task).map(team => team.id)).toEqual([worker.id]);
   expect(f.state().find(team => team.id === worker.id)?.task?.state).not.toBe('ended');
+});
+
+it('preserves a main turn without a result across quiet checks, a daily cap and conversion to a clock', async () => {
+  const f = fixture(false, 'codex');
+  const at = (time: string) => Date.parse('2026-12-17T' + time + 'Z');
+  let now = 1_000_000;
+  const move = (to: number) => { f.advance(to - now); now = to; };
+  const tick = async (time: string, kind: 'quiet' | 'every' = 'quiet') => {
+    move(at(time) - 300_000);
+    await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Inspection', schedule: { kind, minutes: 5 }, model: null, maxUsdPerDay: 5 });
+    f.read(); move(at(time)); await f.fire();
+  };
+  await tick('09:31:24.492');
+  f.read();
+  // An accepted delivery is not a turn end. Do not let another claim replace the seat's chain.
+  await tick('09:51:08.269');
+  expect(f.broker.routines(ids.chief)[0]!.runs).toMatchObject([{ state: 'running', startedAt: at('09:51:08.269') }]);
+  expect(f.routineInputs()).toEqual([]);
+  move(at('10:05:03.865'));
+  await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000,
+    usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+  await tick('10:10:30.000');
+  f.read(); move(at('10:12:19.876'));
+  await f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' }, tokens: 1_000_000,
+    usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+  await tick('10:39:12.481');
+  await tick('11:05:58.236', 'every');
+  const routine = f.broker.routines(ids.chief)[0]!;
+  expect(routine.runs.map(run => run.reason ?? run.state)).toEqual(['done', 'done', 'daily cap']);
+  expect(routine.usage).toMatchObject([{ runs: 2, usd: 6 }]);
+});
+
+async function compactedDelivery(status: 'rejected' | 'canceled') {
+  const f = fixture(false, 'codex');
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Inspect', schedule: everyTen, model: null, maxRunsPerDay: 1 });
+  f.read(); f.advance(600_000); await f.fire();
+  const message = f.inbox().messages.find(item => item.chain)!;
+  if (status === 'rejected') {
+    await f.take('chief');
+    await f.broker.hostCall('mac', { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id, outcome: 'rejected' });
+  } else {
+    f.edit(teams => { teams.find(team => team.id === f.inbox().id)!.messages.find(item => item.id === message.id)!.status = 'canceled'; });
+    await f.broker.chainAction({ action: 'routine_pause', botId: ids.chief, name: 'Inspect', paused: false });
+  }
+  const saved = structuredClone(f.state()), inbox = saved.find(team => team.id === f.inbox().id)!;
+  const routine = inbox.inbox!.routines![0]!, run = routine.runs[0]!;
+  expect(inbox.deliveryReceipts?.find(item => item.id === message.id)?.status).toBe(status);
+  // State left by a scheduler that mistook a compacted message for a successful delivery.
+  run.state = 'running'; run.startedAt = 1_650_000; inbox.members[0]!.activity = 'idle';
+  return { saved, inbox, routine, run, message };
+}
+
+it.each(['rejected', 'canceled'] as const)('repairs only a matching %s self-delivery across restart and keeps the budget', async status => {
+  const { saved, routine, run, message } = await compactedDelivery(status);
+  const reboot = fixture(false, 'codex', false, saved);
+  reboot.advance(1_200_000); await reboot.fire();
+  const after = reboot.inbox().inbox!.routines![0]!;
+  expect(after.runs).toMatchObject([{ state: 'failed', chain: run.chain, startedAt: run.startedAt, reason: status === 'rejected' ? 'not accepted' : 'withdrawn' },
+    { state: 'skipped', reason: 'daily limit' }]);
+  expect(after.usage).toEqual(routine.usage);
+  expect(reboot.inbox().messages.some(item => item.id === message.id)).toBe(false);
+  expect(reboot.seats).toEqual([]);
+});
+
+it.each(['busy', 'accepted', 'missing', 'wrong chain', 'expired', 'future', 'charged'])('keeps the original run when delivery evidence is %s', async evidence => {
+  const { saved, inbox, run, message } = await compactedDelivery('rejected');
+  const receipt = inbox.deliveryReceipts!.find(item => item.id === message.id)!;
+  let now = 2_200_000;
+  if (evidence === 'busy') inbox.members[0]!.activity = 'busy';
+  if (evidence === 'accepted') { receipt.status = 'accepted'; receipt.acceptance = 'handled'; }
+  if (evidence === 'missing') delete inbox.deliveryReceipts;
+  if (evidence === 'wrong chain') run.chain = 'c_0000000000000000';
+  if (evidence === 'future') receipt.settledAt = now + 1;
+  if (evidence === 'charged') run.usd = 2;
+  if (evidence === 'expired') {
+    now = receipt.settledAt + 86_400_000;
+    run.startedAt = now - 10_000;
+  }
+  const reboot = fixture(false, 'codex', false, saved);
+  reboot.advance(now - 1_000_000);
+  expect(reboot.broker.routines(ids.chief)[0]!.runs[0]).toEqual(run);
+  await reboot.fire();
+  expect(reboot.inbox().inbox!.routines![0]!.runs).toMatchObject([run, { state: 'skipped', reason: 'overlap' }]);
+  expect(reboot.seats).toEqual([]);
+});
+
+const utc = (time: string) => Date.parse('2026-12-17T' + time + 'Z');
+const inspectionAnchor = 1797504658236;
+const reportDeadline = 1797508268270;
+
+async function missingInspectionReport(changeSchedule: boolean, routineInputId?: string) {
+  const f = fixture(false, 'codex');
+  let now = 1_000_000;
+  const move = (at: number) => { f.advance(at - now); now = at; };
+  const fireAt = async (at: number) => { move(at); await f.fire(); };
+  const set = { action: 'routine_set', botId: ids.chief, name: 'Inspection', maxUsdPerDay: 5 } as const;
+  move(utc('09:21:24.492'));
+  await f.broker.chainAction({ ...set, schedule: { kind: 'quiet', minutes: 10 }, model: null });
+  f.read(); await fireAt(utc('09:31:24.492'));
+  const message = f.inbox().messages.find(item => item.chain)!;
+  if (routineInputId) {
+    f.edit(teams => { teams.find(team => team.id === f.inbox().id)!.members[0]!.creation = 'ready'; });
+    const poll = await f.broker.hostCall('mac', { action: 'poll' }) as SavedTeam[];
+    expect(poll.find(team => team.id === f.inbox().id)?.messages.find(row => row.id === message.id)?.routineTurn).toBe(true);
+  }
+  await f.take('chief', routineInputId);
+  if (routineInputId) {
+    // A lost claim reply is retried with a fresh proposal. Only the original input may reach Codex.
+    const repeated = await f.broker.hostCall('mac', { action: 'claim', teamId: f.inbox().id, memberId: message.to,
+      messageId: message.id, expectedNativeSessionId: 'chief', routineInputId: 'another-proposal' });
+    expect(repeated).toMatchObject({ routineInputId });
+    expect(f.inbox().routineInputs).toHaveLength(1);
+  }
+  await f.broker.hostCall('mac', { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id, outcome: 'accepted', acceptance: 'started' });
+  await fireAt(utc('09:51:08.269'));
+  const current = () => f.broker.routines(ids.chief)[0]!;
+  expect(current().runs[0]).toMatchObject({ state: 'running', startedAt: utc('09:51:08.269') });
+  if (changeSchedule) {
+    // Restore the history produced by the previous quiet scheduler before the switch.
+    f.edit(teams => {
+      const routine = teams.find(team => team.id === f.inbox().id)!.inbox!.routines![0]!;
+      routine.runs.push(
+        { n: 2, trigger: 'schedule', state: 'done', dueAt: utc('09:51:08.269'), endedAt: utc('10:05:03.865'), usd: 3 },
+        { n: 3, trigger: 'schedule', state: 'done', dueAt: utc('10:10:30.000'), endedAt: utc('10:12:19.876'), usd: 3 },
+        { n: 4, trigger: 'schedule', state: 'skipped', dueAt: utc('10:39:12.481'), endedAt: utc('10:39:12.481'), reason: 'daily cap' });
+      routine.runCount = 4;
+      Object.assign(routine.usage![0]!, { runs: 3, usd: 6 });
+    });
+    move(inspectionAnchor);
+    await f.broker.chainAction({ ...set, schedule: { kind: 'every', minutes: 15 }, model: 'gpt-5.6-sol' });
+    expect(current().anchor).toBe(inspectionAnchor);
+    for (let tick = 1; tick <= 4; tick++) await fireAt(inspectionAnchor + tick * 900_000);
+    expect(current().runs.slice(4).map(run => run.reason)).toEqual(Array(4).fill('overlap'));
+    expect(current().runs[7]!.dueAt).toBe(reportDeadline - 10_034);
+  }
+  return { f, fireAt, current, message };
+}
+
+const lateMainTurn = { action: 'chain_turn', owner: { providerId: 'codex', nativeSessionId: 'chief' }, cause: { kind: 'framed' },
+  tokens: 1_000_000, usage: { model: 'sonnet', input: 1_000_000, output: 0, cacheCreation: 0, cachedInput: 0 } } as const;
+
+it.each([false, true])('holds an unreported main turn and alerts once until its own turn ends (clock switch: %s)', async changed => {
+  const { f, current, fireAt, message } = await missingInspectionReport(changed);
+  await fireAt(reportDeadline - 1);
+  const prior = current();
+  expect(prior.runs[0]?.state).toBe('running');
+  expect(f.alerts).toEqual([]);
+  await fireAt(reportDeadline);
+  expect(current().runs[0]).toMatchObject({ state: 'running', reason: expect.stringContaining('original session') });
+  expect(current().runs).toHaveLength(changed ? 8 : 1);
+  expect(f.alerts).toEqual([{ session: 'chief', identity: 'routine-result:' + message.chain }]);
+  expect(current().usage).toEqual(prior.usage);
+  expect(f.inbox().messages.some(item => item.id === message.id)).toBe(false);
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(reportDeadline + 86_400_000 - 1_000_000); await reboot.fire();
+  expect(reboot.broker.routines(ids.chief)[0]!.runs[0]!.state).toBe('running');
+  expect(reboot.alerts).toEqual([]);
+  expect(reboot.seats).toHaveLength(0);
+  // Only the original seat still holding this exact chain can use normal late turn delivery.
+  expect(f.inbox().members[0]!.chain?.id).toBe(message.chain);
+  expect(await f.broker.hostCall('mac', lateMainTurn)).toEqual({ chain: message.chain });
+  expect(current().runs[0]).toMatchObject({ state: 'done', usd: 3, tokens: 1_000_000 });
+  expect(current().runs[0]?.reason).toBeUndefined();
+  expect(current().runs.slice(1)).toEqual(prior.runs.slice(1));
+  expect(current().usage![0]!.usd).toBe(changed ? 9 : 3);
+  const after = f.broker.chainView().unattended!.today;
+  expect(after.usd).toBe(3);
+  await f.broker.hostCall('mac', lateMainTurn);
+  expect(f.broker.chainView().unattended!.today).toEqual(after);
+  expect(current().usage![0]!.usd).toBe(changed ? 9 : 3);
+  await fireAt(inspectionAnchor + 5 * 900_000);
+  expect(current().runs.at(-1)).toMatchObject(changed ? { n: 9, reason: 'daily cap' } : { n: 2, state: 'waiting' });
+  expect(f.seats).toHaveLength(0);
+});
+
+it('leaves an unresolved run intact when a different turn ends after the handoff', async () => {
+  const { f, current, fireAt } = await missingInspectionReport(true);
+  await fireAt(reportDeadline);
+  const before = current();
+  f.edit(teams => { teams.find(team => team.id === f.inbox().id)!.members[0]!.chain = { id: 'c_0000000000000001', at: reportDeadline }; });
+  await f.broker.hostCall('mac', lateMainTurn);
+  expect(current()).toEqual(before);
+  await fireAt(inspectionAnchor + 5 * 900_000);
+  expect(current().runs[8]).toMatchObject({ state: 'skipped', reason: 'overlap' });
+  expect(f.alerts).toHaveLength(1);
+  expect(f.seats).toHaveLength(0);
+});
+
+it('keeps an already timed-out run terminal on late main reports and charges the unattended ledger once', async () => {
+  const { f, current, fireAt } = await missingInspectionReport(true);
+  await fireAt(reportDeadline - 1);
+  f.edit(teams => {
+    const run = teams.find(team => team.id === f.inbox().id)!.inbox!.routines![0]!.runs[0]!;
+    Object.assign(run, { state: 'failed', reason: 'no result', endedAt: reportDeadline });
+  });
+  await fireAt(reportDeadline + 1);
+  const before = current();
+  for (let delivery = 0; delivery < 2; delivery++) await f.broker.hostCall('mac', lateMainTurn);
+  expect(current().runs[0]).toMatchObject({ state: 'failed', reason: 'no result', endedAt: reportDeadline, followOn: { turns: 1, usd: 3 } });
+  expect(current().usage).toEqual(before.usage);
+  expect(f.broker.chainView().unattended!.today.usd).toBe(3);
+  expect(f.alerts).toEqual([]);
+  await fireAt(inspectionAnchor + 5 * 900_000);
+  expect(current().runs[8]?.reason).toBe('daily cap');
+  expect(f.seats).toHaveLength(0);
+});
+
+it('counts simultaneous copies of the same delayed main report only once in the unattended budget', async () => {
+  const { f, current, fireAt } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  await Promise.all([f.broker.hostCall('mac', lateMainTurn), f.broker.hostCall('mac', lateMainTurn)]);
+  expect(current().usage![0]!.usd).toBe(3);
+  expect(f.broker.chainView().unattended!.today.usd).toBe(3);
+});
+
+it('does not detach a later claim while recording a delayed main turn on the original chain', async () => {
+  const { f, current, fireAt, message } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Other', schedule: everyTen, model: null });
+  await f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Other' });
+  const other = f.inbox().messages.find(item => item.chain && item.chain !== message.chain)!;
+  const pending = f.broker.hostCall('mac', lateMainTurn);
+  f.claimInbox(ids.chief);
+  expect(await pending).toEqual({ chain: message.chain });
+  expect(f.inbox().members[0]!.chain?.id).toBe(other.chain);
+  expect(current().runs[0]?.state).toBe('done');
+  expect(await f.broker.hostCall('mac', lateMainTurn)).toEqual({ chain: other.chain });
+  expect(f.broker.chainView().unattended!.today.usd).toBe(6);
+});
+
+it('keeps an unresolved run after owner pause, resume and a week without the report', async () => {
+  const { f, current, fireAt } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  const before = current().runs[0];
+  for (const paused of [true, false]) await f.broker.chainAction({ action: 'routine_pause', botId: ids.chief, name: 'Inspection', paused });
+  await expect(f.broker.chainAction({ action: 'routine_test', botId: ids.chief, name: 'Inspection' })).rejects.toThrow('still active');
+  await fireAt(reportDeadline + 8 * 86_400_000);
+  expect(current().runs).toEqual([before]);
+  expect(f.alerts).toHaveLength(1);
+  expect(f.seats).toEqual([]);
+});
+
+it('a report following a person turn that cleared the old claim cannot recover it', async () => {
+  const { f, current, fireAt, message } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  await f.broker.hostCall('mac', { ...lateMainTurn, cause: { kind: 'person', messageId: 'owner-inspection' } });
+  expect(f.inbox().members[0]!.chain).toBeUndefined();
+  expect(await f.broker.hostCall('mac', lateMainTurn)).not.toEqual({ chain: message.chain });
+  expect(current().runs[0]!.state).toBe('running');
+});
+
+it('keeps an overlap notice separate from the original unresolved main turn', async () => {
+  const { f, current, fireAt, message } = await missingInspectionReport(true);
+  await fireAt(reportDeadline);
+  const notice = f.inbox().messages.find(m => m.text.includes('Cause: overlap'))!;
+  expect(notice.chain).not.toBe(message.chain);
+  await f.take('chief');
+  await f.broker.hostCall('mac', { action: 'settle', teamId: f.inbox().id, memberId: notice.to, messageId: notice.id, outcome: 'accepted', acceptance: 'started' });
+  expect(await f.broker.hostCall('mac', { action: 'chain_turn', owner: lateMainTurn.owner, cause: lateMainTurn.cause, tokens: 1 })).toEqual({ chain: notice.chain });
+  expect(current().runs[0]!.state).toBe('running');
+});
+
+it('charges an identical concurrent duplicate with reordered fields only once', async () => {
+  const { f, fireAt } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  const { usage, ...rest } = lateMainTurn;
+  await Promise.all([f.broker.hostCall('mac', lateMainTurn), f.broker.hostCall('mac', { usage, ...rest })]);
+  expect(f.broker.chainView().unattended!.today.usd).toBe(3);
+});
+
+it('lets the owner pause, wait for genuine late delivery and resume at the next due time without replay', async () => {
+  const { f, current, fireAt, message } = await missingInspectionReport(false);
+  await fireAt(reportDeadline);
+  const pause = (paused: boolean) => f.broker.chainAction({ action: 'routine_pause', botId: ids.chief, name: 'Inspection', paused });
+  await pause(true);
+  await fireAt(reportDeadline + 600_000);
+  expect(current().runs[0]!.state).toBe('running');
+  expect(f.inbox().members[0]!.chain?.id).toBe(message.chain);
+  expect(await f.broker.hostCall('mac', lateMainTurn)).toEqual({ chain: message.chain });
+  expect(current().runs[0]!.state).toBe('done');
+  expect(current().paused).toBe(true);
+  await pause(false);
+  const due = current().dueAt!;
+  await fireAt(due - 1);
+  expect(current().runs).toHaveLength(1);
+  await fireAt(due);
+  expect(current().runs[1]).toMatchObject({ n: 2, state: 'waiting' });
+  expect(current().runs[1]!.chain).not.toBe(message.chain);
+  expect(f.inbox().messages.some(item => item.id === message.id)).toBe(false);
+  expect(current().usage![0]).toMatchObject({ runs: 2, usd: 3 });
+  expect(f.alerts).toHaveLength(1);
+});
+
+it('counts a sequenced automatic continuation without settling or detaching the initiating run', async () => {
+  const { f, current, fireAt, message } = await missingInspectionReport(false, 'bound');
+  await fireAt(reportDeadline);
+  const continuation = { ...lateMainTurn, receipt: { id: 'a'.repeat(64), sequence: 1 } };
+  await f.broker.hostCall('mac', continuation);
+  expect(await f.broker.hostCall('mac', continuation)).toMatchObject({ duplicate: true });
+  expect(f.inbox().members[0]!.chain?.id).toBe(message.chain);
+  expect(current().runs[0]?.state).toBe('running');
+  expect(f.broker.chainView().unattended!.today.usd).toBe(3);
+  await f.broker.hostCall('mac', { action: 'presence', teamId: f.inbox().id, memberId: message.to, activity: 'idle' });
+  const report = { action: 'routine_turn', teamId: f.inbox().id, memberId: message.to, messageId: message.id,
+    chain: message.chain!, target: { ...lateMainTurn.owner, controllerId: 'mac' }, inputId: 'bound', turnId: 'original',
+    endedAt: reportDeadline, idle: true, outcome: 'finished', tokens: lateMainTurn.tokens, usage: lateMainTurn.usage } as const;
+  expect(await f.broker.hostCall('mac', report)).toBe('settled');
+  expect(current().runs[0]).toMatchObject({ state: 'done', usd: 3 });
+  expect(f.broker.chainView().unattended!.today.usd).toBe(6);
+});
+
+it.each([false, true])('settles only the verified native turn after eight days, claim loss and restart (switch: %s)', async changed => {
+  const inputId = 'one-input';
+  const { f, current, fireAt, message } = await missingInspectionReport(changed, inputId);
+  const report = { action: 'routine_turn', teamId: f.inbox().id, memberId: message.to, messageId: message.id, chain: message.chain!,
+    target: { ...lateMainTurn.owner, controllerId: 'mac' }, inputId, turnId: 'turn-1', endedAt: reportDeadline, idle: true,
+    outcome: 'finished', tokens: lateMainTurn.tokens, usage: lateMainTurn.usage } as const;
+  await fireAt(reportDeadline);
+  expect(validSavedTeam(f.inbox())).toBe(true);
+  const { teamId, memberId, messageId, target, chain, turnId } = report;
+  const ack = { action: 'routine_ack', teamId, memberId, messageId, target, chain, turnId, inputId } as const;
+  expect(await f.broker.hostCall('mac', ack)).toBe('unverified');
+  expect(await f.broker.hostCall('mac', report)).toBe('pending');
+  await f.broker.hostCall('mac', lateMainTurn);
+  expect(current().runs[0]?.state).toBe('running');
+  await f.broker.hostCall('mac', { ...lateMainTurn, cause: { kind: 'person', messageId: 'other' } });
+  expect(f.inbox().members[0]!.chain).toBeUndefined();
+  await f.broker.hostCall('mac', { action: 'presence', teamId: report.teamId, memberId: report.memberId, activity: 'idle' });
+  const prior = current(), restartAt = reportDeadline + 8 * 86_400_000;
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(restartAt - 1_000_000);
+  reboot.edit(teams => {
+    const inbox = teams.find(team => team.id === report.teamId)!;
+    delete inbox.deliveryReceipts;
+    inbox.members[0]!.chain = { id: 'c_9999999999999999', at: restartAt };
+  });
+  const get = () => reboot.broker.routines(ids.chief)[0]!;
+  for (const patch of [{ inputId: 'other' }, { target: { ...report.target, nativeSessionId: 'tracker' } }, { messageId: 'other' },
+    { chain: 'c_9999999999999999' }, { endedAt: 1 }]) expect(await reboot.broker.hostCall('mac', { ...report, ...patch })).toBe('unverified');
+  expect(await reboot.broker.hostCall('other', report)).toBe('unverified');
+  expect(get().runs).toEqual(prior.runs);
+  expect(reboot.unattended.read().ledger).toEqual({});
+  const send = () => reboot.broker.hostCall('mac', report);
+  expect(await Promise.all([send(), send()])).toEqual(['settled', 'duplicate']);
+  expect(get().runs[0]).toMatchObject({ state: 'done', endedAt: reportDeadline, usd: 3 });
+  expect(get().runs.slice(1)).toEqual(prior.runs.slice(1));
+  expect(get().usage![0]).toMatchObject({ usd: changed ? 9 : 3, runs: changed ? 3 : 1 });
+  expect(reboot.unattended.read().ledger[prior.usage![0]!.day]?.[ids.chief]).toMatchObject({ turns: 1, usd: 3, runs: 0 });
+  expect(reboot.broker.chainView().unattended!.today.usd).toBe(0);
+  expect(reboot.broker.chainView().chains).toEqual([]);
+  expect(reboot.inbox().members[0]!.chain?.id).toBe('c_9999999999999999');
+  expect(validSavedTeam(reboot.inbox())).toBe(true);
+  expect(get().dueAt).toBeGreaterThan(restartAt);
+  await reboot.fire();
+  expect(get().runs).toHaveLength(prior.runs.length);
+  expect(reboot.seats).toEqual([]);
+  const again = fixture(false, 'codex', false, structuredClone(reboot.state()));
+  again.advance(restartAt - 1_000_000);
+  expect(await again.broker.hostCall('mac', report)).toBe('duplicate');
+  expect(again.unattended.read().ledger).toEqual({});
+  expect(again.broker.routines(ids.chief)[0]!.usage).toEqual(get().usage);
+  const before = again.broker.routines(ids.chief);
+  const rotated = fixture(false, 'codex', false, structuredClone(reboot.state()));
+  rotated.advance(restartAt - 1_000_000);
+  rotated.edit(draft => {
+    const team = draft.find(team => team.id === report.teamId)!;
+    team.inbox!.routines![0]!.runs.shift();
+    team.members[0]!.nativeSessionId = 'successor';
+  });
+  expect(await rotated.broker.hostCall('mac', report)).toBe('duplicate');
+  expect(await rotated.broker.hostCall('mac', { ...ack, messageId: 'different' })).toBe('unverified');
+  expect(await rotated.broker.hostCall('mac', ack)).toBe('cleared');
+  expect(rotated.inbox()).not.toHaveProperty('routineInputs');
+  expect(rotated.unattended.read().ledger).toEqual({});
+  for (const patch of [{ turnId: 'wrong' }, { inputId: 'wrong' }, { messageId: 'wrong' }])
+    expect(await again.broker.hostCall('mac', { ...ack, ...patch })).toBe('unverified');
+  expect(again.inbox().routineInputs).toHaveLength(1);
+  expect(await again.broker.hostCall('mac', ack)).toBe('cleared');
+  expect(await again.broker.hostCall('mac', ack)).toBe('cleared');
+  expect(again.inbox()).not.toHaveProperty('routineInputs');
+  expect(await again.broker.hostCall('mac', report)).toBe('unverified');
+  expect(again.broker.routines(ids.chief)).toEqual(before);
+  expect(again.unattended.read().ledger).toEqual({});
+});
+
+it('commits a verified receipt, its original chain and both ledgers together or none on a failed save', async () => {
+  const { f, message, fireAt } = await missingInspectionReport(false, 'bound');
+  await fireAt(reportDeadline);
+  await f.broker.hostCall('mac', { action: 'presence', teamId: f.inbox().id, memberId: message.to, activity: 'idle' });
+  const target = { ...lateMainTurn.owner, controllerId: 'mac' };
+  const host = { id: 'mac', tasks: 1, providers: [], pending: new Map(), streams: new Map(), generation: 1 } as unknown as Host;
+  const saves: RemoteHostBrokerState[] = [];
+  let refuse = true;
+  const now = () => reportDeadline;
+  const start = () => {
+    const brokerState = createBrokerState({ initialState: { keys: [], hosts: [], bindings: [], creations: [], teams: structuredClone(f.state()),
+      chains: structuredClone([...f.chains.read()]), unattended: structuredClone(f.unattended.read()) }, now, keepsAssociations: false, keepsSharing: false,
+      onStateChange: async state => { if (refuse) throw new Error('disk unavailable'); saves.push(state); } });
+    brokerState.hosts.set('mac', host);
+    const { teams } = createTeamService({ brokerState, options: { assistantGroups: () => [group('codex')] } as never, now,
+      hostNotes: {} as never, requireHost: () => host, rpc: (async () => { throw new Error('unexpected dispatch'); }) as never,
+      assertAssociationOpen: () => {}, associationSource: () => target, prefixRecords: () => [] });
+    return teams;
+  };
+  let teams = start();
+  const send = () => teams.hostCall('mac', { action: 'routine_turn', teamId: f.inbox().id, memberId: message.to, messageId: message.id,
+    chain: message.chain!, target, inputId: 'bound', turnId: 'ended', endedAt: reportDeadline, idle: true, outcome: 'finished',
+    tokens: lateMainTurn.tokens, usage: lateMainTurn.usage });
+  await expect(send()).rejects.toThrow('disk unavailable');
+  expect(teams.routines(ids.chief)[0]!.runs[0]!.state).toBe('running');
+  expect(teams.unattended.view().today.usd).toBe(0);
+  expect(teams.chains.list().find(chain => chain.id === message.chain)?.turns).toBe(0);
+  refuse = false; teams = start();
+  expect(await Promise.all([send(), send()])).toEqual(['settled', 'duplicate']);
+  expect(saves).toHaveLength(1);
+  expect(teams.routines(ids.chief)[0]!.runs[0]!.usd).toBe(3);
+  expect(saves[0]!.unattended!.ledger[teams.unattended.view().day]![ids.chief]).toMatchObject({ usd: 3, turns: 1, runs: 1 });
+  expect(teams.chains.list().find(chain => chain.id === message.chain)?.turns).toBe(1);
+  const ack = { action: 'routine_ack', teamId: f.inbox().id, memberId: message.to, messageId: message.id, chain: message.chain!,
+    target, inputId: 'bound', turnId: 'ended' } as const;
+  expect(await teams.hostCall('mac', ack)).toBe('cleared');
+  expect(saves).toHaveLength(2);
+  expect(saves[0]!.teams!.find(team => team.id === ack.teamId)!.routineInputs).toHaveLength(1);
+  expect(saves[1]!.teams!.find(team => team.id === ack.teamId)).not.toHaveProperty('routineInputs');
+  expect(saves[1]!.unattended).toEqual(saves[0]!.unattended);
+  expect(saves[1]!.chains).toEqual(saves[0]!.chains);
+  expect(await send()).toBe('unverified');
+  expect(saves).toHaveLength(2);
+  const peer = process.env.ARC_ROUTINE_ROLLBACK_PEER;
+  if (peer) {
+    const root = peer + '/packages/agent-relay-core/src/';
+    const old = await import(/* @vite-ignore */ root + 'broker-state.ts');
+    const quarantine = await import(/* @vite-ignore */ root + 'team-quarantine.ts');
+    expect(old.createBrokerState).not.toBe(createBrokerState);
+    const written: RemoteHostBrokerState[] = [];
+    const open = (initialState: RemoteHostBrokerState) => old.createBrokerState({ initialState, now, keepsAssociations: false,
+      keepsSharing: false, onStateChange: async (next: RemoteHostBrokerState) => { written.push(next); } });
+    for (const snapshot of [{ ...saves[0]!, teams: f.state() }, saves[0]!, saves[1]!]) {
+      const restored = open(snapshot);
+      const inbox = restored.teams.find((team: SavedTeam) => team.id === ack.teamId);
+      expect(quarantine.quarantinedTeam(inbox)).toBe(snapshot !== saves[1]);
+    }
+    const drained = open(saves[1]!);
+    await drained.commit(() => ({ publish() {} }));
+    const reopened = open(written[0]!);
+    expect(reopened.teams).toEqual(drained.teams);
+    expect(reopened.unattended).toEqual(saves[1]!.unattended);
+    expect(reopened.chains).toEqual(saves[1]!.chains);
+  }
+});
+
+it('retires a rejected binding only after a definite refusal before start', async () => {
+  const f = fixture(false, 'codex');
+  await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Delivery', model: null, schedule: everyTen });
+  f.read();
+  await f.broker.routineTest(ids.chief, 'Delivery');
+  const message = f.inbox().messages.find(row => row.chain)!;
+  await f.take('chief', 'input');
+  const settle = { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id } as const;
+  await f.broker.hostCall('mac', { ...settle, outcome: 'unknown' });
+  expect(f.inbox().routineInputs).toHaveLength(1);
+  await f.broker.hostCall('mac', { ...settle, outcome: 'rejected' });
+  expect(f.inbox()).not.toHaveProperty('routineInputs');
+  expect(f.inbox().deliveryReceipts?.find(row => row.id === message.id)?.status).toBe('rejected');
 });

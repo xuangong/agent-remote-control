@@ -2,7 +2,7 @@
  * What a routine says in words (routines design 10): its schedule, its next run, a run's result and cost. The calendar is the protocol's; this
  * only names it, in the person's language and time zone.
  */
-import { runCost, type Routine, type RoutineRun, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, runCost, type Routine, type RoutineRun, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
 import type { Locale, Translate } from './messages.js';
 
 const tag = (locale: Locale) => locale === 'zh' ? 'zh-CN' : 'en';
@@ -45,6 +45,7 @@ export function runWords(run: RoutineRun, zone: string, locale: Locale, t: Trans
     run.state === 'skipped' ? t('routines.skipped', { reason: reasonWords(run.reason, t) })
       : run.outcome === 'triage' || run.outcome === 'woke' ? [t(`routines.outcome.${run.outcome}` as never), ...(run.state === 'waiting' || run.state === 'running' || run.state === 'failed' ? [t(`routines.state.${run.state}` as never)] : [])].join(' · ')
       : run.state === 'done' && run.reason === 'silent: nothing for the bot' ? t('routines.reason.silent') : t(`routines.state.${run.state}` as never),
+    ...(run.state === 'running' && run.reason === MISSING_MAIN_REPORT && run.chain ? [t('routines.missingMainReport', { chain: run.chain })] : []),
     ...(run.trigger === 'test' ? [t('routines.test.mark')] : []),
     ...(run.missed ? [t('routines.missed', { count: run.missed })] : []),
     ...costLine(run, locale, t),

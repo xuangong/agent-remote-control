@@ -101,6 +101,7 @@ export const routines: AreaMessages<typeof english> = {
   'routines.next.hold.absence': '你离开期间已暂停',
   'routines.run': '第 {n} 次 · {time}',
   'routines.state.waiting': '等待机器人',
+  'routines.missingMainReport': '链 {chain} 缺少结束报告。请暂停本例行任务，重连原主机并打开原会话，不要重发。确认本轮已结束且用量无误后再恢复。',
   'routines.state.running': '进行中',
   'routines.state.done': '已完成',
   'routines.state.failed': '失败',

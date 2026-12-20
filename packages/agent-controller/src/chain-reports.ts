@@ -95,7 +95,7 @@ export class ChainReports {
     while (!this.closed && s.pending.length) {
       const entry = s.pending[0]!;
       if (!entry.prepared) {
-        try { await this.prepare(entry, s); }
+        try { await this.prepare(entry.call, entry.native, s.counter); }
         catch (error) { this.retryAt.set(key(entry.call.owner), Date.now() + 30_000); throw error; }
         if (this.closed) return;
         entry.prepared = true;
@@ -111,9 +111,10 @@ export class ChainReports {
       await this.save();
     }
   }
-  private async prepare({ call, native }: Entry, s: Stream) {
-    if (call.owner.providerId !== 'codex' || !native?.cumulative) return;
-    const current = native.cumulative, session = call.owner.nativeSessionId;
+  async prepare(call: Call | Extract<TeamHostCall, { action: 'routine_turn' }>, native?: NativeTurn, counter?: Stream['counter']) {
+    const owner = call.action === 'routine_turn' ? call.target : call.owner;
+    if (owner.providerId !== 'codex' || !native?.cumulative) return;
+    const current = native.cumulative, session = owner.nativeSessionId;
     if (native.session !== session || !validCounter(current)) throw new Error('Invalid native counter.');
     let previous = native.previous;
     if (!previous) {
@@ -124,7 +125,7 @@ export class ChainReports {
       if (!match || match.tokens !== current.tokens || fields.some(f => match.parts[f] !== current.parts[f])) throw new Error('Missing native baseline.');
       previous = turns?.[i - 1] ?? { tokens: 0, parts: {} };
     }
-    if (!validCounter(previous) || !advances(previous, current) || s.counter && !advances(s.counter, previous)) throw new Error('Counter regression.');
+    if (!validCounter(previous) || !advances(previous, current) || counter && !advances(counter, previous)) throw new Error('Counter regression.');
     call.tokens = current.tokens - previous.tokens;
     call.usage = { ...call.usage, ...Object.fromEntries(fields.map(f => [f, (current.parts[f] ?? 0) - (previous!.parts[f] ?? 0)])) };
     if (!isTeamHostCall(call)) throw new Error('Invalid usage.');

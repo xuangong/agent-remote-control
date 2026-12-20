@@ -50,7 +50,7 @@ export const TeamHostCall = Type.Union([
     stepForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })),
     // While busy: how long the session's current turn has run, as its runtime says; a turn a Controller restart ended never counts in it.
     turnForMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 7 * 24 * 60 * 60_000 })) }, object),
-  Type.Object({ action: Type.Literal('claim'), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
+  Type.Object({ action: Type.Literal('claim'), routineInputId: Type.Optional(id), teamId: id, memberId: id, messageId: id, expectedNativeSessionId: Type.Optional(NativeSessionRef.properties.nativeSessionId) }, object),
   Type.Object({ action: Type.Literal('settle'), teamId: id, memberId: id, messageId: id, resolvedTarget: Type.Optional(NativeSessionRef), outcome: withFallback(enumOf('accepted', 'rejected', 'unknown'), 'unknown'), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), error: Type.Optional(short) }, object),
   // The calling Host's sessions that are bots, with their missions: they get the bots' tools and standing instructions.
   Type.Object({ action: Type.Literal('bot_enablement') }, object),
@@ -178,6 +178,14 @@ export const TeamHostCall = Type.Union([
     results: Type.Array(Type.Object({ taskId: id, bodyHash: Type.String({ pattern: '^[0-9a-f]{64}$' }) }, object), { minItems: 1, maxItems: 16 }),
     reply: Type.String({ maxLength: 600 }), completedTools: Type.Array(id, { maxItems: 16 }) }, object),
   // A bot's turn ended: its Host counts the turn and its usage in the turn's chain.
+  // The Controller saved the acknowledgement of the exact terminal report. The Relay can now retire its binding.
+  Type.Object({ action: Type.Literal('routine_ack'), teamId: id, memberId: id, messageId: id, target: NativeSessionRef,
+    chain: Type.String({ pattern: '^c_[0-9a-f]{16}$' }), inputId: id, turnId: id }, object),
+  // The original Controller observed this initiating input, its own terminal event and native quiescence.
+  Type.Object({ action: Type.Literal('routine_turn'), teamId: id, memberId: id, messageId: id, target: NativeSessionRef,
+    chain: Type.String({ pattern: '^c_[0-9a-f]{16}$' }), inputId: id, turnId: id, idle: Type.Literal(true),
+    outcome: Type.Union([Type.Literal('finished'), Type.Literal('failed'), Type.Literal('interrupted')]), endedAt: Type.Integer({ minimum: 0 }),
+    tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage) }, object),
   Type.Object({ action: Type.Literal('chain_turn'), owner: BotCaller,
     receipt: Type.Optional(Type.Object({ id: Type.String({ pattern: '^[a-f0-9]{64}$' }), sequence: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, object)), cause: TurnCause, tokens: Type.Integer({ minimum: 0 }), costUsd: Type.Optional(Type.Number({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** A turn the person's message started: how long from that message to the bot's first visible text, when it wrote any (`first-reply.ts`). */

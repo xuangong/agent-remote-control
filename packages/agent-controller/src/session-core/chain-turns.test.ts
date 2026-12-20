@@ -1,5 +1,5 @@
 import type { ProviderObservation, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
-import { taskResultText, assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
+import { taskUpdateText, routineText, taskResultText, assistantMessageText, busyNoteText, joinTaskInputs, nativeSessionRefKey, restartedText, standingInstructionsText, withCutReplyNote } from '@orchardworks/agent-remote-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { TeamRequestRefused } from '@orchardworks/agent-session-runtime';
 
@@ -514,4 +514,43 @@ describe('the person\'s message and an automatic turn (controller-session-core C
       expect(log).toEqual(['stop', 'send Still there?']);
     } finally { vi.useRealTimers(); }
   });
+});
+
+it('correlates only a single live Codex routine echo and its matching native end', async () => {
+  const session = new ScriptedSession('codex', 'native', [boundary()]), turns: TurnReport[] = [];
+  void (async () => { for await (const _ of watchChainTurns(session, { ...ref, providerId: 'codex' }, new TurnCauses(), turn => turns.push(turn)).observe()) void _; })();
+  const text = routineText({ name: 'Inspection', detail: 'run 1', quiet: true });
+  const echo = (turnId: string, delivery: 'live' | 'history' = 'live') => event({ type: 'timeline', provider: 'codex', turnId,
+    item: { type: 'user_message', text, clientMessageId: 'original' } }, delivery);
+  const end = (turnId: string) => event({ type: 'turn_completed', provider: 'codex', turnId });
+  session.push(echo('one')); session.push(end('one'));
+  session.push(echo('two')); session.push(end('different'));
+  session.push(echo('three')); session.push(input('Unrelated', 'person')); session.push(end('three'));
+  session.push(echo('four', 'history')); session.push(end('four'));
+  session.push(echo('five'));
+  session.push(event({ type: 'usage_updated', provider: 'codex', turnId: 'five', usage: { tokenScope: 'session', totalTokens: 42 } }));
+  session.push(event({ type: 'turn_canceled', provider: 'codex', turnId: 'five', reason: 'interrupted' }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(turns.map(turn => turn.routineEnd?.turnId)).toEqual(['one', undefined, undefined, undefined, 'five']);
+  expect(turns[0]?.routineEnd?.inputId).toBe('original');
+  expect(turns[4]).toMatchObject({ outcome: 'interrupted', tokens: 42 });
+});
+
+it.each(['progress', 'blocked', 'person'] as const)('keeps the initiating input for a same-turn %s steer only', async kind => {
+  const session = new ScriptedSession('codex', 'native', [boundary()]), turns: TurnReport[] = [], written: PersonInput[] = [];
+  void (async () => { for await (const _ of watchChainTurns(session, { ...ref, providerId: 'codex' }, new TurnCauses(), turn => turns.push(turn),
+    message => written.push(message)).observe()) void _; })();
+  const routine = routineText({ name: 'Review', detail: 'run 1', quiet: true });
+  const steer = kind === 'person' ? 'Check the agenda too.' : taskUpdateText({ taskId: 'task', kind, label: 'Review', body: 'Update' });
+  const say = (turnId: string, text: string, clientMessageId: string) => session.push(event({ type: 'timeline', provider: 'codex', turnId,
+    item: { type: 'user_message', text, clientMessageId } }));
+  const finish = (turnId: string) => session.push(event({ type: 'turn_completed', provider: 'codex', turnId, usage: { tokenScope: 'turn', totalTokens: 42 } }));
+  say('one', routine, 'original'); say('one', steer, 'steer'); finish('one');
+  say('two', steer, 'later'); finish('two');
+  say('three', routine, 'another'); say('different', steer, 'other'); finish('three');
+  say('four', routine, 'first'); say('four', routine, 'second'); finish('four');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(turns.map(turn => turn.routineEnd?.inputId)).toEqual(['original', undefined, undefined, undefined]);
+  expect(turns[0]).toMatchObject({ tokens: 42, cause: { kind: kind === 'person' ? 'person' : 'framed' }, routineEnd: { turnId: 'one' } });
+  if (kind === 'person') expect(written[0]).toMatchObject({ messageId: 'steer', text: steer });
 });

@@ -16,6 +16,8 @@ const fail = (message: string): never => { throw new Error(message); };
 export interface NativeTurn { id: string; previous?: { tokens: number; parts: UsageParts }; session?: string; cumulative?: { tokens: number; parts: UsageParts } }
 /** An ended turn: what started it, how it ended (finished unless it failed or was canceled), what it cost, and the last text the session wrote in it. */
 export interface TurnReport { native?: NativeTurn; cause: TurnCause; tokens: number; costUsd?: number; usage?: TurnUsage; finalText?: string; outcome?: 'finished' | 'failed' | 'interrupted';
+  /** The initiating routine input echoed by the native turn that ended, independent of subsequent steering. */
+  routineEnd?: { inputId: string; turnId: string; endedAt: number };
   resultTurn?: { results: { taskId: string; bodyHash: string }[]; completedTools: string[]; reply: string };
   /** Tool calls the turn made. */ tools?: number;
   /** A finished turn the person's message started: how long they waited for its first visible text (`first-word.ts`). */ firstReplyMs?: number;
@@ -102,6 +104,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
   let previous: NativeTurn['cumulative'];
   // Whether input reached the session since the last turn ended: a turn without it is one the agent started itself (a background task woke it), which
   // answers no one's message again. A watch runs after a finished turn that left background work running, until a turn starts.
+  let routineInput: { inputId: string; turnId: string } | undefined;
   let input = false, watch: BackgroundWatch | undefined;
   // Whether a turn runs now, and who waits for it to end: the person's message makes an automatic turn yield (C42).
   let turnRunning = false, turnEnded: Array<() => void> = [];
@@ -150,11 +153,20 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
               autoAnswer = () => { void approvals.covers(cwd).then(covered => covered ? approvals.allow(request.requestId) : undefined).catch(() => undefined); };
             }
           }
+          if (event.type === 'turn_started' && routineInput && event.turnId !== routineInput.turnId) routineInput = undefined;
           if (event.type === 'turn_started') { turnRunning = true; watch?.stop(); watch = undefined; background?.started?.(); }
           if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') endTurn();
           // An occupancy reminder does not change who started the turn or reset the person's latency clock.
           if (event.type === 'timeline' && event.item.type === 'user_message' && !event.item.withdrawn && event.item.text.trim()
             && !parseTaskInputs(event.item.text.trim())?.every(input => input.kind === 'busy')) {
+            const frames = parseTaskInputs(event.item.text.trim());
+            // The latest input owns subsequent tool calls. Only the first input can own this native turn's receipt.
+            // A steer must identify the very same turn. A second routine could have its own delivery to settle.
+            if (!input) {
+              routineInput = ref.providerId === 'codex' && event.provider === ref.providerId && event.turnId && event.item.clientMessageId &&
+                frames?.length === 1 && frames[0]?.kind === 'routine' ? { inputId: event.item.clientMessageId, turnId: event.turnId } : undefined;
+            } else if (routineInput && (event.provider !== ref.providerId || event.turnId !== routineInput.turnId ||
+                frames?.some(frame => frame.kind === 'routine') && event.item.clientMessageId !== routineInput.inputId)) routineInput = undefined;
             input = true;
             const cause = inputCause(event.item);
             if (cause.kind === 'person') resetResults();
@@ -176,6 +188,9 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             completedTools.add(event.item.name.slice(0, 256));
           if (event.type === 'usage_updated') accountUsage(usage, event.usage, false);
           if (event.type === 'turn_completed' || event.type === 'turn_failed' || event.type === 'turn_canceled') {
+            const terminal = routineInput && event.turnId === routineInput.turnId && event.provider === ref.providerId
+              ? { routineEnd: { ...routineInput, endedAt: item.occurredAt } } : {};
+            routineInput = undefined;
             if (event.type === 'turn_completed' && event.usage) accountUsage(usage, event.usage, true);
             const cause = causeOfTurn(), tokens = usage.tokens - counted.tokens, cost = (usage.costUsd ?? 0) - counted.costUsd;
             const parts = Object.fromEntries((['input', 'cachedInput', 'cacheCreation', 'output'] as const).flatMap(key => usage.parts?.[key] !== undefined ? [[key, usage.parts[key]! - (countedParts[key] ?? 0)]] : []));
@@ -190,7 +205,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
               final = ''; writing = false; firstWord.take();
               const tools = calls.size; calls = new Set(); input = false;
               const model = cause && tokens ? (await session.runtimeInfo().catch(() => undefined))?.model : undefined;
-              if (cause) report({ cause, tokens, tools, ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) }, native);
+              if (cause) await report({ ...terminal, cause, tokens, tools, ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), outcome: event.type === 'turn_failed' ? 'failed' : 'interrupted', ...(text ? { finalText: text } : {}) }, native);
               yield item;
               continue;
             }
@@ -201,7 +216,7 @@ export function watchChainTurns(session: AgentSession, ref: NativeSessionRef, ca
             const left = cause && background ? await pending().catch(() => undefined) : undefined;
             const resultTurn = results.size && !left ? { results: [...results].map(([taskId, bodyHash]) => ({ taskId, bodyHash })), completedTools: [...completedTools], reply: finalText.slice(-600) } : undefined;
             resetResults();
-            if (cause) await report({ cause, tokens, tools, ...(resultTurn ? { resultTurn } : {}), ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) }, native);
+            if (cause) await report({ ...terminal, cause, tokens, tools, ...(resultTurn ? { resultTurn } : {}), ...(firstReplyMs !== undefined ? { firstReplyMs } : {}),...(cost > 0 ? { costUsd: cost } : {}), ...(Object.keys(parts).length || model ? { usage: { ...(model ? { model } : {}), ...parts } } : {}), ...(finalText ? { finalText } : {}), ...(goal ? { goal } : {}), ...(left ? { background: left } : {}) }, native);
             if (left && background) {
               watch?.stop();
               watch = watchBackground({ pending, ended: kind => { watch = undefined; background.ended(kind); }, now: () => Date.now(), setTimeout: (run, ms) => { const handle = setTimeout(run, ms); handle.unref?.(); return handle; },

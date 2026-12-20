@@ -15,7 +15,7 @@ import { recordNativeActivity, recordActivity } from './main-session-busy.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
-import { BotRoutines, type HookCall } from './routines.js';
+import { BotRoutines, originalMainRun, type HookCall } from './routines.js';
 import { BotReviews } from './bot-review.js';
 import { cheapestModel, reviewPrompt } from './review.js';
 import { backgroundOptions, resolveBackgroundModel } from './background-model.js';
@@ -23,7 +23,7 @@ import { Unattended, memoryUnattended, type UnattendedStore } from './unattended
 import { Library, memoryLibrary, type LibraryStore } from './account-library.js';
 import { BotPages } from './bot-pages.js';
 import { BotBoard } from './bot-board.js';
-import { BotChains, ChainApprovalLimitError, editChainId, goalChainId, memoryChains, type ChainStore } from './chains.js';
+import { BotChains, ChainApprovalLimitError, editChainId, goalChainId, memoryChains, type Passed, type ChainStore } from './chains.js';
 import { chainScope, inChain, seenBefore, stampChain, subSessionId } from './chain-scope.js';
 import { actOnBot, stopInTeams } from './audit.js';
 import { approveSubSession, revokeSubSession, subSessionCovering, subSessionHasRoom } from './sub-session-approvals.js';
@@ -106,6 +106,8 @@ function applyPresence(team: SavedTeam, self: TeamMember, call: Extract<TeamHost
 }
 /** Membership authority and durable mailboxes; provider execution stays on Controllers. */
 export class TeamBroker {
+  /** Only one main turn belongs to a routine on its own bot. Concurrent copies share its accounting. */
+  private readonly mainReports = new Map<string, Promise<{ chain: string }>>();
   private creating = new Map<string, Promise<Team>>();
   /** When a Host's poll last ran the retired-bots check; it starts before any clock so the first poll runs it. */
   private retiredCheckedAt = Number.NEGATIVE_INFINITY;
@@ -267,9 +269,16 @@ export class TeamBroker {
   /** A Host's view of a committed Team (`hostView`), kept with the Team so its projection is shared too. */
   private readonly hostViews = new WeakMap<SavedTeam, SavedTeam>();
   private hostViewOf(team: SavedTeam): SavedTeam {
-    if (!Object.isFrozen(team)) return hostView(team);
+    const project = (): SavedTeam => {
+      const view = hostView(team);
+      if (!team.inbox || team.members[0]?.providerId !== 'codex') return view;
+      return { ...view, routineReports: true, messages: team.messages.map(message =>
+        (message.status === 'queued' || message.status === 'dispatching') && message.chain && originalMainRun(team, message.id, message.chain, message.createdAt)
+          ? { ...message, routineTurn: true } : message) };
+    };
+    if (!Object.isFrozen(team)) return project();
     let view = this.hostViews.get(team);
-    if (!view) { view = freeze(hostView(team), true); this.hostViews.set(team, view); }
+    if (!view) { view = freeze(project(), true); this.hostViews.set(team, view); }
     return view;
   }
   /** The session that holds the member's role now, which a handoff may have moved to another provider. */
@@ -498,8 +507,64 @@ export class TeamBroker {
     } else if (!goal && unattended && bot) this.chains.leave(teams, worked);
     return { used };
   }
+  /** A native terminal receipt can outlive both the latest seat claim and the short delivery history. */
+  private async routineTurn(hostId: string, call: Extract<TeamHostCall, { action: 'routine_turn' | 'routine_ack' }>, assertCurrent: () => void) {
+    let crossed: Passed[] = [];
+    const result = await this.change((teams, account) => {
+      assertCurrent();
+      const team = teams.find(item => item.id === call.teamId), seat = team?.members[0], now = this.ports.now();
+      if (!team?.inbox || !seat || team.status !== 'active' || seat.id !== call.memberId || seat.hostId !== hostId ||
+          seat.creation !== 'ready' || call.target.controllerId !== hostId || call.target.providerId !== 'codex') return 'unverified';
+      const binding = team.routineInputs?.find(row => row.chain === call.chain);
+      if (!binding) return call.action === 'routine_ack' ? 'cleared' : 'unverified';
+      if (binding.inputId !== call.inputId || nativeSessionRefKey(binding.target) !== nativeSessionRefKey(call.target) || !call.turnId) return 'unverified';
+      const found = originalMainRun(team, call.messageId, call.chain, binding.createdAt);
+      // A long-disconnected Controller can acknowledge after the history window rotated. Only a committed terminal
+      // marker and the original message identity permit cleanup. Older bindings still require their retained run.
+      if (binding.messageId !== undefined ? binding.messageId !== call.messageId : !found) return 'unverified';
+      if (call.action === 'routine_ack') {
+        if (binding.settledTurn !== call.turnId || found && (found.run.endedAt === undefined ||
+            found.run.wokenTurnEndedAt !== found.run.endedAt || !['done', 'failed'].includes(found.run.state))) return 'unverified';
+        team.routineInputs = team.routineInputs!.filter(row => row.chain !== call.chain);
+        if (!team.routineInputs.length) delete team.routineInputs;
+        return 'cleared';
+      }
+      if (!call.idle || call.endedAt < binding.createdAt) return 'unverified';
+      if (binding.settledTurn) return binding.settledTurn === call.turnId ? 'duplicate' : 'unverified';
+      if (!found || !this.work || !account || nativeSessionRefKey(this.resolveRecipientFromAnchor(seat)) !== nativeSessionRefKey(call.target)) return 'unverified';
+      const { routine, run } = found;
+      if (run.endedAt !== undefined || run.wokenTurnEndedAt !== undefined || run.followOn || run.tokens !== undefined || run.usd !== undefined ||
+          (run.state !== 'waiting' && run.state !== 'running')) return 'unverified';
+      if (!binding.started || call.endedAt > now || seat.activity !== 'idle' || team.inbox.waiting ||
+          plain(teams).some(other => routineRunChain(other) === call.chain ||
+            other.messages.some(message => message.chain === call.chain || other.id === team.id && message.id === call.messageId) ||
+            other.members.some(member => member.chain?.id === call.chain && member.activity === 'busy'))) return 'pending';
+      const { unattended: ledger, chains: history } = account(), bot = team.inbox.botId;
+      const chain = history.find(row => row.id === call.chain);
+      if (chain && (chain.cause !== 'routine' || chain.bot !== bot)) return 'unverified';
+      const used = estimateCost(call.usage, call.tokens, ledger.settings);
+      this.work.finishMain(routine, run, call.endedAt, call.outcome, used, now);
+      this.unattended.stage(ledger, bot, used, call.usage?.model, call.endedAt);
+      // Expired chains stay expired. A later claim on this session is independent.
+      if (chain) crossed = this.chains.countIn(chain, Math.max(chain.updatedAt, call.endedAt), {
+        tokens: call.tokens, estimatedUsd: used.usd, ...(call.costUsd !== undefined ? { costUsd: call.costUsd } : {}),
+      });
+      if (seat.chain?.id === call.chain) delete seat.chain;
+      binding.settledTurn = call.turnId;
+      team.revision++; team.updatedAt = now;
+      return 'settled';
+    });
+    if (result === 'settled') {
+      this.work?.arm();
+      const day = this.unattended.view().day, session = { hostId, providerId: call.target.providerId, nativeSessionId: call.target.nativeSessionId };
+      for (const item of crossed) this.ports.alertChain?.(session, `chain:${call.chain}:${item}`);
+      for (const item of this.unattended.tripped()) this.ports.alertChain?.(session,
+        `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`);
+    }
+    return result;
+  }
   /** The receipt, both ledgers, routine settlement and leaving the chain are one durable decision. */
-  private async settleChain(hostId: string, call: Extract<TeamHostCall, { action: 'chain_turn' }>, assertCurrent: () => void) {
+  private async settleChain(hostId: string, call: Extract<TeamHostCall, { action: 'chain_turn' }>, assertCurrent: () => void, original?: { id: string; cause: BotChain['cause'] }) {
     const session = { hostId, ...call.owner }, { receipt } = call;
     const key = createHash('sha256').update(JSON.stringify([hostId, session.providerId, session.nativeSessionId])).digest('hex');
     const published: Array<() => void> = [];
@@ -514,7 +579,10 @@ export class TeamBroker {
         if (receipt.sequence !== (prior?.sequence ?? 0) + 1 || receipt.id === prior?.id) fail('Unexpected chain receipt.');
       }
       const bot = (this.bots ?? fail(unavailableAssistants)).callerKey(hostId, call.owner);
-      const found = this.chains.find(plain(teams), session, call.cause);
+      const found = original ?? this.chains.find(plain(teams), session, call.cause);
+      // Automatic continuation has a separate native receipt. It can charge the chain, never end the initiating run.
+      const bound = plain(teams).some(team => team.inbox?.botId === bot && team.routineInputs?.some(row => row.chain === found.id && !row.settledTurn));
+      if (bound && !receipt) return { chain: found.id, duplicate: true };
       if (receipt) draft.receipts[key] = { ...receipt, chain: found.id };
       const estimate = estimateCost(call.usage, call.tokens, this.unattended.settings());
       const crossed = this.chains.stage(draft.chains, chainScope(found.id), { cause: found.cause, bot },
@@ -524,13 +592,13 @@ export class TeamBroker {
       if (unattended) {
         this.unattended.stage(draft.unattended, bot, estimate, call.usage?.model);
         const started = this.chains.list().find(chain => chain.id === found.id)?.bot;
-        if (this.work?.settleTurn(teams, found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags },
+        if (!bound && this.work?.settleTurn(teams, found.id, { tokens: estimate.tokens || call.tokens, usd: estimate.usd, flags: estimate.flags },
           'finished', undefined, started !== undefined && started !== bot ? 'other' : 'main')) published.push(() => this.work?.arm());
         const target = this.botSession(bot), day = this.unattended.view().day;
         if (target) for (const item of this.unattended.tripped(draft.unattended))
           published.push(() => this.ports.alertChain?.(target, `budget:${item.scope}:${item.period}:${item.period === 'day' ? day : day.slice(0, 7)}`));
       }
-      this.chains.leave(teams, session);
+      if (!bound) this.chains.leave(teams, session, original?.id);
       return { chain: found.id, bot, unattended };
     });
     for (const notify of published) notify();
@@ -663,8 +731,22 @@ export class TeamBroker {
       if (bot) await this.work?.reviewResults(bot, hostId, call);
       return {};
     }
+    if (call.action === 'routine_turn' || call.action === 'routine_ack') return this.routineTurn(hostId, call, assertCurrent);
     if (call.action === 'chain_turn') {
-      const settled = this.chainCommit.then(() => this.settleChain(hostId, call, assertCurrent));
+      const found = !call.receipt && call.cause.kind === 'framed' ? this.chains.known(this.ports.read(), { hostId, ...call.owner }, call.cause) : undefined;
+      const original = found && this.ports.read().some(team => team.inbox?.botId === this.bots?.callerKey(hostId, call.owner) &&
+        team.inbox?.routines?.some(routine => routine.runs.some(run => run.chain === found.id))) ? found : undefined;
+      const usage = call.usage;
+      const key = original && JSON.stringify([original.id, hostId, call.owner.providerId, call.owner.nativeSessionId, call.tokens, call.costUsd,
+        usage?.model, usage?.input, usage?.cachedInput, usage?.cacheCreation, usage?.output]);
+      const pending = key && this.mainReports.get(key);
+      if (pending) return pending;
+      const settled = this.chainCommit.then(() => this.settleChain(hostId, call, assertCurrent, original));
+      if (key) {
+        this.mainReports.set(key, settled);
+        const clear = () => this.mainReports.delete(key);
+        void settled.then(clear, clear);
+      }
       this.chainCommit = settled.then(() => {}, () => {});
       return settled;
     }
@@ -736,13 +818,21 @@ export class TeamBroker {
           if (message.status === 'dispatching' && message.resolvedTarget) {
             const target = this.resolveRecipientFromAnchor(self);
             if (call.expectedNativeSessionId !== undefined && call.expectedNativeSessionId !== target.nativeSessionId || nativeSessionRefKey(target) !== nativeSessionRefKey(message.resolvedTarget)) fail('Team recipient moved or does not match the claim.');
-            return message;
+            const binding = team.routineInputs?.find(row => row.messageId === message.id && row.chain === message.chain);
+            return binding && call.routineInputId ? { ...message, routineInputId: binding.inputId } : message;
           }
           if (message.status !== 'queued') fail('Message is already claimed.');
           if (team.inbox?.paused) fail('The person paused this bot.');
           const target = this.resolveRecipientFromAnchor(self);
           if (call.expectedNativeSessionId === undefined ? target.nativeSessionId !== self.nativeSessionId : call.expectedNativeSessionId !== target.nativeSessionId) fail('Team recipient moved or does not match the claim.');
           this.ports.assertRecipient?.(target);
+          if (call.routineInputId && target.providerId === 'codex' && message.chain && message.from === self.id &&
+              originalMainRun(team, message.id, message.chain, message.createdAt)) {
+            const inputs = team.routineInputs ??= [];
+            if (inputs.length >= 128 || inputs.some(row => row.inputId === call.routineInputId || row.chain === message.chain))
+              fail('Cannot reserve a distinct routine input.');
+            inputs.push({ chain: message.chain, messageId: message.id, createdAt: message.createdAt, target: structuredClone(target), inputId: call.routineInputId });
+          }
           message.resolvedTarget = structuredClone(target); message.status = 'dispatching';
           // A claim reserves delivery. Only the Host can report that a worker's turn is actually running.
           if (!team.task || self.role !== 'leader') {
@@ -754,6 +844,15 @@ export class TeamBroker {
         }
         else { if (call.resolvedTarget && (!message.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(message.resolvedTarget))) fail('Team receipt recipient changed.'); if (message.status !== 'dispatching' && message.status !== 'unknown' && message.status !== call.outcome && !withdrawable(message, call.outcome)) fail('Message is already settled.'); message.status = call.outcome; if (message.acceptance !== 'started' && message.acceptance !== 'handled') message.acceptance = call.acceptance; message.error = call.error; }
         if (call.action === 'settle') {
+          const binding = team.routineInputs?.find(row => row.chain === message.chain);
+          if (binding && message.resolvedTarget && nativeSessionRefKey(message.resolvedTarget) === nativeSessionRefKey(binding.target) &&
+              originalMainRun(team, message.id, binding.chain, binding.createdAt)) {
+            if (message.status === 'accepted' && message.acceptance === 'started') binding.started = true;
+            if (!binding.started && message.status === 'rejected' && message.acceptance === undefined) {
+              team.routineInputs = team.routineInputs!.filter(row => row.chain !== binding.chain);
+              if (!team.routineInputs.length) delete team.routineInputs;
+            }
+          }
           taskSettled(team, message, now);
           if (team.inbox && message.status === 'accepted' && (message.acceptance === 'started' || message.acceptance === 'handled')) {
             for (const task of teams) if (task.delegationWake === message.id) task.delegationWake = 'delivered';
@@ -762,7 +861,8 @@ export class TeamBroker {
           const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
           recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);
         }
-        return message;
+        return call.action === 'claim' && call.routineInputId && team.routineInputs?.some(row => row.chain === message.chain && row.inputId === call.routineInputId)
+          ? { ...message, routineInputId: call.routineInputId } : message;
       }
       active(team);
       return fail('This Host call is not available.');

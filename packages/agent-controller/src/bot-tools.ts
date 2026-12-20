@@ -34,6 +34,7 @@ export interface BotToolsPorts {
   /** Persist completed turns for replay when the Relay cannot acknowledge them. */
   reportChain?(call: Extract<TeamHostCall, { action: 'chain_turn' }>, native?: TurnReport['native']): Promise<void>;
   reportTurn?(call: Extract<TeamHostCall, { action: 'sub_turn_end' }>, native?: TurnReport['native']): Promise<unknown>;
+  reportRoutine?(ref: NativeSessionRef, turn: TurnReport): boolean;
   /** The Team and seat of a sub-session on this Host. */
   workerSeat?(ref: NativeSessionRef): { teamId: string; memberId: string } | undefined;
   /** The worktree a worktree sub-session's own session works in, while it exists. */
@@ -158,6 +159,7 @@ export class BotTools {
       }).catch(() => undefined).finally(() => { if (this.turnQueue.get(key) === pending) this.turnQueue.delete(key); });
       this.turnQueue.set(key, pending);
     }
+    if (!seat && turn.routineEnd && this.ports.reportRoutine?.(ref, turn)) return;
     // Only a finished turn counts in a chain and answers anyone.
     if (turn.outcome !== undefined && turn.outcome !== 'finished') return;
     if (this.tools(ref) !== 'tasks' && this.ports.answering?.(ref) !== true) return;

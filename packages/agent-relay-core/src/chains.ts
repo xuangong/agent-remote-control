@@ -71,12 +71,29 @@ export class BotChains {
    * A session's turn ended: it leaves the chain an unattended cause started (a routine's run, an event), which held only that turn. Its next turn
    * belongs to the chain of the message that starts it, or to a chain of its own; a person's chain and a bot's chain stay with the session.
    */
-  leave(teams: SavedTeam[], session: Session & { hostId: string }): void { for (const member of this.held(teams, session)) delete member.chain; }
+  leave(teams: SavedTeam[], session: Session & { hostId: string }, originalChain?: string): void {
+    for (const member of this.held(teams, session)) if (!originalChain || member.chain?.id === originalChain) delete member.chain;
+  }
   /** Whether the session works in a chain an unattended cause started, which it leaves when its turn ends. */
   holds(teams: readonly SavedTeam[], session: Session & { hostId: string }): boolean { return this.held(teams, session).length > 0; }
   private held<T extends SavedTeam>(teams: readonly T[], session: Session & { hostId: string }): T['members'] {
     return teams.flatMap(team => team.members.filter(member => !!member.chain && !!member.nativeSessionId && this.unattended(member.chain.id)
       && this.sameSession({ hostId: member.hostId, providerId: member.providerId, nativeSessionId: member.nativeSessionId }, session)));
+  }
+  /** Apply turn usage and thresholds inside the caller's transaction. Notify only after the commit. */
+  countIn(chain: BotChain, now: number, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }, limits = this.store.thresholds()): Passed[] {
+    if (turn) {
+      chain.turns++; chain.usage.tokens += turn.tokens;
+      if (turn.costUsd !== undefined) chain.usage.costUsd = (chain.usage.costUsd ?? 0) + turn.costUsd;
+      if (turn.estimatedUsd !== undefined) chain.usage.estimatedUsd = (chain.usage.estimatedUsd ?? 0) + turn.estimatedUsd;
+    }
+    chain.updatedAt = now;
+    // What the chain passed for the first time, measured against the person's thresholds as they are now.
+    const over = { tokens: limits.tokens !== undefined && chain.usage.tokens >= limits.tokens, depth: limits.depth !== undefined && chain.depth >= limits.depth,
+      minutes: limits.minutes !== undefined && now - chain.startedAt >= limits.minutes * 60_000 };
+    const passed = (Object.keys(over) as Passed[]).filter(key => over[key] && !chain.passed?.includes(key));
+    if (passed.length) chain.passed = [...chain.passed ?? [], ...passed];
+    return passed;
   }
   /** Adds what a call in a chain did, starting the chain at this bot if it is new. */
   async record(scope: ChainScope, start: { cause: BotChain['cause']; bot: string }, turn?: { tokens: number; costUsd?: number; estimatedUsd?: number }): Promise<void> {
@@ -91,17 +108,7 @@ export class BotChains {
     const chain = chains.find(item => item.id === scope.id) ?? began(chains, scope.id, start, now);
     for (const bot of scope.bots) if (!chain.bots.includes(bot) && chain.bots.length < CHAIN_BOT_LIMIT) chain.bots.push(bot);
     chain.messages += scope.messages; chain.created += scope.created; if (scope.subSessions) chain.subSessions = (chain.subSessions ?? 0) + scope.subSessions; chain.depth = Math.max(chain.depth, scope.depth);
-    if (turn) {
-      chain.turns++; chain.usage.tokens += turn.tokens;
-      if (turn.costUsd !== undefined) chain.usage.costUsd = (chain.usage.costUsd ?? 0) + turn.costUsd;
-      if (turn.estimatedUsd !== undefined) chain.usage.estimatedUsd = (chain.usage.estimatedUsd ?? 0) + turn.estimatedUsd;
-    }
-    chain.updatedAt = now;
-    // What the chain passed for the first time, measured against the person's thresholds as they are now.
-    const over = { tokens: limits.tokens !== undefined && chain.usage.tokens >= limits.tokens, depth: limits.depth !== undefined && chain.depth >= limits.depth,
-      minutes: limits.minutes !== undefined && now - chain.startedAt >= limits.minutes * 60_000 };
-    const passed = (Object.keys(over) as Passed[]).filter(key => over[key] && !chain!.passed?.includes(key));
-    if (passed.length) chain.passed = [...chain.passed ?? [], ...passed];
+    const passed = this.countIn(chain, now, turn, limits);
     const found = structuredClone(chain);
     prune(chains, now);
     return passed.length ? { chain: found, passed } : undefined;

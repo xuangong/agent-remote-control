@@ -247,3 +247,16 @@ it('reads the notice of a Controller restart as an input of its own, which says 
   expect(parseTaskInputs(restartedText({ since: '12:00]x', turn: false, background: 1 }))).toEqual([{ kind: 'restarted', since: '12:00 x', body: expect.stringContaining('your 1 background task') }]);
   expect(parseTaskInputs(`${text}\nmore`)).toBeUndefined();
 });
+
+it('requires a complete, idle, original native routine terminal receipt', () => {
+  const receipt = { action: 'routine_turn', teamId: 'inbox', memberId: 'seat', messageId: 'message', chain: 'c_0123456789abcdef',
+    target: { controllerId: 'mac', providerId: 'codex', nativeSessionId: 'native' }, inputId: 'input', turnId: 'turn',
+    endedAt: 100, outcome: 'finished', idle: true, tokens: 50 };
+  expect(isTeamHostCall(receipt)).toBe(true);
+  const { teamId, memberId, messageId, target, chain, inputId, turnId } = receipt;
+  const ack = { action: 'routine_ack', teamId, memberId, messageId, target, chain, inputId, turnId };
+  expect(isTeamHostCall(ack)).toBe(true);
+  expect(isTeamHostCall({ ...ack, turnId: '' })).toBe(false);
+  for (const patch of [{ idle: false }, { turnId: '' }, { inputId: '' }, { endedAt: -1 }, { outcome: 'unknown' }, { force: true }])
+    expect(isTeamHostCall({ ...receipt, ...patch })).toBe(false);
+});

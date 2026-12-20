@@ -101,6 +101,7 @@ export const routines = {
   'routines.next.hold.absence': 'Paused while you were away',
   'routines.run': 'Run {n} · {time}',
   'routines.state.waiting': 'waiting for the bot',
+  'routines.missingMainReport': 'Missing turn report for {chain}. Pause this routine, reconnect the original Host and open the original session without resending. Resume only after confirming the outcome and usage.',
   'routines.state.running': 'working',
   'routines.state.done': 'done',
   'routines.state.failed': 'failed',

@@ -15,7 +15,7 @@ import { recordNativeActivity, recordActivity } from './main-session-busy.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
-import { BotRoutines, originalMainRun, type HookCall } from './routines.js';
+import { BotRoutines, boundMainRun, originalMainRun, type HookCall } from './routines.js';
 import { BotReviews } from './bot-review.js';
 import { cheapestModel, reviewPrompt } from './review.js';
 import { backgroundOptions, resolveBackgroundModel } from './background-model.js';
@@ -513,12 +513,12 @@ export class TeamBroker {
     const result = await this.change((teams, account) => {
       assertCurrent();
       const team = teams.find(item => item.id === call.teamId), seat = team?.members[0], now = this.ports.now();
-      if (!team?.inbox || !seat || team.status !== 'active' || seat.id !== call.memberId || seat.hostId !== hostId ||
+      if (!team?.inbox || !seat || (team.status !== 'active' && team.status !== 'archived') || seat.id !== call.memberId || seat.hostId !== hostId ||
           seat.creation !== 'ready' || call.target.controllerId !== hostId || call.target.providerId !== 'codex') return 'unverified';
       const binding = team.routineInputs?.find(row => row.chain === call.chain);
       if (!binding) return call.action === 'routine_ack' ? 'cleared' : 'unverified';
       if (binding.inputId !== call.inputId || nativeSessionRefKey(binding.target) !== nativeSessionRefKey(call.target) || !call.turnId) return 'unverified';
-      const found = originalMainRun(team, call.messageId, call.chain, binding.createdAt);
+      const found = boundMainRun(teams, team, call.messageId, call.chain, binding.createdAt);
       // A long-disconnected Controller can acknowledge after the history window rotated. Only a committed terminal
       // marker and the original message identity permit cleanup. Older bindings still require their retained run.
       if (binding.messageId !== undefined ? binding.messageId !== call.messageId : !found) return 'unverified';
@@ -531,14 +531,17 @@ export class TeamBroker {
       }
       if (!call.idle || call.endedAt < binding.createdAt) return 'unverified';
       if (binding.settledTurn) return binding.settledTurn === call.turnId ? 'duplicate' : 'unverified';
-      if (!found || !this.work || !account || nativeSessionRefKey(this.resolveRecipientFromAnchor(seat)) !== nativeSessionRefKey(call.target)) return 'unverified';
+      // The authenticated Host proves idleness of the immutable native target, never of its replacement.
+      if (!found || !this.work || !account) return 'unverified';
       const { routine, run } = found;
       if (run.endedAt !== undefined || run.wokenTurnEndedAt !== undefined || run.followOn || run.tokens !== undefined || run.usd !== undefined ||
           (run.state !== 'waiting' && run.state !== 'running')) return 'unverified';
-      if (!binding.started || call.endedAt > now || seat.activity !== 'idle' || team.inbox.waiting ||
+      // Archived seats no longer publish presence. Their last busy bit can predate the verified native end.
+      const retired = team.status === 'archived';
+      if (!binding.started || call.endedAt > now || !retired && (seat.activity !== 'idle' || team.inbox.waiting) ||
           plain(teams).some(other => routineRunChain(other) === call.chain ||
             other.messages.some(message => message.chain === call.chain || other.id === team.id && message.id === call.messageId) ||
-            other.members.some(member => member.chain?.id === call.chain && member.activity === 'busy'))) return 'pending';
+            !(retired && other.id === team.id) && other.members.some(member => member.chain?.id === call.chain && member.activity === 'busy'))) return 'pending';
       const { unattended: ledger, chains: history } = account(), bot = team.inbox.botId;
       const chain = history.find(row => row.id === call.chain);
       if (chain && (chain.cause !== 'routine' || chain.bot !== bot)) return 'unverified';
@@ -550,6 +553,8 @@ export class TeamBroker {
         tokens: call.tokens, estimatedUsd: used.usd, ...(call.costUsd !== undefined ? { costUsd: call.costUsd } : {}),
       });
       if (seat.chain?.id === call.chain) delete seat.chain;
+      if (retired && !seat.chain) seat.activity = 'idle';
+      if (found.owner.id !== team.id) { found.owner.revision++; found.owner.updatedAt = now; }
       binding.settledTurn = call.turnId;
       team.revision++; team.updatedAt = now;
       return 'settled';
@@ -671,7 +676,7 @@ export class TeamBroker {
     // A Host that polls is connected and current: the seats on it that are not ready are provisioned again, without holding up its poll.
     if (call.action === 'poll') void this.retrySeats(hostId).catch(() => undefined);
     if (call.action === 'poll') {
-      const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && team.messages.some(unresolvedTeamDelivery)) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
+      const now = this.ports.now(), shown = this.ports.read().filter(team => (team.status !== 'archived' || team.inbox && (team.routineInputs?.length || team.messages.some(unresolvedTeamDelivery))) && visible(team) && team.members.some(item => item.hostId === hostId && item.creation === 'ready'))
         // A paused bot's messages wait on the Relay until the person resumes it.
         .map(team => team.inbox?.paused ? { ...team, messages: team.messages.filter(message => message.status !== 'queued') } : withoutUnsettledApproval(team, now))
         .map(team => {
@@ -846,7 +851,7 @@ export class TeamBroker {
         if (call.action === 'settle') {
           const binding = team.routineInputs?.find(row => row.chain === message.chain);
           if (binding && message.resolvedTarget && nativeSessionRefKey(message.resolvedTarget) === nativeSessionRefKey(binding.target) &&
-              originalMainRun(team, message.id, binding.chain, binding.createdAt)) {
+              boundMainRun(teams, team, message.id, binding.chain, binding.createdAt)) {
             if (message.status === 'accepted' && message.acceptance === 'started') binding.started = true;
             if (!binding.started && message.status === 'rejected' && message.acceptance === undefined) {
               team.routineInputs = team.routineInputs!.filter(row => row.chain !== binding.chain);

@@ -90,3 +90,12 @@ ARC_TEAM_LEGACY_WORKER="$scratch/seed.js" ARC_TEAM_RECOVERY_WORKER="$RECOVERY_RO
 ```
 
 Without these optional test paths, the test uses the local format-4 fixture and reopens the same build. With both provided, Miniflare loads the legacy store and alternates the two Worker entries against the same SQLite state during drain, fence and release. The accounts, keys, Controller registration frames and work are synthetic.
+
+## Routine receipt review
+
+A missing main turn report keeps the run open. A later overlap is a separate skipped occurrence. Pause the affected routine and keep the original input untouched. Use the following read-only checks from the owner account.
+
+1. Record the review time in UTC, operator, bot, run number and chain from the routine card. Read the maintenance GET for the current Host. Match the chain in `seats[].routineReviews`. Save the routine ID, due time, observed start, source Team and member IDs, delivery ID and missing evidence. Record any differences on a second read.
+2. Read the maintenance GET on the original Host as well if the bot moved. Match the original Team, member and delivery in `seats[].routineReceipts`. On that machine, use the local owner's `agent-remote-controller host team-status` to match the same receipt and chain. Preserve the stages and any recorded end time. Keep conversation content and credentials out of the record.
+3. For a missing binding or conflicting evidence, keep the case open for operator reconciliation of the original native input, matching turn and terminal outcome. A start still needs proof of accepted delivery. A terminal needs the original native turn end. A counter needs the preceding and ending native totals. For idle or acknowledgement, reopen the original session without submitting input, let activity finish, and reconnect the original Controller. Cleanup retries only its acknowledgement. An unavailable session is unknown.
+4. Record the final disposition and supporting identifiers. Require the same run to show a verified result and compare the original day's routine and account usage before resuming. Record any missing ledger day as unknown. If evidence remains insufficient, preserve the case and leave that routine paused. There is no force-complete action. Never edit the ledger, redirect the receipt, run a test or resend the input to infer the outcome.

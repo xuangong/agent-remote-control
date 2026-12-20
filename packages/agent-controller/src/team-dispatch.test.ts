@@ -430,9 +430,9 @@ it('retries the same native receipt after restart only when the original session
     let idle = false, delivered = false, supported = true, cleanups = 0;
     const previous = { id: 'before', tokens: 90, parts: { input: 90 } };
     const current = { id: 'native-turn', tokens: 100, parts: { input: 96, output: 4 } };
-    let available = false;
+    let available = false, moved = false;
     const access = { ...c.access, sessionRouting: { ...c.access.sessionRouting, assertCurrent: () => {
-      if (cleanups) throw new Error('The session has moved after settlement.');
+      if (moved) throw new Error('The session moved before settlement.');
     } }, turnCounters: async () => available ? [previous, current] : undefined,
       supportedProviders: () => [providerId], routineIdle: async (ref: NativeSessionRef) => idle && ref.nativeSessionId === target.nativeSessionId };
     const reports: TeamHostCall[] = [];
@@ -464,13 +464,20 @@ it('retries the same native receipt after restart only when the original session
     expect(reports).toEqual([]);
     await runtime.close();
     runtime = start();
+    moved = true;
     idle = true; supported = false;
     await runtime.tick();
     expect(reports).toEqual([]);
     supported = true;
     await runtime.tick();
     expect(reports).toEqual([]);
-    available = true;
+    expect(runtime.maintenanceStatus().seats.flatMap(row => row.routineReceipts)).toEqual([
+      { chain, messageId: message.id, endedAt: 1000, stage: 'counter' },
+    ]);
+    available = true; idle = false;
+    await runtime.tick();
+    expect(reports).toEqual([]);
+    idle = true;
     await runtime.tick();
     available = false;
     await runtime.close();
@@ -479,6 +486,7 @@ it('retries the same native receipt after restart only when the original session
     await runtime.close();
     runtime = start();
     await runtime.tick(); await runtime.tick();
+    expect(runtime.maintenanceStatus().seats.flatMap(row => row.routineReceipts)).toEqual([]);
     expect(cleanups).toBe(2);
     expect(reports).toHaveLength(2);
     expect(reports[0]).toEqual(reports[1]);

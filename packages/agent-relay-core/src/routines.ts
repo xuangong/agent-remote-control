@@ -130,12 +130,21 @@ const checkingDelegations = (routine: Routine) => delegationCheck(routine) && ro
 /** A replacement may now name a model. Only the run records where the original turn went. */
 const mainRun = (routine: Routine, run: RoutineRun) => routine.by !== 'system' && !run.model && run.events === undefined && !!run.chain;
 /** Both the queued message and its run must have been minted for this exact inbox and occurrence. */
-export function originalMainRun(team: SavedTeam, messageId: string, chain: string, createdAt: number) {
+export function originalMainRun(team: SavedTeam, messageId: string, chain: string, createdAt: number, origin = team.id) {
   const matches = (team.inbox?.routines ?? []).flatMap(routine => routine.runs.flatMap(run =>
     mainRun(routine, run) && run.chain === chain && run.tried === undefined && createdAt >= run.dueAt &&
-    digest(['routine', team.id, routine.id, run.n]) === messageId && routineChainId(team.id, routine.id, createdAt, run.n) === chain
+    digest(['routine', origin, routine.id, run.n]) === messageId && routineChainId(origin, routine.id, createdAt, run.n) === chain
       ? [{ routine, run }] : []));
   return matches.length === 1 ? matches[0] : undefined;
+}
+/** The receipt address stays on the original seat. Only a unique run of the same bot can inherit the accounting. */
+export function boundMainRun(teams: SavedTeam[], source: SavedTeam, messageId: string, chain: string, createdAt: number) {
+  const owners = teams.filter(team => team.inbox && team.inbox.botId === source.inbox?.botId &&
+    team.inbox.routines?.some(routine => routine.runs.some(run => run.chain === chain)));
+  const owner = owners[0];
+  if (owners.length !== 1 || !owner || owner.id !== source.id && source.status !== 'archived') return;
+  const found = originalMainRun(owner, messageId, chain, createdAt, source.id);
+  if (found) return { ...found, owner };
 }
 const resultDeadline = (run: RoutineRun) => (run.startedAt ?? run.dueAt) + ROUTINE_RUN_TIMEOUT_MS + 1;
 /** When a routine next needs the Relay: it is due, it ends, or its running run has gone too long without a result, whichever comes first. A paused or finished one is never due. */
@@ -1019,9 +1028,15 @@ export class BotRoutines {
       plain(teams).forEach((team, index) => {
         if (!team.inbox || team.status !== 'active' || !team.inbox.routines?.some(routine => stirsAt(routine) <= now)) return;
         const inbox = teams[index]!, box = inbox.inbox!, zone = (routine: Routine) => this.zone(routine);
-        // A routine past its end is dropped without waking the bot.
-        box.routines = box.routines!.filter(routine => routine.endsAt === undefined || routine.endsAt > now);
+        // A schedule can expire before a delayed report. Stop new work without discarding its accounting address.
+        box.routines = box.routines!.filter(routine => {
+          if (routine.endsAt === undefined || routine.endsAt > now) return true;
+          return routine.runs.some(run => run.reason === MISSING_MAIN_REPORT ||
+            run.chain && team.inbox && plain(teams).some(source => source.inbox?.botId === team.inbox!.botId &&
+              source.routineInputs?.some(binding => binding.chain === run.chain && !binding.settledTurn)));
+        });
         for (const routine of box.routines.filter(item => stirsAt(item) <= now)) {
+          if (routine.endsAt !== undefined && routine.endsAt <= now) { routine.finished = true; delete routine.dueAt; }
           const delegated = delegationCheck(routine) ? this.pending(inbox, teams) : undefined;
           const watchingBoard = delegated && box.board?.items.some(ownerFollowUp);
           if (delegated && !delegated.deferredReview && !delegated.reviews.length && !delegated.assignments.length && !watchingBoard) {

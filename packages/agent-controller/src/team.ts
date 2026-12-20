@@ -290,19 +290,18 @@ export class TeamRuntime implements SessionRole {
       if (!binding || !end || receipt.status !== 'accepted' || receipt.acceptance !== 'started') continue;
       await this.persistence;
       if (!binding.acknowledged) {
-        this.access.sessionRouting.assertCurrent(this.anchor(record.seat), end.target);
-        if (!await this.access.routineIdle?.(end.target)) continue;
-        this.access.sessionRouting.assertCurrent(this.anchor(record.seat), end.target);
         if (binding.native) {
-          if (binding.native.id !== end.turnId || binding.native.session !== end.target.nativeSessionId) continue;
+          if (!binding.native.cumulative || binding.native.id !== end.turnId || binding.native.session !== end.target.nativeSessionId) continue;
           const report = { ...end, idle: true as const };
-          await this.chainReports.prepare(report, binding.native);
+          // Missing counters on one old delivery must not prevent another turn from reporting.
+          try { await this.chainReports.prepare(report, binding.native); } catch { continue; }
           end.tokens = report.tokens;
           end.usage = report.usage;
           delete binding.native;
           await this.save();
-          this.access.sessionRouting.assertCurrent(this.anchor(record.seat), end.target);
         }
+        // A receipt observes the original session even after succession. Never send input or inspect its successor here.
+        if (end.target.controllerId !== this.access.controllerId || !await this.access.routineIdle?.(end.target).catch(() => false)) continue;
         const result = await this.request({ ...end, idle: true });
         if (result !== 'settled' && result !== 'duplicate') continue;
         binding.acknowledged = true;
@@ -447,7 +446,14 @@ export class TeamRuntime implements SessionRole {
   maintenanceStatus() {
     const seats = this.records.map(record => {
       const { member, teamId } = record.seat;
-      const status = { teamId, memberId: member.id, creation: record.creation, reports: record.reports?.length ?? 0,
+      const routineReceipts = Object.entries(record.receipts).flatMap(([messageId, receipt]) => {
+        const binding = receipt.routine;
+        if (!binding || binding.acknowledged && !binding.terminal || receipt.status === 'rejected') return [];
+        return [{ chain: binding.chain, messageId, endedAt: binding.terminal?.endedAt,
+          stage: binding.acknowledged ? 'cleanup' : receipt.acceptance !== 'started' ? 'start' :
+            !binding.terminal ? 'terminal' : binding.native ? 'counter' : 'idle or acknowledgement' }];
+      });
+      const status = { teamId, memberId: member.id, routineReceipts, creation: record.creation, reports: record.reports?.length ?? 0,
         heldReports: record.heldReports?.length ?? 0, pendingIds: record.reports?.map(item => item.reportId), unsaved: this.unsaved.has(record), sending: this.reporting.has(record),
         usagePending: this.needsUsage(record), goalApplied: record.goalApplied?.want };
       try {
@@ -783,6 +789,8 @@ export class TeamRuntime implements SessionRole {
       for (const team of value as Team[]) for (const member of team.members) {
         const record = this.records.find(item => item.seat.teamId === team.id && item.seat.member.id === member.id && item.creation === 'ready');
         if (!record || member.creation !== 'ready') continue;
+        // A retired mailbox can remain visible solely for receipt cleanup. It must never reacquire a session.
+        if (team.status === 'archived' && team.routineReports && !team.messages.length) continue;
         // A one-shot run stopped at its deadline is not attached again; its task ends and its seat is forgotten.
         if (record.overran) continue;
         if (!member.nativeSessionId) continue;

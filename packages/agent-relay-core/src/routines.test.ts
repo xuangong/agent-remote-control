@@ -1,3 +1,5 @@
+import { handoffInbox } from './inbox-handoff.js';
+import { inventory } from './team-maintenance.js';
 import { describe, expect, it } from 'vitest';
 import { FOLLOW_ON_SINCE, isTeam, parseTaskInputs, type TeamSeat, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { createBrokerState } from './broker-state.js';
@@ -1619,4 +1621,90 @@ it('retires a rejected binding only after a definite refusal before start', asyn
   await f.broker.hostCall('mac', { ...settle, outcome: 'rejected' });
   expect(f.inbox()).not.toHaveProperty('routineInputs');
   expect(f.inbox().deliveryReceipts?.find(row => row.id === message.id)?.status).toBe('rejected');
+});
+
+function reviewSnapshot(f: ReturnType<typeof fixture>) {
+  const state = createBrokerState({ initialState: { hosts: [], keys: [], bindings: [], creations: [], teams: f.state(),
+    unattended: f.unattended.read() }, now: () => reportDeadline, keepsAssociations: false, keepsSharing: false });
+  return inventory(state, 'mac');
+}
+
+it('keeps an unbound historical run auditable through restart without charging or replaying it', async () => {
+  const { f, fireAt, message } = await missingInspectionReport(true);
+  await fireAt(reportDeadline);
+  const snapshot = reviewSnapshot(f);
+  expect(snapshot.seats.flatMap(seat => seat.routineReviews)).toMatchObject([{ run: 1, chain: message.chain, missing: 'binding' }]);
+  expect(snapshot.seats.flatMap(seat => seat.routineReceipts)).toEqual([]);
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(reportDeadline - 1_000_000);
+  await reboot.fire();
+  expect(reviewSnapshot(reboot).seats).toEqual(snapshot.seats);
+  expect(reboot.seats).toEqual([]);
+  expect(reboot.inbox().messages).toEqual(f.inbox().messages);
+  expect(reboot.inbox().messages.some(row => row.id === message.id || row.chain === message.chain)).toBe(false);
+  expect(reboot.unattended.read().ledger).toEqual({});
+});
+
+it.each(['successor', 'mailbox'] as const)('settles the original native receipt after a %s change before settlement', async mode => {
+  const { f, fireAt, message } = await missingInspectionReport(false, 'bound');
+  await fireAt(reportDeadline);
+  const teamId = f.inbox().id, target = { ...lateMainTurn.owner, controllerId: 'mac' };
+  const report = { action: 'routine_turn', teamId, memberId: message.to, messageId: message.id, target,
+    chain: message.chain!, inputId: 'bound', turnId: 'original', endedAt: reportDeadline, idle: true,
+    outcome: 'finished', tokens: lateMainTurn.tokens, usage: lateMainTurn.usage } as const;
+  const next = structuredClone(f.inbox());
+  next.id = 'next-inbox';
+  next.inbox = { botId: ids.chief };
+  next.messages = [];
+  delete next.deliveryReceipts;
+  delete next.routineInputs;
+  f.edit(teams => {
+    const source = teams.find(team => team.id === teamId)!;
+    if (mode === 'mailbox') { teams.push(next); handoffInbox(source, next, reportDeadline); }
+    const seat = (mode === 'mailbox' ? next : source).members[0]!;
+    seat.nativeSessionId = 'successor';
+    seat.activity = 'busy';
+    seat.chain = { id: report.chain, at: reportDeadline };
+  });
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(reportDeadline - 1_000_000);
+  const view = (await reboot.broker.hostCall('mac', { action: 'poll' }) as SavedTeam[]).find(team => team.id === teamId);
+  expect(view?.routineReports).toBe(true);
+  expect(view).not.toHaveProperty('routineInputs');
+  expect(reviewSnapshot(reboot).seats.flatMap(seat => seat.routineReviews)).toMatchObject([
+    { chain: message.chain, sourceTeamId: teamId, messageId: message.id, missing: 'terminal' },
+  ]);
+  expect(await reboot.broker.hostCall('mac', { ...report, target: { ...target, nativeSessionId: 'successor' } })).toBe('unverified');
+  expect(await reboot.broker.hostCall('mac', report)).toBe('pending');
+  const other = { id: 'c_9999999999999999', at: reportDeadline };
+  reboot.edit(teams => {
+    const seat = teams.find(team => team.status === 'active' && team.inbox?.botId === ids.chief)!.members[0]!;
+    seat.chain = other;
+    seat.activity = 'idle';
+  });
+  const send = () => reboot.broker.hostCall('mac', report);
+  expect(await send()).toBe('settled');
+  expect(await send()).toBe('duplicate');
+  expect(reboot.broker.routines(ids.chief)[0]!.runs[0]).toMatchObject({ state: 'done', usd: 3 });
+  expect(reboot.state().find(team => team.status === 'active' && team.inbox?.botId === ids.chief)!.members[0]!.chain).toEqual(other);
+  expect(reviewSnapshot(reboot).ledger).toMatchObject([{ bot: ids.chief, usage: { turns: 1, usd: 3 } }]);
+  const { memberId, messageId, chain, inputId, turnId } = report;
+  expect(await reboot.broker.hostCall('mac', { action: 'routine_ack', teamId, memberId, messageId, target, chain, inputId, turnId })).toBe('cleared');
+  expect(reviewSnapshot(reboot).seats.flatMap(seat => seat.routineReceipts)).toEqual([]);
+  expect(reboot.seats).toEqual([]);
+});
+
+it('retains the accounting address when the schedule expires before the verified terminal', async () => {
+  const { f, message, fireAt, current } = await missingInspectionReport(false, 'bound');
+  f.edit(teams => { teams.find(team => team.inbox?.botId === ids.chief)!.inbox!.routines![0]!.endsAt = reportDeadline - 1; });
+  await fireAt(reportDeadline);
+  expect(current()).toMatchObject({ finished: true, runs: [{ state: 'running' }] });
+  expect(current().dueAt).toBeUndefined();
+  const teamId = f.inbox().id, memberId = message.to;
+  await f.broker.hostCall('mac', { action: 'presence', teamId, memberId, activity: 'idle' });
+  expect(await f.broker.hostCall('mac', { action: 'routine_turn', teamId, memberId, messageId: message.id,
+    target: { ...lateMainTurn.owner, controllerId: 'mac' }, chain: message.chain!, inputId: 'bound', turnId: 'original',
+    endedAt: reportDeadline, idle: true, outcome: 'finished', tokens: lateMainTurn.tokens, usage: lateMainTurn.usage })).toBe('settled');
+  expect(current().runs[0]).toMatchObject({ state: 'done', usd: 3 });
+  expect(f.routineInputs()).toEqual([]);
 });

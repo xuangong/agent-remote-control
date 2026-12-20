@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Routine } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, type Routine } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
 import { RoutinesList, specOf, type RoutinesChoice, type RoutineSpec } from './RoutinesList.js';
 
@@ -338,4 +338,15 @@ it('shows the communication summary and allows a model change without giving the
   await type(form.querySelector('select')!, 'gpt-6');
   await click(button(form, 'Save'));
   expect(c.saved[0]).toMatchObject({ model: 'gpt-6', schedule: report.schedule });
+});
+
+it('keeps the missing receipt visible above later skips without opening history', async () => {
+  const runs: Routine['runs'] = [
+    { n: 1, trigger: 'schedule', dueAt: T, state: 'running', chain: 'c_0123456789abcdef', reason: MISSING_MAIN_REPORT },
+    { n: 2, trigger: 'schedule', dueAt: T + 600_000, state: 'skipped', reason: 'overlap' },
+  ];
+  const container = await render(<RoutinesList choice={choice([routine({ runs })]).value} />);
+  expect(container.querySelector('.lab-routine-warning[role=status]')?.textContent).toContain('c_0123456789abcdef');
+  expect(container.querySelector('.lab-routine-last')?.textContent).toContain('Run 2');
+  expect(container.querySelector('.lab-routine-foot button')?.hasAttribute('disabled')).toBe(true);
 });

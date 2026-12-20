@@ -76,5 +76,6 @@ it('names the unresolved chain and tells the owner how to check it without repea
   expect(runWords(run, 'UTC', 'zh', zh)).toContain('链 c_0123456789abcdef 缺少结束报告');
   expect(runWords(run, 'UTC', 'zh', zh)).toContain('不要重发');
   expect(runWords(run, 'UTC', 'en', en)).toContain('open the original session without resending');
+  expect(runWords(run, 'UTC', 'en', en)).not.toContain('working');
   expect(runWords({ ...run, state: 'done' }, 'UTC', 'en', en)).not.toContain('Missing turn report');
 });

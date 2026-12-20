@@ -456,11 +456,21 @@ export function useTimelineScroll(identity: string, visible = true, positions?: 
     historyIntent.current = false;
     const bounds = entry.getBoundingClientRect();
     const inset = Math.max(0, Math.min(topInset, viewport.clientHeight / 2));
-    viewport.scrollTop += bounds.top - viewport.getBoundingClientRect().top - inset
-      - (align === 'start' ? 12 : Math.max(0, (viewport.clientHeight - inset - (bounds.bottom - bounds.top)) / 2));
-    lastScrollTop.current = viewport.scrollTop;
-    expectedScroll.current = viewport.scrollTop;
-    captureAnchor();
+    const offset = inset + (align === 'start' ? 12 : Math.max(0, (viewport.clientHeight - inset - (bounds.bottom - bounds.top)) / 2));
+    if (align === 'start' && !rendered(entry)) {
+      // A skipped turn has only an estimated box. Restore the requested row as it renders instead of
+      // taking a reading line from the temporary position, which can already be in the next message.
+      cancelAnimationFrame(captureFrame.current);
+      pendingCapture.current = 0;
+      anchorRow.current = entry;
+      anchor.current = { key, offset };
+      updatePosition();
+    } else {
+      viewport.scrollTop += bounds.top - viewport.getBoundingClientRect().top - offset;
+      lastScrollTop.current = viewport.scrollTop;
+      expectedScroll.current = viewport.scrollTop;
+      captureAnchor();
+    }
     updateLatest(viewport);
     entry.focus({ preventScroll: true });
     return true;

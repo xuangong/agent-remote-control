@@ -6,6 +6,7 @@ import type { Browser } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startStack, type Stack } from '@orchardworks/agent-e2e/stack';
 import { hasTools, team } from './bot-team.js';
+import { showsText } from './page.js';
 import { launchBrowser, openPage } from './browser.js';
 
 let stack: Stack; let browser: Browser;
@@ -20,7 +21,7 @@ afterAll(async () => { await browser?.close(); await stack?.close(); });
 type Teams = { teams: Array<{ inbox?: { botId: string } }> };
 
 it('E15g: a bot created with a model starts its session with that model, and its inbox is saved', async () => {
-  const { context } = await openPage(browser, stack.origin + '/');
+  const { context, page } = await openPage(browser, stack.origin + '/');
   await team(stack, context);
   await hasTools(stack, 'chief');
   const status = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
@@ -35,4 +36,9 @@ it('E15g: a bot created with a model starts its session with that model, and its
   // It is one of Chief's bots now, and reads its first message.
   await expect.poll(async () => ((await stack.provider.useTool('chief', 'list_bots', {})) as { bots: Array<{ name: string }> }).bots.map(bot => bot.name), { timeout: 20_000 }).toContain('Scribe');
   await expect.poll(() => stack.provider.session(scribeId()!)?.sent.some(text => text.includes('Start the notes.')), { timeout: 20_000 }).toBe(true);
+  await stack.restartRelay();
+  expect((await teams()).teams.filter(item => item.inbox?.botId === created.botId)).toHaveLength(1);
+  await page.goto(stack.sessionUrl(scribeId()!));
+  await showsText(page, 'Start the notes.');
+  await context.close();
 });

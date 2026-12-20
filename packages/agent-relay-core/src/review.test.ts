@@ -356,6 +356,14 @@ describe('the model for background work', () => {
   const list = ['claude-opus-4-1', 'claude-haiku-4-5', 'claude-sonnet-4-5', 'mystery-model'];
   const reviewRun = (f: ReturnType<typeof fixture>) => ({ ...f.review()!.runs[0]!, member: f.reviewTeam()[0]!.members[0]! });
 
+  it('offers models for a newly grouped bot before its first turn creates an inbox', async () => {
+    const f = fixture({ bare: true, models: list });
+    expect(f.view().routines).toEqual({});
+    await f.broker.refreshBackgroundModels();
+    expect(f.view().unattended?.backgroundModels?.claude).toMatchObject({ listed: true, automatic: 'claude-haiku-4-5' });
+    expect(f.view().routines).toEqual({});
+  });
+
   it('uses the cheapest priced model and records that it was automatic', async () => {
     const f = fixture({ models: list }); await f.startReview();
     expect(reviewRun(f)).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'automatic', member: { model: 'claude-haiku-4-5' } });

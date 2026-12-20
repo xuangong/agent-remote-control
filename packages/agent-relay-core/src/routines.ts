@@ -43,6 +43,7 @@ export interface RoutineSpec { name: string; schedule: RoutineSchedule; prompt?:
 export interface ReviewOptions {
   available(hostId: string, providerId: string): boolean;
   on(): boolean;
+  owners(): Assistant[];
   provider(ownerProvider: string): string;
   models(seat: { hostId: string; providerId: string; nativeSessionId?: string }, workerProvider?: string): Promise<string[] | undefined>;
   settings(): UnattendedSettings;
@@ -828,16 +829,21 @@ export class BotRoutines {
       for (const item of wanted) this.choices.set(`${team.id}:${item.id}`, resolveBackgroundModel({ models, routine: item.model, bot: settings.bots?.[box.botId]?.model, account: settings.backgroundModels?.[providerId], prices: settings }));
     }
   }
+  /** A newly grouped bot can offer models even before its first turn creates an inbox. */
+  private modelSeats(review: ReviewOptions): Map<string, Assistant> {
+    const seats = new Map<string, Assistant>();
+    for (const owner of review.owners()) {
+      const worker = review.provider(owner.providerId);
+      if (seats.get(owner.providerId)?.providerId !== owner.providerId) seats.set(owner.providerId, owner);
+      if (!seats.has(worker)) seats.set(worker, owner);
+    }
+    return seats;
+  }
   /** What the Hosts list for each provider of the account's bots, refreshed when it is older than `maxAgeMs`; a Host that cannot answer leaves the last list. */
   async refreshModelLists(maxAgeMs = 0): Promise<void> {
     const review = this.options.review, now = this.broker.ports.now();
     if (!review) return;
-    const seats = new Map<string, { hostId: string; providerId: string; nativeSessionId?: string }>();
-    for (const team of this.broker.ports.read()) if (team.inbox && team.status === 'active') {
-      const owner = team.members[0]!, worker = review.provider(owner.providerId);
-      if (!seats.has(owner.providerId) || seats.get(owner.providerId)?.providerId !== owner.providerId) seats.set(owner.providerId, owner);
-      if (!seats.has(worker)) seats.set(worker, owner);
-    }
+    const seats = this.modelSeats(review);
     await Promise.all([...seats].map(([provider, seat]) => {
       const known = this.lists.get(provider);
       if (known && now - known.at < (known.models.length ? maxAgeMs : Math.min(maxAgeMs, 30_000))) return undefined;
@@ -848,12 +854,7 @@ export class BotRoutines {
   }
   /** The model lists the Hosts gave so far, by provider id, and the providers of the account's bots that have none yet. */
   knownModelLists(): { lists: ReadonlyMap<string, readonly string[]>; providers: string[] } {
-    const providers = new Set<string>();
-    for (const team of this.broker.ports.read()) if (team.inbox && team.status === 'active') {
-      const provider = team.members[0]!.providerId;
-      providers.add(provider);
-      providers.add(this.options.review?.provider(provider) ?? provider);
-    }
+    const providers = this.options.review ? this.modelSeats(this.options.review).keys() : [];
     return { lists: new Map([...this.lists].map(([provider, entry]) => [provider, entry.models])), providers: [...providers] };
   }
   /**

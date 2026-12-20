@@ -145,6 +145,7 @@ export class TeamBroker {
       const workerProvider = (owner: string) => this.prefersCodex() ? 'codex' : owner;
       this.work = new BotRoutines(lent, this.inboxes, this.chains, { zone: () => this.unattended.zone(), nameOf: key => accountDirectory(ports.assistants!.groups()).find(item => item.key === key)?.name,
         review: { available: (hostId, providerId) => ports.tasks?.readOnly?.(hostId, providerId) === true, on: () => this.unattended.settings().reflection !== false,
+          owners: () => accountDirectory(ports.assistants!.groups()).filter(bot => bot.key.startsWith('b_')),
           provider: workerProvider,
           models: async (owner, provider = workerProvider(owner.providerId)) => {
             // Native ids are local to a provider. Only a session on the worker's Host can describe the models it offers.

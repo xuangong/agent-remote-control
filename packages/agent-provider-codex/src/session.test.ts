@@ -28,7 +28,7 @@ function createSessionHarness() {
       if (typeof message.id === 'number' && message.method === 'thread/read' && previous === 'thread/start') {
         child.stdout.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: 'list_turns is not supported yet' } })}\n`);
       }
-      if (typeof message.id === 'number' && ['collaborationMode/list', 'model/list', 'configRequirements/read'].includes(message.method ?? '')) {
+      if (typeof message.id === 'number' && ['collaborationMode/list', 'model/list', 'configRequirements/read', 'thread/backgroundTerminals/list'].includes(message.method ?? '')) {
         child.stdout.write(`${JSON.stringify({ id: message.id, result: { data: [] } })}\n`);
       }
     }

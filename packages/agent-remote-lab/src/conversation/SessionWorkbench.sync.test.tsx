@@ -66,3 +66,11 @@ it('says no background work from a saved copy the Relay has not confirmed, and s
   const confirmed = await mount(withWork(), []);
   expect(confirmed.querySelector('.agent-background-line summary')?.textContent).toBe('1 running in the background');
 });
+
+it('says In the background on a live idle tile until its last command exits', async () => {
+  const show = (status: 'running' | 'completed') => render(<SessionWorkbench sessionStatus="ready" headingMode="tile" actions={{}}
+    state={{ ...replicaState, agent: { ...replicaState.agent!, status: 'idle', activeTurn: null, runtimeInfo: { ...replicaState.agent!.runtimeInfo,
+      backgroundTasks: [{ id: 'job', kind: 'command', title: 'sleep 25', startedAt: '2026-12-19T14:00:00Z', status }] } } }} />);
+  expect((await show('running')).querySelector('.lab-tile-chip')?.textContent).toBe('In the background');
+  expect((await show('completed')).querySelector('.lab-tile-chip')?.textContent).toBe('Idle');
+});

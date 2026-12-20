@@ -46,6 +46,7 @@ import { sessionLookupError } from './session-lookup-error.js';
 import { readCodexHistoryPage } from '@orchardworks/codex-daemon-client';
 import { collectCodexThreadHistoryItems, latestCodexTurnFailure, projectCodexThreadHistory } from './history.js';
 import { CodexImageRegistry } from './images.js';
+import { BackgroundCommands, openCodexThread } from './background-commands.js';
 import { isRecord, readItem, readItemId, readString } from './native.js';
 import { CodexEventProjector, errorIdentity } from './projector.js';
 import { CodexCommunicationHistory } from './communication-history.js';
@@ -132,6 +133,14 @@ export class CodexAppServerSession implements AgentSession {
   private nativeSettings: CodexEvidenceSettings | undefined;
   private readonly nativeSettingsObservers = new Set<(settings: CodexEvidenceSettings) => void>();
 
+  private readonly background = new BackgroundCommands(
+    (cursor, limit) => this.transport.request('thread/backgroundTerminals/list', { threadId: this.threadId, ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) }, 2000),
+    () => {
+      this.nativeEvidence.invalidate();
+      if (this.ready && !this.disposed) this.emitRuntimeUpdate();
+    }, () => Date.now(),
+  );
+  private awaitingTerminals?: RawNotification[];
   private readonly settings = new CodexSessionSettings();
   private changingSetting = false;
   private settingRetryNeeded = false;
@@ -211,7 +220,7 @@ export class CodexAppServerSession implements AgentSession {
       nativeId: () => this.threadId, cwd: () => this.config.cwd,
       readable: () => this.ready && !this.restrictedNative && !this.disposed && !this.released && !this.transportFailure
         && (!this.runtime.connectionInfo() || this.runtime.connectionInfo()?.state === 'connected'),
-      localReadiness: () => ({ idle: this.hasIdleState(), pendingInputs: Number(this.sendingMessage || this.startingTurn),
+      localReadiness: () => ({ backgroundCommands: this.background.count, idle: this.hasIdleState(), pendingInputs: Number(this.sendingMessage || this.startingTurn),
         pendingInteractions: this.pendingInteractions.size + Number(this.commandInteractions.pending) }),
       selections: () => this.nativeSettings ? codexEvidenceSelection(this.nativeSettings, sessionInstructions(this.config), this.buildCollaborationMode()) : undefined,
       request: (method, params) => this.transport.request(method, params),
@@ -251,10 +260,13 @@ export class CodexAppServerSession implements AgentSession {
     return this.ownsRuntime && this.runtime.hasThread(nativeSessionId) && this.runtime.reconcileIdle();
   }
 
+  private restoringCommands: Promise<void> | undefined;
+  waitForBackgroundRestore() { return this.restoringCommands; }
+
   hasIdleState(): boolean {
     return this.ready && !this.transportFailure && !this.disposed
       && (this.runtimeStatus === 'idle' || !this.ownsRuntime && this.runtimeStatus === 'closed')
-      && !this.activeTurnId && !this.startingTurn && !this.sendingMessage && !this.changingSetting
+      && !this.background.busy && !this.activeTurnId && !this.startingTurn && !this.sendingMessage && !this.changingSetting
       && !this.executingCommand && !this.settingConfirmation && !this.preparingObservation && this.pendingSettings.size === 0
       && this.pendingInteractions.size === 0;
   }
@@ -271,10 +283,33 @@ export class CodexAppServerSession implements AgentSession {
   }
 
   receiveNotification(method: string, params: unknown): void {
+    if (method === 'rawResponseItem/completed') {
+      const item = readItem(params);
+      if (!isRecord(params) || item?.type !== 'function_call_output') return;
+      params = { threadId: params.threadId, turnId: params.turnId, item: { type: item.type, call_id: item.call_id } };
+    }
     // MCP startup progress changes neither session work nor history. Failures still invalidate evidence.
     const startupProgress = method === 'mcpServer/startupStatus/updated' && isRecord(params)
       && (params.status === 'starting' || params.status === 'ready');
     if (!startupProgress) this.nativeEvidence.invalidate();
+    if (this.awaitingTerminals) {
+      this.awaitingTerminals.push({ method, params });
+      return;
+    }
+    if (this.ready && isRecord(params) && params.threadId === this.threadId) {
+      const pending = this.background.observe(method, params);
+      if (pending) {
+        // Settle the list before publishing turn completion. Preserve delivery order across that read.
+        const queue: RawNotification[] = this.awaitingTerminals = [];
+        void pending.then(() => {
+          if (this.awaitingTerminals !== queue || this.disposed) return;
+          this.awaitingTerminals = undefined;
+          this.handleNotification(method, params);
+          for (const event of queue) this.receiveNotification(event.method, event.params);
+        });
+        return;
+      }
+    }
     this.handleNotification(method, params);
   }
   receiveTermination(error: Error): void { this.handleTransportTermination(error); }
@@ -290,10 +325,12 @@ export class CodexAppServerSession implements AgentSession {
 
   childActivityStatus(): AgentRuntimeInfo['status'] {
     return this.pendingInteractions.size > 0 && this.runtimeStatus !== 'closed' && this.runtimeStatus !== 'failed'
-      ? 'waiting' : this.runtimeStatus;
+      ? 'waiting' : this.runtimeStatus === 'idle' && this.background.count ? 'running' : this.runtimeStatus;
   }
 
   beginRecovery(reason: string): void {
+    this.background.invalidate();
+    this.awaitingTerminals = undefined;
     this.nativeEvidence.invalidate();
     if (this.disposed) return;
     this.inputCapabilitiesRevision += 1;
@@ -514,7 +551,7 @@ export class CodexAppServerSession implements AgentSession {
     session.bindNamespaces(config.toolNamespaces);
     const host = codexHostAccess(config.hostAccess, config.execution ? 'read_only' : stored.access, restrictedNative, await session.initialize(), config.yolo === true);
     await prepare?.(transport);
-    const response = await transport.request('thread/start', {
+    const response = await openCodexThread(transport, 'thread/start', {
       ...(session.tools.length || session.toolNamespaces.length ? { dynamicTools: codexDynamicTools(session.tools, session.toolNamespaces) } : {}),
       config: { 'features.default_mode_request_user_input': true, ...host.config, ...executionConfig(config.execution) },
       ...host.params,
@@ -579,7 +616,7 @@ export class CodexAppServerSession implements AgentSession {
     session.bindNamespaces(extensions.toolNamespaces);
     await session.initialize();
     const boundary = await preparePromptEdit(transport, target);
-    const response = await transport.request(boundary.beforeTurnId ? 'thread/fork' : 'thread/start', {
+    const response = await openCodexThread(transport, boundary.beforeTurnId ? 'thread/fork' : 'thread/start', {
       ...(boundary.beforeTurnId ? { threadId: target.nativeSessionId, beforeTurnId: boundary.beforeTurnId, excludeTurns: true } : {}),
       ...(boundary.cwd ? { cwd: boundary.cwd } : {}),
       // Native forks inherit declarations from source metadata; only thread/start registers tools.
@@ -685,10 +722,14 @@ export class CodexAppServerSession implements AgentSession {
       if (names.length) bridged.registration = await toolBridge.register(names, () => session.toolNamespaces);
       session.releaseToolBridge = () => bridged.registration?.release();
     }
+    // On a loaded thread even a default feature override can reset the native terminal manager.
+    // Keep its existing settings when rejoining it, but never omit required Host, tool or role configuration.
+    const rejoin = recoveryPlan && !extensions.execution && !bridged.registration && !Object.keys(host.config).length
+      && await session.background.hasLoadedTerminals();
     const resumeThread = (servers?: Record<string, unknown>) => transport.request('thread/resume', {
       threadId: handle.sessionId,
       excludeTurns: !hydrateEmpty,
-      config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) },
+      ...(rejoin ? {} : { config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) } }),
       ...host.params,
       ...(stored.cwd ? { cwd: stored.cwd } : {}),
       ...(!expectedNativeSettings && stored.model ? { model: stored.model } : {}),
@@ -1225,6 +1266,7 @@ export class CodexAppServerSession implements AgentSession {
   }
 
   async runtimeInfo(options?: { refreshSettings?: boolean }): Promise<AgentRuntimeInfo> {
+    if (this.restoringCommands) await this.restoringCommands;
     if (options?.refreshSettings && this.threadId) {
       this.assertOpen();
       this.runtime.assertConnected();
@@ -1265,12 +1307,14 @@ export class CodexAppServerSession implements AgentSession {
   }
 
   private currentRuntimeInfo(): AgentRuntimeInfo {
+    const tasks = this.background.tasks();
     return {
       providerId: PROVIDER_ID,
       sessionId: this.threadId ?? null,
       status: this.runtimeStatus,
       ...(this.runtimeStatus === 'failed' && this.latestFailure ? { failure: { ...this.latestFailure } } : {}),
       ...(this.usageLimit ? { usageLimit: { ...this.usageLimit } } : {}),
+      ...(tasks.length ? { backgroundTasks: tasks } : {}),
       ...(this.goal ? { goal: structuredClone(this.goal) } : {}),
       ...(this.runtime.connectionInfo() ? { connection: this.runtime.connectionInfo() } : {}),
       childSessions: this.threadId ? this.runtime.childSessions(this.threadId) : [],
@@ -1375,7 +1419,12 @@ export class CodexAppServerSession implements AgentSession {
     for (const item of historyItems.values()) this.projector.seedHistoryItem(item);
     const historyText = this.projector.snapshotText();
     const coveredCharacters = new Map<string, number>();
+    if (snapshot && this.runtimeStatus !== 'closed') {
+      const read = this.restoringCommands = this.background.restore(historyItems.values(), !this.activeTurnId && this.runtimeStatus === 'idle');
+      void read.then(() => { if (this.restoringCommands === read) this.restoringCommands = undefined; });
+    }
     for (let raw of this.bufferedNotifications) {
+      if (isRecord(raw.params) && raw.params.threadId === this.threadId) this.background.observe(raw.method, raw.params);
       const itemId = readItemId(raw.params);
       const historyItem = itemId ? historyItems.get(itemId) : undefined;
       if (historyItem && isHistoryCoveredItemNotification(raw.method)) {

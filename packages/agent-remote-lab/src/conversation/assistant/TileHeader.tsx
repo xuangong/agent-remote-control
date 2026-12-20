@@ -12,7 +12,7 @@ export interface TileSession { readonly hostId: string; readonly providerId: str
 const STATE_TONE: Partial<Record<AssistantState, BadgeTone>> = { needs_you: 'warning', working: 'brand', failed: 'danger', host_offline: 'danger' };
 const GOAL_TONE: Partial<Record<AgentSessionGoal['status'], BadgeTone>> = { active: 'brand', complete: 'success', blocked: 'danger', usage_limited: 'danger', budget_limited: 'danger' };
 /** States that ask for the person's eye; a goal's badge gives way to them, and says its own words otherwise. */
-const URGENT: readonly AssistantState[] = ['needs_you', 'working', 'failed', 'host_offline'];
+const URGENT: readonly AssistantState[] = ['needs_you', 'working', 'background', 'failed', 'host_offline'];
 
 /**
  * A Window tile's header: the assistant's avatar and name, which open its details as Bot mode's title does; one status chip that says

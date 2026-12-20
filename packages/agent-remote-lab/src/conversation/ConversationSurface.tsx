@@ -116,7 +116,6 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   const facts: SessionFacts = { session, host, replica: state, now: Date.now() };
   const locale = useContext(LocaleContext);
   const notice = sessionNotice(facts);
-  const activity = session.activity;
   // The "writing" line and Stop read the activity the header's presence reads (conversation-column V27); without shared states the replica speaks alone.
   const slash = nativeSession?.indexOf('/') ?? -1;
   const sessionRef = hostId && nativeSession && slash > 0 ? { hostId, providerId: nativeSession.slice(0, slash), nativeSessionId: nativeSession.slice(slash + 1) } : undefined;
@@ -136,7 +135,8 @@ export function SessionWorkbench({ assistant, details, conversationTitle: _conve
   // A turn that ended while its CLI's background work runs reads as that, never idle, from the line's own source (conversation-column V28).
   const liveActivity = session.connection === 'ready' && state?.agent ? sessionStateWithBackground(state.agent.status, state.agent.runtimeInfo.backgroundTasks, state.agent.runtimeInfo.childSessions) : undefined;
   useEffect(() => { shown?.live(liveActivity); }, [shown, liveActivity]);
-  const activityLabel = sessionActivityLabel(facts, false, t) ?? '';
+  const activity = !sync && session.activity === 'idle' && liveActivity === 'background' ? liveActivity : session.activity;
+  const activityLabel = activity === 'background' ? t('state.background') : sessionActivityLabel(facts, false, t) ?? '';
   const timelineNotice = notice && (notice.kind === 'unavailable' || notice.kind === 'agent_unavailable' || notice.kind === 'failed' && !failureInTimeline) ? notice : undefined;
   const hasTarget = (draftSessionKey ?? attachingAgentId) !== undefined;
   const hostNotice = (notice?.kind === 'host_offline' || notice?.kind === 'host_reconnecting') && !(state === undefined && loadingNotice) || notice?.kind === 'usage_limited'

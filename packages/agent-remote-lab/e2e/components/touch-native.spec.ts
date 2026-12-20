@@ -63,6 +63,15 @@ test('a press shows the pressed state in the next frame', async ({ page, browser
   if (session) await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else { await page.mouse.move(2, 2); await page.mouse.up(); }
   expect(await pressedLayer()).toBe('none');
+  if (session) {
+    // On a hybrid device a mouse can press the same control after a tap.
+    await button.hover();
+    await page.mouse.down();
+    expect(await pressedLayer()).not.toBe('none');
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    expect(await pressedLayer()).toBe('none');
+  }
 });
 
 test('no field is small enough to zoom the page on focus, and a double tap does not zoom', async ({ page, hasTouch }) => {

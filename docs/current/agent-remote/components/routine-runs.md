@@ -3,7 +3,7 @@ Module: `agent-relay-core/src/routines.ts` (`queue`, `startSubs`, `turnEnded`, `
 
 | Clauses | Gaps when written | Closed by a test | Not tested, with the reason |
 |---:|---:|---:|---:|
-| 7 | 0 | 7 | 0 |
+| 8 | 0 | 8 | 0 |
 
 A routine that names a model, a self-review, a work triage and an event run each work in a sub-session of their own, which the Relay starts with the run's chain in its operation id. Found on 2026-12-12: the sub-session of each "进度归纳" run did end with its turn, but it was ended as if by the person, so its bot read "The person ended this sub-session" after each result and the owner believed they ended it by hand. Runs 15 and 16 of that day failed with "You already have 8 live sub-sessions" because the run counted against its bot's limit, the page went stale, and no one was told.
 
@@ -18,6 +18,7 @@ A routine that names a model, a self-review, a work triage and an event run each
 
 | Clause | Test(s) that prove it |
 |---|---|
+| U8 | `routines.test.ts` |
 | U6 | `routines.test.ts`, `task-worker.test.ts`, `RoutinesList.test.tsx` |
 | U5 | `routines.test.ts`, `RoutinesList.test.tsx`, `chains.test.ts` |
 | U1 | `routines.test.ts`, `bots.test.ts`, `e53-routine-runs.e2e.ts` |
@@ -28,3 +29,5 @@ A routine that names a model, a self-review, a work triage and an event run each
 E2E: `packages/agent-e2e/flows/e53-routine-runs.e2e.ts` (E53, U1 and U2), `e53b-routine-run-fails.e2e.ts` (E53b, U3).
 
 - U7. During an inbox handoff with compatible boards, the Relay combines system routines by stable ID when both seats agree on the name, schedule kind and role flags. Custom identity conflicts preserve both inboxes. Run numbers and their references are rebased, usage is summed by day, and settled history over the limit stays on the retired seat. The successor keeps every pending chain and the earliest unconsumed deadline. Host enablement rearms the timer after the transfer. Retries follow each chain's own deadline and reuse a worker already recorded as ready. A full history evicts a settled run before a live one. The latest 50 occupancy violations follow the inbox, older timestamps stay on the retired seat and queued reminders for a previous turn expire. Overlapping boards retain their independent schedules. Tests in `inboxes.test.ts` and `routines.test.ts` cover three simultaneous system routines, an additional system ID, custom conflicts and restart before or after worker creation.
+
+- U8. A worker start acknowledgement or error may change a run only while it is waiting for that attempt. A turn that finishes first clears the pending start data. Late replies preserve completed history, active workers and the rolling run limit across restart.

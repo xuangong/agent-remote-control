@@ -14,9 +14,9 @@ const group = (providerId = 'claude') => ({ window: { id: 'g', title: 'g', revis
   binding: { hostId: 'mac', providerId, nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = []) {
+function fixture(brokenSeats = false, providerId = 'claude', reports = false, initial: SavedTeam[] = [], firstReady?: Promise<void>) {
   const host = { offline: false }, models: { list: string[] | undefined } = { list: undefined };
-  let state: SavedTeam[] = initial, now = 1_000_000, workers = 0;
+  let state: SavedTeam[] = initial, now = 1_000_000, workers = initial.filter(team => team.task).length;
   const seats: TeamSeat[] = [];
   const timers = new Map<number, { at: number; run: () => void }>(); let next = 0;
   const scheduler = { setTimeout: (run: () => void, delayMs: number) => { timers.set(++next, { at: now + delayMs, run }); return next; }, clearTimeout: (id: unknown) => { timers.delete(id as number); } };
@@ -26,7 +26,14 @@ function fixture(brokenSeats = false, providerId = 'claude', reports = false, in
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     // Drafts as the Relay's state makes them, so what a change returns is detached as there.
-    change: async update => { let result: unknown; state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); }); return result as never; },
+    change: async update => {
+      let result: unknown;
+      state = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
+      if (firstReady && state.some(team => team.task && team.members[0]?.creation === 'ready')) {
+        const ack = firstReady; firstReady = undefined; await ack;
+      }
+      return result as never;
+    },
     createSeat: async (_, seat) => (seats.push(seat), { ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
     tasks: { capable: () => true, readOnly: (_, provider) => reports && provider === 'codex', assertHost: () => { if (brokenSeats) throw new Error('This Host cannot start sub-sessions.'); if (host.offline) throw new Error('The Remote Host is offline.'); } },
     assistants: { groups: () => groups, capable: () => true, models: async () => models.list },
@@ -1090,4 +1097,57 @@ describe('the model of a routine run', () => {
     const run = f.broker.routines(ids.chief)[0]!.runs[0]!;
     expect(run.model).toBeUndefined(); expect(run.modelSource).toBeUndefined();
   });
+});
+
+it('keeps completed runs and the daily limit across a late worker acknowledgement and restart', async () => {
+  let release!: () => void;
+  const f = fixture(false, 'codex', false, [], new Promise<void>(resolve => { release = resolve; }));
+  const owner = f.as('chief'), name = 'Inspection';
+  await f.broker.hostCall('mac', { action: 'set_routine', owner, name, schedule: everyTen, maxRunsPerDay: 3 });
+  for (let i = 0; i < 3; i++) {
+    f.advance(600_000); await f.fire();
+    const worker = f.state().filter(team => team.task).at(-1)!;
+    await f.take(worker.members[0]!.nativeSessionId!);
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: worker.id, memberId: worker.members[0]!.id, outcome: 'finished', text: '[SILENT]', tokens: 7 });
+    if (!i) await f.broker.hostCall('mac', { action: 'pause_routine', owner, name, paused: false });
+  }
+  f.advance(600_000); await f.fire();
+  const before = f.broker.routines(ids.chief)[0]!;
+  expect(before.runs.map(run => run.state === 'skipped' ? run.reason : run.state)).toEqual(['done', 'done', 'done', 'daily limit']);
+  expect(before.runs[0]).not.toHaveProperty('tried');
+  release(); await f.fire();
+  expect(f.broker.chainView().unattended!.today.bots[ids.chief]!.runs).toBe(3);
+  const reboot = fixture(false, 'codex', false, structuredClone(f.state()));
+  reboot.advance(3_000_000); await reboot.fire();
+  const after = reboot.broker.routines(ids.chief)[0]!;
+  expect(after.runs[4]?.reason).toBe('daily limit');
+  expect(after.runs.slice(0, 4)).toEqual(before.runs);
+  expect(after.usage).toEqual(before.usage);
+  expect(reboot.seats).toHaveLength(0);
+  // Once the first due time leaves the rolling window the next tick starts just one worker.
+  reboot.advance(86_400_000 - 4 * 600_000); await reboot.fire();
+  expect(reboot.broker.routines(ids.chief)[0]!.runs[5]).toMatchObject({ n: 6, state: 'running' });
+  expect(reboot.seats.filter(seat => seat.task && seat.member.role === 'leader')).toHaveLength(1);
+});
+
+it('ignores a late start error while the recovered worker is still active', async () => {
+  let reject!: (error: Error) => void;
+  const f = fixture(false, 'codex', false, [], new Promise<void>((_, fail) => { reject = fail; }));
+  const owner = f.as('chief'), name = 'Inspection';
+  await f.broker.hostCall('mac', { action: 'set_routine', owner, name, schedule: everyTen });
+  f.advance(600_000); await f.fire();
+  const worker = f.state().find(team => team.task)!;
+  await f.take(worker.members[0]!.nativeSessionId!);
+  await f.broker.hostCall('mac', { action: 'pause_routine', owner, name, paused: false });
+  f.advance(60_000); await f.fire();
+  const active = f.broker.routines(ids.chief)[0]!.runs[0]!;
+  expect(active.state).toBe('running');
+  reject(new Error('Late start failure'));
+  await f.fire();
+  f.advance(540_000); await f.fire();
+  const runs = f.broker.routines(ids.chief)[0]!.runs;
+  expect(runs[0]).toEqual(active);
+  expect(runs[1]).toMatchObject({ state: 'skipped', reason: 'overlap' });
+  expect(f.state().filter(team => team.task).map(team => team.id)).toEqual([worker.id]);
+  expect(f.state().find(team => team.id === worker.id)?.task?.state).not.toBe('ended');
 });

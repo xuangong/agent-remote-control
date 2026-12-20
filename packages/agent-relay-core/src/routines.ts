@@ -63,7 +63,7 @@ export interface RoutineOptions {
   nameOf?: (botKey: string) => string | undefined;
 }
 /** A run that goes to a sub-session of its own: the routine names a model, and the bot's own session is never switched to it. */
-interface SubStart { workerProvider?: string; chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; quiet?: true; text: string }
+interface SubStart { tried: number; workerProvider?: string; chain: string; bot: string; hostId: string; providerId: string; nativeSessionId: string; title: string; name: string; model?: string; readOnly: boolean; review?: true; triage?: true; quiet?: true; text: string }
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 /** A webhook's secret and what the routine keeps of it: its id and the secret's hash. The token is the id and the secret, shown to the person once. */
 function newHook(keep?: string, signed = false): { hook: NonNullable<Routine['hook']>; token: string; signing?: string } {
@@ -483,7 +483,9 @@ export class BotRoutines {
       const own = run.state !== 'done' && run.state !== 'failed' && by === (inSub || run.tried !== undefined ? 'run' : 'main'), woken = !own && by === 'main' && run.wokenTurnEndedAt === undefined;
       if (by === 'main') run.wokenTurnEndedAt ??= now;
       if (!own && !woken) continue;
-      if (own) { run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
+      if (own) {
+        delete run.tried; delete run.payloads; delete run.reportFacts;
+        run.state = outcome === 'finished' ? 'done' : 'failed'; run.startedAt ??= now; run.endedAt = now; if (outcome !== 'finished') run.reason = (outcome === 'failed' ? reason?.replace(/\s+/g, ' ').trim().slice(0, 120) || 'the turn failed' : 'interrupted'); }
       if (own && delegationCheck(routine)) {
         checkEnded = true;
         // A failed read-only turn never reached a verdict. Retry on the regular clock, never replay a wake.
@@ -703,7 +705,7 @@ export class BotRoutines {
   }
   private subStart(inbox: SavedTeam, routine: Routine, run: RoutineRun, text: string): SubStart {
     const seat = inbox.members[0]!;
-    return { ...(delegationCheck(routine) || isReport(routine) ? { workerProvider: 'codex' } : {}), chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: isReport(routine) || routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(isReport(routine) || routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
+    return { tried: run.tried!, ...(delegationCheck(routine) || isReport(routine) ? { workerProvider: 'codex' } : {}), chain: run.chain!, bot: inbox.inbox!.botId, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId ?? '', title: inbox.title, name: routine.name, ...(run.model ? { model: run.model } : {}), readOnly: isReport(routine) || routine.review === true || run.outcome === 'triage' || routine.schedule.kind === 'event' && routine.workspace !== 'same', ...(routine.review ? { review: true as const } : {}), ...(run.outcome === 'triage' ? { triage: true as const } : {}), ...(isReport(routine) || routine.schedule.kind === 'event' ? { quiet: true as const } : {}), text };
   }
   /**
    * A due time past the routine's own daily limit is skipped, and the bot is told once, at the first skip after a run: a short message in its
@@ -778,21 +780,23 @@ export class BotRoutines {
           operationId: routineRunOperation(item.chain), name: item.name, prompt: item.text, ...(item.model ? { model: item.model } : {}), ...(item.readOnly ? { workspace: 'read_only' as const } : {}), ...(item.review ? { review: true as const } : {}), ...(item.triage ? { triage: true as const } : {}), ...(item.quiet ? { quiet: true as const } : {}) }));
         await this.chains?.record(scope, { cause: 'routine', bot: item.bot }).catch(() => undefined);
         await this.options.started?.(item.bot).catch(() => undefined);
-        await this.changeRun(item.chain, (run, now) => { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'running'; run.startedAt = now; });
+        await this.changeRun(item, (run, now) => { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'running'; run.startedAt = now; });
       } catch (error) {
         const reason = (error instanceof Error ? error.message : 'could not start').slice(0, 100);
         // A Host that is away keeps the run waiting: it is tried again, and the due times that pass meanwhile count as missed.
         const away = /offline|unavailable|not connected/i.test(reason);
-        await this.changeRun(item.chain, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
+        await this.changeRun(item, (run, now, routine, inbox) => { if (away) run.tried = now; else { delete run.tried; delete run.payloads; delete run.reportFacts; run.state = 'failed'; run.endedAt = now; run.reason = reason; if (run.outcome === 'triage') unjudge(routine, run.n); this.trouble(inbox, routine, run, now); } });
       }
     }
   }
   /** Changes one run, found by its chain. */
-  private async changeRun(chain: string, update: (run: RoutineRun, now: number, routine: Routine, inbox: SavedTeam) => void): Promise<void> {
+  private async changeRun(target: string | SubStart, update: (run: RoutineRun, now: number, routine: Routine, inbox: SavedTeam) => void): Promise<void> {
     await this.broker.change(teams => {
       const now = this.broker.ports.now();
       for (const team of plain(teams).map((_, index) => teams[index]!)) for (const routine of team.inbox?.routines ?? []) {
-        const run = routine.runs.find(candidate => candidate.chain === chain);
+        const run = routine.runs.find(candidate => candidate.chain === (typeof target === 'string' ? target : target.chain));
+        // The worker may have finished, or a newer attempt may own the run, before this start returns.
+        if (typeof target !== 'string' && (run?.state !== 'waiting' || run.tried !== target.tried)) continue;
         if (run) { update(run, now, routine, team); team.revision++; team.updatedAt = now; }
       }
     });

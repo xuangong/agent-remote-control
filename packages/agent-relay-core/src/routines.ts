@@ -184,6 +184,23 @@ function failedDelivery(inbox: SavedTeam, routine: Routine, run: RoutineRun, now
   return { ...run, state: 'failed', endedAt: now, reason: receipt.status === 'canceled' ? 'withdrawn' : 'not accepted' };
 }
 
+/**
+ * A paused schedule may never tick again. Commit a proven refusal when the last of pause, delivery and idle
+ * arrives, so a reader without compacted delivery recovery cannot mistake it for a running turn.
+ */
+export function recordPausedRefusals(inbox: SavedTeam, teams: readonly SavedTeam[], now: number, only?: Routine): void {
+  if (inbox.status !== 'active' || inbox.members[0]?.activity !== 'idle' || inbox.inbox?.waiting ||
+      !inbox.deliveryReceipts?.some(row => row.status === 'rejected' && row.acceptance === undefined)) return;
+  for (const routine of inbox.inbox?.routines ?? []) {
+    if (!routine.paused || only && routine.id !== only.id) continue;
+    for (const run of routine.runs) {
+      if ((run.state !== 'waiting' && run.state !== 'running') || inbox.routineInputs?.some(row => row.chain === run.chain)) continue;
+      const failed = failedDelivery(inbox, routine, run, now, teams);
+      if (failed?.reason === 'not accepted') Object.assign(run, failed);
+    }
+  }
+}
+
 /** Project delivery and worker deadlines without publishing reminders or changing stored runs. */
 export function settledRuns(inbox: SavedTeam, routine: Routine, now: number, teams?: readonly SavedTeam[]): RoutineRun[] {
   return routine.runs.map((run): RoutineRun => {
@@ -480,9 +497,9 @@ export class BotRoutines {
     return { status: 'accepted', ...outcome };
   }
   pause(bot: Assistant, name: string, paused: boolean): Promise<{ routines: Routine[] }> {
-    return this.change(bot, (inbox, now) => {
+    return this.change(bot, (inbox, now, teams) => {
       const routine = inbox.inbox!.routines?.find(item => item.name === name) ?? fail(`No routine of yours is named "${name}".`);
-      if (paused) routine.paused = true;
+      if (paused) { routine.paused = true; recordPausedRefusals(inbox, teams, now, routine); }
       else { delete routine.paused; if (routine.schedule.kind !== 'event' && !routine.finished) { const dueAt = nextRun(routine.schedule, now, this.zone(routine), routine.anchor); if (dueAt !== undefined) routine.dueAt = dueAt; } }
       return { routines: inbox.inbox!.routines! };
     });

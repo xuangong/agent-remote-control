@@ -1609,7 +1609,7 @@ it('commits a verified receipt, its original chain and both ledgers together or 
   }
 });
 
-it('retires a rejected binding only after a definite refusal before start', async () => {
+it.each(['pause first', 'pause last', 'idle first'] as const)('persists a definite refusal before start only after drain (%s)', async order => {
   const f = fixture(false, 'codex');
   await f.broker.chainAction({ action: 'routine_set', botId: ids.chief, name: 'Delivery', model: null, schedule: everyTen });
   f.read();
@@ -1617,11 +1617,26 @@ it('retires a rejected binding only after a definite refusal before start', asyn
   const message = f.inbox().messages.find(row => row.chain)!;
   await f.take('chief', 'input');
   const settle = { action: 'settle', teamId: f.inbox().id, memberId: message.to, messageId: message.id } as const;
+  const pause = () => f.broker.chainAction({ action: 'routine_pause', botId: ids.chief, name: 'Delivery', paused: true });
+  const idle = () => f.broker.hostCall('mac', { action: 'presence', teamId: settle.teamId, memberId: settle.memberId, activity: 'idle' });
+  const saved = () => f.inbox().inbox!.routines![0]!.runs[0]!;
+  const ledger = structuredClone(f.unattended.read());
+  if (order !== 'pause last') await pause();
   await f.broker.hostCall('mac', { ...settle, outcome: 'unknown' });
+  if (order === 'idle first') await idle();
   expect(f.inbox().routineInputs).toHaveLength(1);
+  expect(saved().endedAt).toBeUndefined();
   await f.broker.hostCall('mac', { ...settle, outcome: 'rejected' });
   expect(f.inbox()).not.toHaveProperty('routineInputs');
   expect(f.inbox().deliveryReceipts?.find(row => row.id === message.id)?.status).toBe('rejected');
+  if (order !== 'idle first') {
+    expect(saved().endedAt).toBeUndefined();
+    await idle();
+  }
+  if (order === 'pause last') await pause();
+  expect(saved()).toMatchObject({ state: 'failed', reason: 'not accepted', endedAt: 1_000_000 });
+  expect(f.inbox().messages).toEqual([]);
+  expect(f.unattended.read()).toEqual(ledger);
 });
 
 function reviewSnapshot(f: ReturnType<typeof fixture>) {

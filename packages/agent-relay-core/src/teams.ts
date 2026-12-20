@@ -15,7 +15,7 @@ import { recordNativeActivity, recordActivity } from './main-session-busy.js';
 import { BotCalls } from './bot-calls.js';
 import { BotMigrations, type MigrationPorts } from './bot-migration.js';
 import { BotAsks } from './bot-asks.js';
-import { BotRoutines, boundMainRun, originalMainRun, type HookCall } from './routines.js';
+import { BotRoutines, boundMainRun, originalMainRun, recordPausedRefusals, type HookCall } from './routines.js';
 import { BotReviews } from './bot-review.js';
 import { cheapestModel, reviewPrompt } from './review.js';
 import { backgroundOptions, resolveBackgroundModel } from './background-model.js';
@@ -806,7 +806,11 @@ export class TeamBroker {
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
       if (!visible(team)) fail(tasksUpgrade);
       if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
-      if (call.action === 'presence') return applyPresence(team, self, call, now);
+      if (call.action === 'presence') {
+        const status = applyPresence(team, self, call, now);
+        if (team.inbox && call.activity === 'idle') recordPausedRefusals(team, teams, now);
+        return status;
+      }
       if (call.action === 'settle' || call.action === 'claim') {
         const message = team.messages.find(item => item.id === call.messageId && item.to === self.id);
         if (!message) {
@@ -874,6 +878,10 @@ export class TeamBroker {
           // A late receipt names the original Team even after the bot's thread moved.
           const receiver = team.inbox && team.status === 'archived' ? teams.find(item => item.status === 'active' && item.inbox?.botId === team.inbox!.botId) : team;
           recordReceipt({ id: team.id, inbox: receiver?.inbox }, message, now);
+          if (team.inbox && message.status === 'rejected' && self.activity === 'idle') {
+            compactTeamDeliveries(team, now);
+            recordPausedRefusals(team, teams, now);
+          }
         }
         return call.action === 'claim' && call.routineInputId && team.routineInputs?.some(row => row.chain === message.chain && row.inputId === call.routineInputId)
           ? { ...message, routineInputId: call.routineInputId } : message;

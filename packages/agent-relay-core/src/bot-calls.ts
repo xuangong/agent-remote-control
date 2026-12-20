@@ -23,7 +23,7 @@ import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
 import { confirmStop, staffLine, stopBot } from './bot-stop.js';
 import { ownerFollowUp } from './work-signals.js';
-import { endRoutineSubSessions } from './routines.js';
+import { boardChecks, endRoutineSubSessions } from './routines.js';
 import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
@@ -678,10 +678,13 @@ export class BotCalls {
     }
     // since: only what changed after that time, and how many items stand unchanged, so a reader that keeps what it read before reads the change.
     const since = call.since, changed = since === undefined ? items : items.filter(entry => entry.updatedAt > since);
+    const pendingVerification = since !== undefined && !readOnly && !this.unattendedPaused(target.key)
+      ? boardChecks(items.filter(item => item.updatedAt <= since), this.staff(target.hostId, target), this.broker.ports.now()).board.map(item => item.key) : [];
     const ordered = [...changed.filter(entry => boardItemOpen(entry.status)), ...changed.filter(entry => !boardItemOpen(entry.status))];
     const plan = board?.plan && (since === undefined || (board.plan.changes.at(-1)?.at ?? 0) > since) ? board.plan : undefined;
     return { bot: name, ...(plan ? { plan } : {}), items: ordered.map(entry => ({ ...entry, ...(entry.brief ? { brief: clip(entry.brief, 120) } : {}) })),
-      ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(archive.length ? { archived: archive.length } : {}), ...(readOnly ? { readOnly } : {}) };
+      ...(pendingVerification.length ? { pendingVerification,
+        guidance: 'These unchanged items are due for review. Report the keys to the owner within your existing scope. The owner should verify results and activity before updating the board and continuing authorized work. No permission is granted.' } : {}), ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(archive.length ? { archived: archive.length } : {}), ...(readOnly ? { readOnly } : {}) };
   }
   /** Writes the caller's own board, or, for a sub-session, the items it owns on its bot's board; the owners of the items a write changes are told. */
   async updateBoard(hostId: string, call: Call<'update_board'>) {

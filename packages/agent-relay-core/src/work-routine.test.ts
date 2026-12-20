@@ -857,6 +857,66 @@ describe('the owner turn after local acceptance', () => {
       completedTools: ['update_board'], reply: 'I plan to check Linux.' };
     return { f, review, owner };
   }
+  it.each(['finished', 'failed'] as const)('shows the latest %s worker evidence beside stale board text even without result_turn', async outcome => {
+    const f = fixture();
+    await f.board([{ title: 'Verify the release', status: 'waiting', result: 'Await observer.' },
+      { title: 'Parked', followUp: 'hold' }, { title: 'Later', followUp: f.now() + 90 * MIN }]);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'obs', name: 'Observer', prompt: 'Observe.', trackedTaskKeys: [1] });
+    f.settleSubs();
+    const sub = f.subs()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome, text: 'Observer exited.' });
+    f.settleSubs();
+    const since = f.now();
+    await f.tick(30 * MIN);
+    const brief = f.triages().at(-1)!.task!.brief;
+    expect(brief).toContain('Await observer.');
+    expect(brief).toContain('Observer exited.');
+    expect(brief).toContain('"outcome":"' + outcome + '"');
+    expect(await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief'), since })).toMatchObject({ items: [], unchanged: 3, pendingVerification: [1] });
+    expect(await f.wake('Verify item 1.')).toEqual({ woke: true });
+    expect(f.inbox().inbox!.board!.items[0]!.status).toBe('waiting');
+  });
+
+  it('retains an unclaimed review while the owner is busy across restart without a board', async () => {
+    const { f, review } = await accepted();
+    await f.broker.hostCall('mac', review);
+    const saved = structuredClone(f.state()), inbox = saved.find(team => team.inbox?.botId === ids.chief)!;
+    delete inbox.inbox!.board;
+    const g = fixture({}, saved, f.now());
+    await g.broker.hostCall('mac', { action: 'poll' });
+    await g.broker.hostCall('mac', { action: 'presence', teamId: inbox.id, memberId: inbox.members[0]!.id, activity: 'busy' });
+    await g.tick(5000);
+    expect(g.triages()).toHaveLength(0);
+    const idle = structuredClone(g.state());
+    idle.find(team => team.inbox?.botId === ids.chief)!.members[0]!.activity = 'idle';
+    const h = fixture({}, idle, g.now());
+    await h.broker.hostCall('mac', { action: 'poll' });
+    await h.tick(30 * MIN);
+    expect(h.triages()).toHaveLength(1);
+    expect(await h.wake('Linux next.')).toEqual({ woke: true });
+    await h.endTriage();
+    h.read();
+    await h.tick(60 * MIN);
+    expect(h.triages()).toHaveLength(1);
+  });
+
+  it('retries a failed check after restart on the regular clock without replaying a wake', async () => {
+    const { f, review } = await accepted();
+    await f.broker.hostCall('mac', review);
+    await f.tick(5000);
+    const check = f.triages()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: check.id, memberId: check.members[0]!.id, outcome: 'failed' });
+    f.read();
+    const g = fixture({}, structuredClone(f.state()), f.now());
+    await g.broker.hostCall('mac', { action: 'poll' });
+    await g.tick(30 * MIN - 1);
+    expect(g.triages()).toHaveLength(1);
+    await g.tick(1);
+    expect(g.triages().at(-1)!.task!.brief).toContain(review.reply);
+    expect(await g.wake('Verify Linux.')).toEqual({ woke: true });
+    expect(await g.wake('Duplicate')).toEqual({ woke: false });
+  });
+
   it('checks a plan once across restart, delivers a wake and accepts a single real handoff without person input', async () => {
     const { f, review, owner } = await accepted();
     await f.broker.hostCall('mac', review);

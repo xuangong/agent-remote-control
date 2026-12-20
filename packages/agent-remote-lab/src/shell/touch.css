@@ -29,7 +29,7 @@ html, body, #root { overscroll-behavior: none; }
 :where(a[href], img) { -webkit-touch-callout: default; }
 
 /* The pressed state (`:active` for a mouse, `[data-pressed]` from kernel/touch-feedback.ts for a finger): a layer over the control's own fill, so it shows on a transparent control and outranks every state rule. */
-:is(button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], .lab-session-row, label[for]):is(:active, [data-pressed]):not(:disabled, [aria-disabled="true"]) {
+:is(button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], .lab-session-row, label[for]):is(:where(:root:not([data-touch-input])) :active, [data-pressed]):not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(var(--orchard-fill-strong), var(--orchard-fill-strong)) !important;
 }
 

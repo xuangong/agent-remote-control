@@ -55,3 +55,4 @@ ephemeral loopback port, temporary public files and transient signing identities
 loss of configuration, ordinary reads, offline repair and restored signed management. No startup job
 is installed in the user's actual profile. This does not test a real login, reboot or OS ACL policy.
 Keep native job registration and login checks in a disposable OS environment before production use.
+For Linux `systemd --user`, login, linger, and cross-reboot read-only verification in an authorized disposable Linux guest, see [docs/linux-guest-restart-acceptance.md](linux-guest-restart-acceptance.md).

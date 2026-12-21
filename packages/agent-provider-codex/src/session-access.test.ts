@@ -8,15 +8,15 @@ import { createScriptedAppServer } from './test-utils/scripted-app-server.js';
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 
-async function provider(initialize: unknown = {}, started: Record<string, unknown> = {}, codexHome?: string, options: { userSkills?: boolean } = {}) {
+async function provider(initialize: unknown = {}, started: Record<string, unknown> = {}, codexHome?: string, options: { userSkills?: boolean } = {}, resume?: () => unknown) {
   const home = codexHome ?? await mkdtemp(path.join(os.tmpdir(), 'codex-access-'));
   cleanup.push(() => rm(home, { recursive: true, force: true }));
   const sandbox = { type: 'readOnly', networkAccess: false };
   const server = createScriptedAppServer({
     initialize: () => initialize,
     'thread/start': () => ({ thread: { id: 'read-only' }, cwd: '/work', model: 'a', approvalPolicy: 'never', sandbox, ...started }),
-    'thread/resume': () => ({ thread: { id: 'read-only' }, cwd: '/work', model: 'a', approvalPolicy: 'never', sandbox }),
-    'thread/read': () => ({ thread: { id: 'read-only', turns: [] } }),
+    'thread/resume': resume ?? (() => ({ thread: { id: 'read-only' }, cwd: '/work', model: 'a', approvalPolicy: 'never', sandbox })),
+    'thread/read': params => ({ thread: { id: (params as { threadId: string }).threadId, turns: [] } }),
     'model/list': () => ({ data: [{ model: 'a', displayName: 'A', supportedReasoningEfforts: [{ reasoningEffort: 'high' }], defaultReasoningEffort: 'high' }] }),
     'skills/list': () => ({ data: [] }),
     'configRequirements/read': () => ({ requirements: { allowedApprovalPolicies: ['on-request', 'never'], allowedSandboxModes: ['read-only', 'workspace-write'] } }),
@@ -164,4 +164,42 @@ it('leaves a missing Codex home alone', async () => {
   const session = await codex.createSession({ sessionId: 'local', cwd: '/work', hostAccess: { ...hostAccess, skills } });
   cleanup.push(() => session.dispose());
   await expect(readFile(path.join(missing, 'skills', 'agent-remote', 'SKILL.md'))).rejects.toThrow();
+});
+
+const missingProfile = 'failed to load configuration: Could not load saved permission profile `agent-remote`: default_permissions requires a `[permissions]` table. Select a permission profile explicitly to continue.';
+const legacy = { providerId: 'codex', sessionId: 'old', opaque: '{}' };
+const denied = (message: string) => Object.assign(new Error(message), { code: -32600 });
+
+it('recovers an id-only handle without a socket under a durable locked read-only policy', async () => {
+  let attempts = 0;
+  const { server, provider: codex } = await provider({}, {}, undefined, {}, () => {
+    if (!attempts++) throw denied(missingProfile);
+    return { thread: { id: 'old' }, approvalPolicy: 'never', sandbox: { type: 'readOnly', networkAccess: false } };
+  });
+  const session = await codex.resumeSession(legacy);
+  cleanup.push(() => session.dispose());
+  const requests = server.requests.filter(r => r.method === 'thread/resume');
+  expect(requests).toHaveLength(2);
+  expect(requests[1]?.params).toMatchObject({ threadId: 'old', sandbox: 'read-only', approvalPolicy: 'never' });
+  expect(JSON.parse((await session.runtimeInfo()).persistence!.opaque)).toMatchObject({ access: 'read_only' });
+  await expect(session.setSessionSetting!('sandbox', 'workspaceWrite')).rejects.toThrow(/read-only/);
+});
+
+it.each([missingProfile.replace('agent-remote', 'custom'), 'failed to load configuration: denied'])('does not retry unrelated configuration errors: %s', async message => {
+  const { server, provider: codex } = await provider({}, {}, undefined, {}, () => { throw denied(message); });
+  await expect(codex.resumeSession(legacy)).rejects.toThrow(message);
+  expect(server.requests.filter(r => r.method === 'thread/resume')).toHaveLength(1);
+});
+
+it('refuses a wider sandbox on recovery and never sends a turn', async () => {
+  let attempts = 0;
+  const { server, provider: codex } = await provider(verified, {}, undefined, {}, () => {
+    if (!attempts++) throw denied(missingProfile);
+    return { thread: { id: 'old' }, approvalPolicy: 'never', sandbox: { type: 'workspaceWrite', networkAccess: true } };
+  });
+  await expect(codex.resumeSession(legacy, {}, { hostAccess })).rejects.toThrow(missingProfile);
+  expect(server.requests.filter(r => r.method === 'thread/resume')[1]?.params).toMatchObject({ config: {
+    'features.network_proxy': true, 'permissions.agent-remote': { extends: ':read-only', network: { unix_sockets: { '/private/tmp/sessions.sock': 'allow' } } },
+  } });
+  expect(server.requests.some(r => r.method === 'turn/start')).toBe(false);
 });

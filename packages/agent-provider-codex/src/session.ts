@@ -55,7 +55,7 @@ import { initializeCodexTransport } from './initialize.js';
 import { CodexSessionRuntime, historyOverlapsNotifications, type CodexRawNotification } from './runtime.js';
 import type { CodexSharedRecoveryPlan } from './shared-recovery.js';
 import { bridgeableNamespace, declaredToolNamespaces, type CodexToolBridge, type CodexToolBridgeRegistration } from './tool-bridge.js';
-import { codexHostAccess, executionConfig, sandboxParams } from './host-access.js';
+import { codexHostAccess, executionConfig, HOST_ACCESS_PROFILE, sandboxParams } from './host-access.js';
 import { CODEX_GOAL_COMMAND, codexGoalOf, describeGoal, MAX_GOAL_OBJECTIVE, parseGoalRequest } from './goal.js';
 import { codexLimitResetsAt, mergeCodexRateLimits, type CodexRateLimits } from './usage-limit.js';
 
@@ -698,7 +698,8 @@ export class CodexAppServerSession implements AgentSession {
     session.bindNamespaces(extensions.toolNamespaces);
     session.threadId = handle.sessionId;
     session.runtime.registerRoot(handle.sessionId);
-    const host = codexHostAccess(hostAccess, extensions.execution ? 'read_only' : stored.access, restrictedNative, await session.initialize());
+    const initialization = await session.initialize();
+    const host = codexHostAccess(hostAccess, extensions.execution ? 'read_only' : stored.access, restrictedNative, initialization);
     await prepare?.(transport);
     const expectedNativeSettings = stored.nativeSettings ? structuredClone(stored.nativeSettings) : undefined;
     const preparedCollaborationMode = stored.collaborationMode;
@@ -726,11 +727,11 @@ export class CodexAppServerSession implements AgentSession {
     // Keep its existing settings when rejoining it, but never omit required Host, tool or role configuration.
     const rejoin = recoveryPlan && !extensions.execution && !bridged.registration && !Object.keys(host.config).length
       && await session.background.hasLoadedTerminals();
-    const resumeThread = (servers?: Record<string, unknown>) => transport.request('thread/resume', {
+    const resumeThread = (servers?: Record<string, unknown>, policy = host) => transport.request('thread/resume', {
       threadId: handle.sessionId,
       excludeTurns: !hydrateEmpty,
-      ...(rejoin ? {} : { config: { 'features.default_mode_request_user_input': true, ...servers, ...host.config, ...executionConfig(extensions.execution) } }),
-      ...host.params,
+      ...(rejoin && policy === host ? {} : { config: { 'features.default_mode_request_user_input': true, ...servers, ...policy.config, ...executionConfig(extensions.execution) } }),
+      ...policy.params,
       ...(stored.cwd ? { cwd: stored.cwd } : {}),
       ...(!expectedNativeSettings && stored.model ? { model: stored.model } : {}),
       ...(sessionInstructions(stored) ? { developerInstructions: sessionInstructions(stored) } : {}),
@@ -740,6 +741,20 @@ export class CodexAppServerSession implements AgentSession {
       if (!bridged.registration || !(error instanceof CodexAppServerRpcError) || !error.message.includes('mcp_servers')) throw error;
       bridged.registration.release(); bridged.registration = undefined;
       return resumeThread();
+    }).catch(async (error: unknown) => {
+      // Older handles can retain only the native id. The saved profile name does not identify its write scope.
+      if (!(error instanceof CodexAppServerRpcError) || error.code !== -32600 || Object.keys(host.params).length
+        || !error.message.startsWith('failed to load configuration: Could not load saved permission profile `' + HOST_ACCESS_PROFILE + '`: ')
+        || !error.message.endsWith('Select a permission profile explicitly to continue.')) throw error;
+      const policy = codexHostAccess(hostAccess, 'read_only', restrictedNative, initialization);
+      const recovered = await resumeThread(bridged.registration?.config, policy);
+      if (!isRecord(recovered) || !isRecord(recovered.thread) || recovered.thread.id !== handle.sessionId
+        || recovered.approvalPolicy !== 'never' || !isRecord(recovered.sandbox) || recovered.sandbox.type !== 'readOnly'
+        || ('sandbox' in policy.params ? recovered.sandbox.networkAccess !== false
+          : !isRecord(recovered.activePermissionProfile) || recovered.activePermissionProfile.id !== HOST_ACCESS_PROFILE
+            || recovered.activePermissionProfile.extends !== ':read-only')) throw error;
+      stored.access = 'read_only';
+      return recovered;
     }).catch((error: unknown) => {
       if (error instanceof CodexAppServerRpcError && error.code === -32600
         && error.message === `thread ${handle.sessionId} already has an active writer`) {

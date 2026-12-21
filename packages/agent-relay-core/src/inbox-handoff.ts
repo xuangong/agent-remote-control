@@ -18,10 +18,18 @@ function combine<T>(before: T[], after: T[], key: (value: T) => string | number,
   return [...result.values()];
 }
 
-/** A matching number on independently edited boards is not evidence of a shared item. */
-function overlappingKeys(before: Board, after: Board): boolean {
-  const keys = new Set([...before.items, ...before.archive ?? []].map(item => item.key));
-  return [...after.items, ...after.archive ?? []].some(item => keys.has(item.key));
+// A parent can outlive its archived item. Joining boards must never make such a reference
+// resolve to an unrelated item, in either direction.
+function boardsConflict(before: Board, after: Board): boolean {
+  const left = [...before.items, ...before.archive ?? []], right = [...after.items, ...after.archive ?? []];
+  const keys = new Set(left.map(item => item.key)), other = new Set(right.map(item => item.key));
+  return right.some(item => keys.has(item.key) || (item.parent !== undefined && keys.has(item.parent)))
+    || left.some(item => item.parent !== undefined && other.has(item.parent));
+}
+
+// A stale counter must not let a later write fill a missing ancestor's number.
+function nextBoardKey(board: Board): number {
+  return Math.max(board.next, ...[...board.items, ...board.archive ?? []].map(item => Math.max(item.key, item.parent ?? 0) + 1));
 }
 
 function transferBoard(before: Board, after: Board): Board {
@@ -29,7 +37,7 @@ function transferBoard(before: Board, after: Board): Board {
   const archive = combine(before.archive ?? [], after.archive ?? [], item => item.key, 'archived item');
   for (const item of items) if (archive.some(entry => entry.key === item.key)) conflict(`live and archived item ${item.key}`);
   if (items.filter(item => boardItemOpen(item.status)).length > BOARD_OPEN_LIMIT) conflict('too many open items');
-  const next = Math.max(before.next, after.next, ...[...items, ...archive].map(item => item.key + 1));
+  const next = Math.max(nextBoardKey(before), nextBoardKey(after));
   // The successor's plan stays current. Keep the previous text and its complete change log on the retired Team.
   const plan = after.plan ?? before.plan;
   return { next, items, ...(archive.length ? { archive } : {}), ...(plan ? { plan } : {}) };
@@ -167,12 +175,12 @@ function splitThread(old: SavedTeam, active: SavedTeam, after: TeamInbox, retire
 export function handoffInbox(old: SavedTeam, active: SavedTeam, now: number): void {
   const before = structuredClone(plain(old.inbox!)), after = structuredClone(plain(active.inbox!));
   if (before.pending || after.pending) conflict('placement in progress');
-  // Keep the complete earlier board together when the same number has two owners. Its parent
+  // Keep the complete earlier board together when keys or parent references collide. Its parent
   // references, plan history and finished items must never resolve against the current board.
-  const previousBoard = before.board && after.board && overlappingKeys(before.board, after.board) ? before.board : undefined;
+  const previousBoard = before.board && after.board && boardsConflict(before.board, after.board) ? before.board : undefined;
   const retired: TeamInbox = { botId: before.botId };
   if (previousBoard) {
-    after.board!.next = Math.max(after.board!.next, previousBoard.next);
+    after.board!.next = Math.max(nextBoardKey(after.board!), nextBoardKey(previousBoard));
     // Two independently running boards can also have separate schedules and memories.
     // Only delivery tracking follows the queue. The old settings remain on the retired seat.
     transferHistory({ botId: before.botId, recent: before.recent }, after, retired);

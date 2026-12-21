@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { handoffInbox } from './inbox-handoff.js';
 import { isTeam, type Board, type BoardArchivedItem } from '@orchardworks/agent-remote-protocol';
 import { buildCompleteRelayState } from './complete-relay-state.js';
 import { joinBoardArchives, splitBoardArchives, type StoredBoardArchives } from './board-archive-storage.js';
@@ -51,6 +52,27 @@ describe('the board archives at the store boundary', () => {
     const restored = joinBoardArchives(stored, archives) as HostedRelayState;
     expect(boardOf(restored).archive).toBeUndefined();
     expect(restored.tenants[0]!.broker.teams!.at(-1)!.inbox!.board!.archive).toEqual([gone(1), gone(2)]);
+  });
+
+  it.each([5, 6])('keeps an old archive isolated across handoff and restart when a new item matches its parent or key (%i)', key => {
+    const prior = [6, 7].map(n => ({ ...gone(n), parent: 5 }));
+    const state = stateWith(prior);
+    const teams = state.tenants[0]!.broker.teams!;
+    const old = teams.find(team => team.inbox?.botId === botId)!;
+    old.status = 'archiving';
+    old.inbox!.board!.next = 8;
+    const current = { ...inbox({ next: key + 1, items: [item(key, 'open')] }), id: 'current' };
+    teams.push(current);
+    const restart = (snapshot: HostedRelayState) => {
+      const parts = splitBoardArchives(snapshot);
+      return joinBoardArchives(parts.state, parts.archives) as HostedRelayState;
+    };
+    const loaded = restart(state);
+    const seats = loaded.tenants[0]!.broker.teams!;
+    handoffInbox(seats.find(team => team.id === old.id)!, seats.at(-1)!, NOW);
+    const reopened = restart(restart(loaded));
+    expect(boardOf(reopened)).toEqual(old.inbox!.board);
+    expect(reopened.tenants[0]!.broker.teams!.at(-1)!.inbox!.board).toEqual({ next: 8, items: [item(key, 'open')] });
   });
 
   it('reopens each board with its own archive even when both use the same key', () => {

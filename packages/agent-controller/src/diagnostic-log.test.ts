@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDiagnosticLog } from './diagnostic-log.js';
 
 const roots: string[] = [];
+// Real Windows NTFS SetAccessControl process tests live in diagnostic-log.process.test.ts.
+const unitAcl = process.platform === 'win32' ? { restrictPrivateFile: () => {} } : {};
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })));
@@ -31,6 +33,7 @@ describe('bounded daemon diagnostics', () => {
     const { path } = await temporaryLog();
     await writeFile(path, 'prior-diagnostic-content');
     const log = createDiagnosticLog({
+      ...unitAcl,
       path,
       maxBytes: 32,
       archiveCount: 2,
@@ -53,7 +56,7 @@ describe('bounded daemon diagnostics', () => {
   it('keeps one append descriptor on the active inode across repeated rotations', async () => {
     const { path } = await temporaryLog();
     const writer = await open(path, 'a', 0o600);
-    const log = createDiagnosticLog({ path, maxBytes: 48, archiveCount: 2, cleanupIntervalMs: 60_000 });
+    const log = createDiagnosticLog({ ...unitAcl, path, maxBytes: 48, archiveCount: 2, cleanupIntervalMs: 60_000 });
     try {
       await writer.write(`${'a'.repeat(48)}first-end`);
       log.cleanupNow();
@@ -80,7 +83,7 @@ describe('bounded daemon diagnostics', () => {
     await writeFile(`${path}.1`, `${'b'.repeat(80)}archive-tail`);
     await writeFile(`${path}.4`, 'expired-archive');
 
-    const log = createDiagnosticLog({ path, maxBytes: 32, archiveCount: 3, cleanupIntervalMs: 60_000 });
+    const log = createDiagnosticLog({ ...unitAcl, path, maxBytes: 32, archiveCount: 3, cleanupIntervalMs: 60_000 });
     try {
       expect((await stat(path)).size).toBe(0);
       expect(await readFile(`${path}.1`, 'utf8')).toContain('active-tail');
@@ -90,9 +93,9 @@ describe('bounded daemon diagnostics', () => {
       for (const archive of archives) {
         const metadata = await stat(join(root, archive));
         expect(metadata.size).toBeLessThanOrEqual(32);
-        expect(metadata.mode & 0o777).toBe(0o600);
+        if (process.platform !== 'win32') expect(metadata.mode & 0o777).toBe(0o600);
       }
-      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600);
     } finally {
       log.dispose();
     }
@@ -101,7 +104,7 @@ describe('bounded daemon diagnostics', () => {
   it('truncates the active inode when retaining an archive fails', async () => {
     const { path } = await temporaryLog();
     const writer = await open(path, 'a', 0o600);
-    const log = createDiagnosticLog({ path, maxBytes: 32, archiveCount: 2, cleanupIntervalMs: 60_000 });
+    const log = createDiagnosticLog({ ...unitAcl, path, maxBytes: 32, archiveCount: 2, cleanupIntervalMs: 60_000 });
     try {
       await mkdir(`${path}.1`);
       await writer.write('x'.repeat(64));
@@ -118,7 +121,7 @@ describe('bounded daemon diagnostics', () => {
   it('cancels runtime cleanup when disposed', async () => {
     const { path } = await temporaryLog();
     const writer = await open(path, 'a', 0o600);
-    const log = createDiagnosticLog({ path, maxBytes: 32, archiveCount: 2, cleanupIntervalMs: 10 });
+    const log = createDiagnosticLog({ ...unitAcl, path, maxBytes: 32, archiveCount: 2, cleanupIntervalMs: 10 });
     try {
       await writer.write('x'.repeat(64));
       await waitFor(async () => (await stat(path)).size === 0);
@@ -129,6 +132,31 @@ describe('bounded daemon diagnostics', () => {
     } finally {
       log.dispose();
       await writer.close();
+    }
+  });
+
+  it('refuses to write unprotected active or archived logs when permission hardening fails', async () => {
+    const { path } = await temporaryLog();
+    const written: string[] = [];
+    const log = createDiagnosticLog({
+      path,
+      maxBytes: 32,
+      archiveCount: 2,
+      cleanupIntervalMs: 60_000,
+      sink: line => { written.push(line); appendFileSync(path, line); },
+      restrictPrivateFile: () => { throw new Error('acl failure'); },
+    });
+    try {
+      log.write('secret-must-not-be-written');
+      expect(written).toEqual([]);
+      expect(await readFile(path, 'utf8')).toBe('');
+
+      await writeFile(path, 'x'.repeat(64));
+      log.cleanupNow();
+      expect((await stat(path)).size).toBe(0);
+      await expect(readFile(`${path}.1`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      log.dispose();
     }
   });
 });

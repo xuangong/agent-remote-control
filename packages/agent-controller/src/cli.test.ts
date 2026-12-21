@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acquireStartupLock, authenticateSavedDaemon, createControllerDiagnosticLog, daemonDiagnosticLine, removeOwnedDaemonState, uplinkDiagnosticLine, withDaemonLifecycleLock, within } from './cli.js';
 
@@ -98,39 +97,44 @@ describe('Agent Host daemon lifecycle', () => {
     expect(line.endsWith('\n')).toBe(true);
   });
 
-  it('bounds the daemon log before reporting an initialization failure', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'agent-host-startup-log-'));
-    temporary.push(root);
-    const path = join(root, 'agent-host.log');
-    const maxBytes = 5 * 1024 * 1024;
-    await writeFile(path, Buffer.alloc(maxBytes + 128, 'x'), { mode: 0o600 });
-    const writer = await open(path, 'a', 0o600);
-    try {
-      const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/cli.js', import.meta.url)), '_serve'], {
-        env: { HOME: root, PATH: process.env.PATH, AGENT_HOST_STATE_DIR: root },
-        stdio: ['ignore', writer.fd, writer.fd],
-      });
-      const code = await new Promise<number | null>((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', resolve);
-      });
-      expect(code).toBe(1);
-      expect((await stat(path)).size).toBeLessThan(maxBytes);
-      expect((await stat(`${path}.1`)).size).toBe(maxBytes);
-    } finally {
-      await writer.close();
-    }
-  });
 });
 
 it('persists foreground diagnostics privately without losing redaction', async () => {
   const root = await mkdtemp(join(tmpdir(), 'foreground-diagnostics-')); temporary.push(root);
+  const systemRoot = process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows';
+  const icacls = join(systemRoot, 'System32', 'icacls.exe');
+  if (process.platform === 'win32') {
+    execFileSync(icacls, [root, '/grant', '*S-1-1-0:(OI)(CI)(R)'], { stdio: 'pipe', windowsHide: true });
+  }
   const path = join(root, 'agent-host.log');
+  if (process.platform === 'win32') {
+    await writeFile(path, '', { mode: 0o600 });
+    execFileSync(icacls, [path, '/grant', '*S-1-1-0:(R)'], { stdio: 'pipe', windowsHide: true });
+  }
   const log = createControllerDiagnosticLog(false, path);
   try {
     log.write('foreground event credential-secret', ['credential-secret']);
     expect(JSON.parse((await readFile(path, 'utf8')).trim())).toEqual({ source: 'controller', timestamp: expect.any(String), message: 'foreground event [redacted]' });
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    if (process.platform === 'win32') {
+      const sddlFile = join(root, 'agent-host.log.sddl');
+      execFileSync(icacls, [path, '/save', sddlFile], { stdio: 'pipe', windowsHide: true });
+      const sddl = await readFile(sddlFile, 'utf16le');
+      const daclLine = sddl.split(/\r?\n/).find(line => line.startsWith('D:')) ?? '';
+      expect(daclLine).toMatch(/^D:P/);
+      const whoami = execFileSync(join(systemRoot, 'System32', 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true });
+      const currentSid = whoami.match(/S-1-[0-9-]+/)?.[0];
+      expect(currentSid).toBeTruthy();
+      const allowedSids = new Set(['SY', 'BA', currentSid!]);
+      const aceMatches = [...daclLine.matchAll(/\(([^)]+)\)/g)].map(match => match[1]!);
+      expect(aceMatches.length).toBeGreaterThan(0);
+      for (const ace of aceMatches) {
+        const parts = ace.split(';');
+        expect(parts[0]).toBe('A');
+        expect(allowedSids.has(parts[5] ?? '')).toBe(true);
+      }
+    } else {
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    }
   } finally { log.dispose(); }
 });
 

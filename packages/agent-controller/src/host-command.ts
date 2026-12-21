@@ -47,7 +47,7 @@ the group id (the program's key in the programs of host status), first by asking
 unsaved work in that program may be lost. diagnostics writes a zip of logs, incidents, status and an allow-listed config
 (no conversation, token, key or environment value). An older Controller answers "Update this computer to use this".
 
-Local team-status, providers path and note set require a Controller configured with AGENT_REMOTE_OWNER_PUBLIC_KEY
+Local team-status, providers path and note set require a Controller configured with owner-public-key.spki
 and interactive approval on a trusted signing device. See docs/team-maintenance.md.
 
 host list, rename, note, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every

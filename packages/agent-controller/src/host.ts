@@ -91,7 +91,7 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   codexDaemon?: { stateDir: string; restart(operationId: string): Promise<void> };
   /** The fixed maintenance actions (machine status, restart, end a process, diagnostics); a Controller without it does not declare the capability. */
   maintenance?: HostMaintenanceOptions;
-  controller?: { identity: ControllerIdentity; stateDir: string; restart(version: string, clean?: boolean): void | Promise<void>;
+  controller?: { identity: ControllerIdentity; stateDir: string; checkOwnerKey?(): Promise<void>; restart(version: string, clean?: boolean): void | Promise<void>;
     /** Where the update reads and installs a release; the defaults are GitHub and the Controller's package directory. */
     release?: (version: string) => Promise<ControllerRelease>; install?: (release: ControllerRelease, clean?: boolean) => Promise<void> };
   vscodeTunnel?: Omit<VscodeTunnelOptions, 'installationId'>;

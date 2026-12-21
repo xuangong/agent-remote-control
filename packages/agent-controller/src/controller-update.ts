@@ -179,7 +179,7 @@ export async function refreshInstalledLauncher(options: { stateDir: string; runn
 export const RETRY_BASE_MS = 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
 export function createControllerUpdater(options: {
-  stateDir: string; identity: ControllerIdentity; release?: (version: string) => Promise<ControllerRelease>;
+  stateDir: string; identity: ControllerIdentity; checkOwnerKey?(): Promise<void>; release?: (version: string) => Promise<ControllerRelease>;
   install?: (release: ControllerRelease, clean?: boolean) => Promise<void>; beginRestart(): boolean; cancelRestart?(): void; restart(version: string, clean?: boolean): void | Promise<void>;
   now?: () => number;
 }) {
@@ -200,6 +200,7 @@ export function createControllerUpdater(options: {
   }
   async function save(value: ControllerUpdateStatus) { await mkdir(dirname(path), { recursive: true, mode: 0o700 }); status = { ...value, updatedAt: now() }; await atomicPrivate(path, JSON.stringify(status)); }
   async function activate() {
+    await options.checkOwnerKey?.();
     if (closed) return;
     if (!options.beginRestart()) throw new Error('Controller is already stopping. Retry the update after it reconnects.');
     try {
@@ -230,7 +231,11 @@ export function createControllerUpdater(options: {
       cleanInstall = clean;
       accepting = true;
       const previous = { ...status };
-      try { await save({ phase: 'downloading', version, operationId, updatedAt: now() }); } finally { accepting = false; }
+      try {
+        await options.checkOwnerKey?.();
+        if (closed) throw new Error('Controller is stopping.');
+        await save({ phase: 'downloading', version, operationId, updatedAt: now() });
+      } finally { accepting = false; }
       work = (async () => {
         const release = await (options.release ?? controllerReleases.version)(version);
         if (!releaseCoversHost(release, options.identity)) throw new Error('This release does not support this Host platform or Node version.');

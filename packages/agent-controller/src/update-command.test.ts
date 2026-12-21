@@ -55,3 +55,10 @@ it('can check an upgrade across session protocol versions', async () => {
   expect(JSON.parse(f.output.join(''))).toMatchObject({ available: true });
   expect(f.calls).toEqual([{ action: 'controller-info' }]);
 });
+
+it('reports a missing persistent key and refuses mutation before looking up a release', async () => {
+  const f = fixture({ call: async () => ({ identity, ownerKeyReady: false }), release: async () => { throw new Error('unexpected lookup'); } });
+  await runControllerUpdate(['--check'], f.deps);
+  expect(JSON.parse(f.output.join(''))).toMatchObject({ available: false, canClean: false });
+  await expect(runControllerUpdate(['--version', '0.2.0', '--yes'], f.deps)).rejects.toThrow('persistent owner');
+});

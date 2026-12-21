@@ -268,3 +268,21 @@ it('names the download URL and the network cause when the release download fails
   await expect(installControllerRelease(await directory(), release, (async () => new Response(stopping)) as typeof fetch))
     .rejects.toThrow(/at download: The download of https:\/\/github\.com\/\S+ stopped: connection reset \(UND_ERR_SOCKET: other side closed\)\./);
 });
+
+it('rejects before download and rechecks before activation if the owner pin changes', async () => {
+  let ready = false;
+  const lookup = vi.fn(async () => release);
+  const beginRestart = vi.fn(() => true);
+  const updater = createControllerUpdater({ stateDir: await directory(), identity, release: lookup,
+    checkOwnerKey: async () => { if (!ready) throw new Error('owner key mismatch'); },
+    install: async () => { ready = false; }, beginRestart, restart: vi.fn() });
+  try {
+    await expect(updater.request('0.2.0', 'initial-request')).rejects.toThrow('owner key mismatch');
+    expect(lookup).not.toHaveBeenCalled();
+    expect((await updater.status()).phase).toBe('idle');
+    ready = true;
+    await updater.request('0.2.0', 'second-request');
+    await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', operationId: 'second-request', message: 'owner key mismatch' });
+    expect(beginRestart).not.toHaveBeenCalled();
+  } finally { await updater.close(); }
+});

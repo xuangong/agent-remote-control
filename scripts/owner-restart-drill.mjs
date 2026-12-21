@@ -1,7 +1,8 @@
 // Synthetic daemon and loopback transport only. Never inherit the operator environment.
 import { test } from 'node:test';
 import { once } from 'node:events';
-import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -17,15 +18,19 @@ const publicSetting = k => k.publicKey.export({type:'spki',format:'der'}).toStri
 const digest = text => createHash('sha256').update(text).digest('hex');
 const keypair = () => generateKeyPairSync('ed25519');
 const host = 'synthetic-local-156';
-const start = async (root, port, key) => {
-  const child = spawn(process.execPath,[resolve('packages/agent-controller/dist/cli.js'),'foreground'],{
+const windows = process.platform === 'win32';
+const platformEnv = root => windows ? { SystemRoot: process.env.SystemRoot, USERPROFILE: root, APPDATA: root,
+  LOCALAPPDATA: root, TEMP: root, TMP: root, AGENT_HOST_SUPERVISOR: 'windows' }
+  : process.platform === 'darwin' ? { AGENT_HOST_LAUNCHD: '1' } : { AGENT_HOST_SUPERVISOR: 'systemd' };
+const start = async (root, port) => {
+  const child = spawn(process.execPath,[resolve('packages/agent-controller/dist/cli.js'),'_serve'],{
     cwd:root, stdio:['ignore','ignore','ignore','ipc'],
     env:{HOME:root, TMPDIR:root, PATH: '/usr/bin:/bin', AGENT_HOST_WORKSPACE:root, AGENT_HOST_STATE_DIR:root,
       AGENT_HOST_CODEX_ONLY:'1',AGENT_HOST_PROVIDERS:'codex',AGENT_HOST_CODEX:join(root,'codex.cjs'),
       AGENT_HOST_CODEX_CONNECTION:'private',AGENT_HOST_CODEX_AUTO_START:'0',AGENT_HOST_CODEX_USER_SKILLS:'0',
       AGENT_HOST_OPENCODE_AUTO_START:'0',AGENT_HOST_SERVER:'http://127.0.0.1:'+port,
       AGENT_HOST_REMOTE_KEY:'synthetic-loopback', AGENT_HOST_MANAGED_UPDATES:'1',
-      AGENT_REMOTE_OWNER_PUBLIC_KEY:key}
+      ...platformEnv(root)}
   });
   const exit = once(child,'exit');
   try {
@@ -38,7 +43,11 @@ const start = async (root, port, key) => {
       let response='';
       socket.setTimeout(2000,()=>socket.destroy(Error('timeout')));
       socket.on('error',reject);
-      socket.on('connect',()=>socket.end(JSON.stringify({...payload,token:daemon.token})));
+      socket.on('connect',()=>{
+        const text=JSON.stringify({...payload,token:daemon.token});
+        if(windows)socket.write(text+'\n');
+        else socket.end(text);
+      });
       socket.on('data',chunk=>{response+=chunk;});
       socket.on('end',()=>{try{resolve(JSON.parse(response));}catch{reject(Error('reply'));}});
     });
@@ -61,30 +70,48 @@ test('independent owner repair while the daemon is offline restores signed local
     assert.equal(message.installationId,installation);
     socket.send(JSON.stringify({uplinkVersion:2,type:'registered',hostId:host,pairingPurpose:'host-only',heartbeat:{intervalMs:30000,timeoutMs:10000}}));
   }));
-  const root=await mkdtemp('/tmp/owner-test-');
-  const supervisor=await mkdtemp('/tmp/repair-test-');
-  const setting=join(supervisor,'launch-public-key');
+  const root=await mkdtemp(join(windows ? tmpdir() : '/tmp','owner-test-'));
+  const supervisor=await mkdtemp(join(tmpdir(),'repair-test-'));
+  const setting=join(root,'owner-public-key.spki');
   const owner=keypair(), recovery=keypair();
   const request={command:'team-status'};
-  const approve = async line=>{
+  const signer = key => async line=>{
     const [domain,id,nonce,command]=JSON.parse(line);
     assert.equal(domain,'arc-local-host-v1');
     assert.equal(id,installation);
     assert.deepEqual(command,request);
     assert.ok(nonce);
-    return sign(null,Buffer.from(line),owner.privateKey).toString('base64');
+    return sign(null,Buffer.from(line),key.privateKey).toString('base64');
   };
-  const boot=async()=>start(root,server.address().port,await readFile(setting,'utf8').catch(()=>undefined));
+  const approve=signer(owner);
+  const boot=async()=>start(root,server.address().port);
+  const check = key => spawnSync(process.execPath,[resolve('packages/agent-controller/dist/cli.js'),'owner-key-check',
+    digest(Buffer.from(publicSetting(key),'base64'))], {timeout:5000, cwd:root,
+    env:{...platformEnv(root), HOME:root, AGENT_HOST_STATE_DIR:root}}).status;
   let daemon;
   try {
     await writeFile(join(root,'codex.cjs'),"console.log('codex-cli 0.155.0');");
-    await writeFile(setting,publicSetting(owner));
+    await writeFile(setting,publicSetting(owner),{mode:0o600});
+    assert.equal(check(owner),0);
     daemon=await boot();
     const original=daemon.pid;
+    assert.equal((await daemon.send({action:'controller-info'})).ownerKeyReady,true);
+    const rotated=keypair();
+    await writeFile(setting,publicSetting(rotated));
+    assert.notEqual(check(owner),0);
+    assert.equal((await daemon.send({action:'controller-info'})).ownerKeyReady,false);
+    assert.equal((await localCommand('host',request,daemon.send,signer(rotated))).error.code,'forbidden');
+    assert.equal((await localCommand('host',request,daemon.send,approve)).result.hostId,host);
+    await daemon.stop(); daemon=undefined;
+    daemon=await boot();
+    assert.equal((await localCommand('host',request,daemon.send,approve)).error.code,'forbidden');
+    assert.equal((await localCommand('host',request,daemon.send,signer(rotated))).result.hostId,host);
+    assert.equal((await daemon.send({action:'controller-info'})).ownerKeyReady,true);
     const outstanding=await daemon.send({action:'owner-challenge'});
     assert.ok(outstanding.result?.nonce);
     await daemon.stop(); daemon=undefined;
     await rm(setting);
+    assert.notEqual(check(owner),0);
     daemon=await boot();
     const broken=daemon.pid;
     assert.notEqual(original,broken);
@@ -118,9 +145,10 @@ test('independent owner repair while the daemon is offline restores signed local
     assert.equal((await repairApproval(attempt,wrong,ports)).failureReason,'invalid-owner-report');
     const authorization=report('ownerAuthorized','owner-approved-attempt',authority);
     assert.equal((await repairApproval(attempt,authorization,ports)).failureReason,null);
-    await writeFile(setting,publicSetting(owner),{flag:'wx'});
+    await writeFile(setting,publicSetting(owner),{flag:'wx',mode:0o600});
     daemon=await boot();
     assert.notEqual(daemon.pid,broken);
+    assert.equal((await daemon.send({action:'controller-info'})).ownerKeyReady,true);
     const {result}=await localCommand('host',request,daemon.send,approve);
     assert.equal(result?.hostId,host);
     const summary=summarize(result,host,'synthetic-review',Date.now());

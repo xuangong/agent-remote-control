@@ -110,7 +110,10 @@ for (const locale of ['en-US', 'zh-CN'] as const) test.describe(locale, () => {
     await expect(card.getByText(w.details.files, { exact: true })).toBeVisible();
     await expect(card.locator('.lab-details-tabs')).toHaveCount(0);
     await expect(card.getByText(w.details.yourAssistant)).toHaveCount(0);
-    await expect(card.locator('.lab-routines, .lab-bot-pause, [aria-label*="Mission" i]')).toHaveCount(0);
+    await expect(card.locator('.lab-routines, .lab-bot-pause, [aria-label~="Mission" i], [aria-label*="使命"]')).toHaveCount(0);
+    await expect(card.getByRole('textbox', { name: /\bMission\b|使命/i })).toHaveCount(0);
+    await expect(card.getByText('Harness / Agent', { exact: true })).toBeVisible();
+    await expect(card.getByTestId('session-model-button')).toBeVisible();
     const box = (await card.boundingBox())!, view = page.viewportSize()!;
     expect(box.x + box.width).toBeLessThanOrEqual(view.width + 1);
     await shot(page, info, locale, 'details');

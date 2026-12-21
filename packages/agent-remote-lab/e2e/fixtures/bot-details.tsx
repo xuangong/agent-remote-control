@@ -105,7 +105,7 @@ function Fixture() {
       entries: reviewEntries.map((entry, index) => undone.includes(index) ? { ...entry, undone: true as const } : entry),
       clearReviewModel: async () => { record('clearReview', true); setExplicitReview(false); },
       setPaused: async paused => { record('reviewPaused', paused); setReviewPaused(paused); }, setModel: async model => { record('reviewModel', model); setReviewModel(model); },
-      undo: async index => { record('reviewUndo', index); if (index === 1) return false; setUndone(current => [...current, index]); return true; } },
+      undo: async index => { record('reviewUndo', index); if (reviewEntries[index]?.kind !== 'memory') return false; setUndone(current => [...current, index]); return true; } },
     routines: { routines: [...routines, reviewRoutine], zone: 'UTC', ...(unpriced ? { backgroundWarning: noPricedWords('Claude Code', 'Model A', t) } : {}), botPaused: false, pauseBot: async paused => { record('pauseBot', paused); }, save: async spec => { record('routine', spec); return undefined; },
       pause: async () => {}, remove: async () => {}, test: async () => {} },
     pages, process: { mode: 'concise', device: 'concise', chooseForAssistant: mode => record('process', mode), chooseForDevice: () => {} },

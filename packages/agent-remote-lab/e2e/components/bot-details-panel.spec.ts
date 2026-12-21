@@ -242,7 +242,9 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   const entries = card.locator('.lab-review-entry');
   await expect(entries).toHaveCount(3);
   await expect(entries.first()).toContainText('Skill');
-  await expect(entries.nth(1)).toContainText('was: Prefers long answers.');
+  const historical = entries.filter({ hasText: 'was: Prefers long answers.' });
+  await expect(historical.getByText('Older entry · Verify scope before sharing', { exact: true })).toBeVisible();
+  await expect(historical.getByRole('button', { includeHidden: true })).toHaveCount(0);
   await expect(entries.first()).toContainText('+ Skill: release-checklist v1');
   await expect(entries.first()).toContainText('Run ');
   await expect(card.getByText('Saved 2, rejected 1')).toHaveCount(1);
@@ -251,9 +253,12 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await page.screenshot({ path: testInfo.outputPath('review.png') });
   await entries.nth(2).getByRole('button', { name: 'Undo' }).click();
   await expect(entries.nth(2)).toContainText('Undone');
-  await entries.nth(1).getByRole('button', { name: 'Undo' }).click();
+  const skill = entries.first();
+  await skill.getByRole('button', { name: 'Undo' }).click();
   await expect(card).toContainText('Changed since; nothing undone.');
-  expect(await changes(page)).toEqual(expect.arrayContaining([{ reviewPaused: true }, { reviewModel: 'claude-sonnet-4-5' }, { reviewUndo: 0 }, { reviewUndo: 1 }]));
+  await expect(skill.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  // Only the memory and skill requested Undo. The historical account entry at index 1 stays read-only.
+  expect(await changes(page)).toEqual([{ reviewPaused: true }, { reviewModel: 'claude-sonnet-4-5' }, { reviewUndo: 0 }, { reviewUndo: 2 }]);
 });
 
 test('the Setup tab marks a fact a review wrote in the memory list', async ({ page, isMobile }) => {
@@ -275,6 +280,7 @@ test.describe('in Chinese', () => {
     await expect(card).toContainText('后台回顾最近的对话');
     await expect(card.getByRole('switch', { name: '自我复盘' })).toBeVisible();
     await card.getByRole('button', { name: '最近的变更' }).click();
+    await expect(card.getByText('历史条目 · 共享前请核实范围', { exact: true })).toBeVisible();
     await expect(card.getByRole('button', { name: '撤销' }).first()).toBeVisible();
     await expect(card.getByText('保存 2 条，拒绝 1 条')).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

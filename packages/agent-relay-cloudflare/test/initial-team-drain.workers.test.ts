@@ -116,3 +116,45 @@ test('registration drift isolates only matching writers and preserves registrati
     expect(await response).toMatchObject(held ? { status: 409, body: expect.stringContaining('isolated') } : { status: 200 });
   }
 }, 30000);
+
+test.each(['legacy', 'tracked'])('restores an open pin after a %s upgrade over Worker HTTP and WebSocket', async mode => {
+  const release = { protocolVersion: '1.8.0', version: target.version, revision: target.revision, sha256: 'c'.repeat(64),
+    asset: 'orchardworks-agent-remote-controller-0.3.64.tgz', nodeMajor: 22, platforms: ['linux-x64'] };
+  const f = await fixture({ actualEntry: true, controllerRelease: release });
+  const owner = await f.login('owner');
+  const account = owner.basePath + 'v1/remote/';
+  const pair = await (await f.json(account + 'pairings', owner.cookie, {})).json() as { key: string };
+  const connect = (key: string, identity = source) => f.host(key, false, identity, false, false, 'codex', installation, 'tasks');
+  const first = await connect(pair.key);
+  const route = account + 'teams/maintenance/' + first.hostId;
+  const update = account + 'hosts/' + first.hostId + '/controller-update';
+  const selection = initialDrainBinding({ count: 1, writers: [{ host: hash(first.hostId), installation: hash(installation) }] });
+  await f.restartWithWorker(selection);
+  const original = await connect(first.key);
+  expect((await f.json(route, owner.cookie, { action: 'resume_updated', generation: 1, acceptInterruption: true,
+    targetRevision: source.revision })).status).toBe(200);
+  const operationId = 'confirmed-operation';
+  const receipt = { phase: 'succeeded', version: target.version, operationId, updatedAt: Date.now() + 10000 };
+  const answer = (host: typeof original) => host.socket.addEventListener('message', event => {
+    const request = JSON.parse(String(event.data));
+    if (request.type === 'rpc_request') send(host.socket, { type: 'rpc_response', requestId: request.requestId,
+      status: request.method === 'POST' ? 202 : 200, body: JSON.stringify(receipt) });
+  });
+  if (mode === 'tracked') {
+    answer(original);
+    expect((await f.json(update, owner.cookie, { version: target.version, operationId })).status).toBe(202);
+  }
+  await f.restartWithWorker(selection);
+  const replacement = await connect(original.key, target);
+  answer(replacement);
+  const view = async () => (await f.json(route, owner.cookie)).json();
+  if (mode === 'legacy') {
+    expect(await view()).toMatchObject({ phase: 'open', fenced: true });
+    expect((await f.json(update + '/reconcile-team', owner.cookie, { ...receipt, generation: 2, sourceRevision: source.revision,
+      installation: hash(installation), targetRevision: target.revision, acceptInterruption: true })).status).toBe(200);
+  }
+  await expect.poll(view, { timeout: 4000 }).toMatchObject({ phase: 'open', revision: target.revision, fenced: false });
+  await f.restartWithWorker(selection);
+  await connect(replacement.key, source);
+  expect(await view()).toMatchObject({ phase: 'open', revision: target.revision, fenced: true });
+}, 30000);

@@ -1,4 +1,4 @@
-import { bindUpdate } from './team-update.js';
+import { bindUpdate, reconcileTeamUpdate } from './team-update.js';
 import { isHostProviderChange, isHostProviderExecutableChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import { controllerReleases } from './controller-releases.js';
 import { SharingError } from './host-sharing.js';
@@ -70,6 +70,15 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
         ...(results.some(result => result.status === 'rejected') ? { bridgeError: 'An upgrade component for older Controllers is unavailable. Refresh and retry after it is published.' } : {}) });
     }
 
+    const reconcile = /^\/v1\/remote\/hosts\/([^/]+)\/controller-update\/reconcile-team$/.exec(url.pathname);
+    if (reconcile) {
+      requireOwner(subject); requireAccess(reconcile[1]!, subject);
+      if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+      const host = requireHost(reconcile[1]!);
+      return json(200, await reconcileTeamUpdate(brokerState, host, await readBody(request),
+        () => (options.controllerReleases ?? controllerReleases).latest(),
+        () => rpc(host, 'GET', '/remote/controller-update'), () => requireOwner(principal(context))));
+    }
     const controllerUpdate = /^\/v1\/remote\/hosts\/([^/]+)\/controller-update$/.exec(url.pathname);
     if (controllerUpdate) {
       requireOwner(subject); requireAccess(controllerUpdate[1]!, subject);

@@ -15,6 +15,7 @@ export interface TeamHold {
   revision?: string;
   source?: string;
   approval?: UpdateApproval;
+  pendingUpdate?: Required<UpdateApproval>;
   completedUpdate?: Required<UpdateApproval>;
 }
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -26,6 +27,8 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
     && (item.source === undefined || item.phase === 'fenced' && revision(item.source))
     && (item.approval === undefined || (validApproval(item.approval) && item.phase === 'drain' && !item.seats && !item.revision
       && item.generation === (item.approval.operation ? 3 : 2)))
+    && (item.pendingUpdate === undefined || (validApproval(item.pendingUpdate) && item.pendingUpdate.operation
+      && item.phase === 'open' && item.generation >= 3 && item.revision && item.revision !== item.pendingUpdate.revision))
     && (item.completedUpdate === undefined || (validApproval(item.completedUpdate) && item.completedUpdate.operation
       && item.generation >= 4 && (item.generation > 4 || item.phase === 'open') && item.revision === item.completedUpdate.revision))
     && (item.seats === undefined || item.phase === 'drain' && Array.isArray(item.seats) && item.seats.length > 0 && item.seats.length <= 128 && item.seats.every(hash)))
@@ -98,6 +101,7 @@ export function inventory(state: BrokerState, hostId: string) {
     Object.entries(rows).filter(([bot]) => bots.has(bot)).map(([bot, usage]) => ({ day, bot, usage })));
   return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
     ...(hold?.approval ? { approval: hold.approval } : {}),
+    ...(hold?.pendingUpdate ? { pendingUpdate: hold.pendingUpdate } : {}),
     ...(hold?.completedUpdate ? { completedUpdate: hold.completedUpdate } : {}),
     fenced: fenced(state, hostId), seats };
 }
@@ -112,7 +116,12 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
     if (!host || generation !== current.generation) throw conflict();
     if (current.approval && action !== 'revoke_update' && action !== 'fence') throw conflict();
     const next: TeamHold = { hostId, generation: current.generation + 1, phase: 'drain', revision: current.revision };
-    if (action === 'authorize_update') {
+    if (action === 'revoke_update' && current.pendingUpdate) {
+      const { operationId } = input as Record<string, unknown>;
+      if (current.fenced || !host.ready || operationId !== current.pendingUpdate.operation.id
+        || !selected(state, host, current.pendingUpdate)) throw conflict();
+      next.phase = 'open';
+    } else if (action === 'authorize_update') {
       const { installation, version } = input as Record<string, unknown>;
       const approval = { installation, version, revision: targetRevision };
       if (generation !== 1 || current.phase !== 'drain' || current.fenced || current.revision || acceptInterruption !== true

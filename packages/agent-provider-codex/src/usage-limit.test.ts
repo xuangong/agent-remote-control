@@ -43,7 +43,7 @@ function harness() {
       const message = JSON.parse(line) as { id?: number; method?: string };
       if (typeof message.id === 'number' && message.method) requests.push({ id: message.id, method: message.method });
       if (typeof message.id === 'number' && message.method === 'thread/turns/list') child.stdout.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: 'Method not found' } })}\n`);
-      if (typeof message.id === 'number' && ['collaborationMode/list', 'model/list', 'configRequirements/read'].includes(message.method ?? '')) child.stdout.write(`${JSON.stringify({ id: message.id, result: { data: [] } })}\n`);
+      if (typeof message.id === 'number' && ['collaborationMode/list', 'model/list', 'configRequirements/read', 'thread/backgroundTerminals/list'].includes(message.method ?? '')) child.stdout.write(`${JSON.stringify({ id: message.id, result: { data: [] } })}\n`);
     }
   });
   const request = async (method: string) => { for (;;) { const found = requests.find(entry => entry.method === method); if (found) return found; await once(child.stdin, 'data'); } };

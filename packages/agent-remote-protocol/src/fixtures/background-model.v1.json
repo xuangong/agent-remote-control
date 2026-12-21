@@ -1,0 +1,12 @@
+{
+  "settings": { "backgroundModels": { "codex": "gpt-5-mini", "claude-code": "claude-haiku-4-5" }, "bots": { "b_11111111111111111111111111111111": { "model": "gpt-5-codex" } } },
+  "patch": { "action": "set_unattended", "patch": { "backgroundModels": { "codex": "gpt-5-mini", "opencode": null }, "bots": { "b_11111111111111111111111111111111": { "model": null } } } },
+  "runs": [
+    { "n": 1, "trigger": "test", "dueAt": 1, "state": "running", "model": "gpt-5-mini", "modelSource": "account", "flags": ["bot model not listed"] },
+    { "n": 2, "trigger": "schedule", "dueAt": 2, "state": "running", "modelSource": "fallback", "flags": ["no priced model"] },
+    { "n": 3, "trigger": "schedule", "dueAt": 3, "state": "done" }
+  ],
+  "rejected": { "settings": [{ "backgroundModels": { "codex": "" } }, { "bots": { "b": { "model": 5 } } }], "patch": [{ "action": "set_unattended", "patch": { "backgroundModels": { "codex": 5 } } }], "runs": [{ "n": 1, "trigger": "test", "dueAt": 1, "state": "done", "modelSource": "guess" }] },
+  "choices": { "codex": { "label": "Codex", "listed": true, "automatic": "gpt-5-mini", "resolved": { "model": "gpt-5-mini", "source": "automatic" }, "models": [{ "value": "gpt-5", "usd": 0.045 }, { "value": "gpt-5-mini", "usd": 0.007 }, { "value": "mystery-model" }] },
+    "pi": { "label": "pi", "listed": true, "flag": "no priced model", "resolved": { "source": "fallback", "flags": ["no priced model"] }, "models": [{ "value": "mystery-model" }] } }
+}

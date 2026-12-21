@@ -148,3 +148,20 @@ test.describe('in Chinese', () => {
     await page.screenshot({ path: testInfo.outputPath('work-zh.png'), fullPage: true });
   });
 });
+
+test('a missing receipt stays visible after an overlap and can be paused without replay', async ({ page }, testInfo) => {
+  await page.goto('/e2e/fixtures/routines.html?missing&panel=320');
+  const row = page.locator('li[data-routine="Inspection"]');
+  await expect(row.locator('.orchard-badge')).toHaveText('Needs review');
+  await expect(row.getByRole('status')).toContainText('c_0123456789abcdef');
+  await expect(row.getByRole('status')).toContainText('team-status');
+  await expect(row.getByRole('button', { name: 'Run test' })).toBeDisabled();
+  await expect(row.locator('.lab-routine-last')).toContainText('Run 2');
+  expect(await fitsWidth(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('missing.png'), fullPage: true });
+  await row.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'Pause', exact: true }).click();
+  await expect(row.locator('.orchard-badge')).toHaveText('Paused');
+  await expect(row.getByRole('status')).toContainText('c_0123456789abcdef');
+  expect(await actions(page)).toEqual([{ pause: ['Inspection', true] }]);
+});

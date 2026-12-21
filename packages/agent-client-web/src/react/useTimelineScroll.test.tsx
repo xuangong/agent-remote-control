@@ -227,6 +227,22 @@ describe('useTimelineScroll reading memory', () => {
       expect(viewport().scrollTop).toBe(scrollOrigin === 'top' ? 988 : -112);
     });
 
+    it('keeps the first unread message in view when its skipped turn renders after the jump', () => {
+      let controls!: ReturnType<typeof useTimelineScroll>;
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));
+      readBack();
+      reopen({ entryCount: 12, controls: value => { controls = value; } });
+      skipped.add(10);
+      act(() => { controls.revealFirstUnread(); });
+      skipped.delete(10);
+      // A turn below the destination grows as the offscreen rows render.
+      grown = { index: 11, extra: 50 };
+      act(() => root.render(<Surface scrollOrigin={scrollOrigin} entryCount={12} />));
+      const first = container.querySelector<HTMLElement>('[data-entry-key="epoch-one:10"]')!;
+      expect(first.getBoundingClientRect().top).toBe(12);
+      expect(controls.firstUnread).toBeUndefined();
+    });
+
     it('returns a reader who scrolled up on purpose to their place when nothing new arrived', () => {
       let controls!: ReturnType<typeof useTimelineScroll>;
       act(() => root.render(<Surface scrollOrigin={scrollOrigin} />));

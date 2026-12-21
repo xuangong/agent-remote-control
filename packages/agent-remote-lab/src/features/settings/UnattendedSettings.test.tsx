@@ -1,4 +1,6 @@
 import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChainAction, ChainView } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
@@ -75,5 +77,59 @@ describe('the unattended work settings', () => {
     const container = await render(<UnattendedSettings baseUrl="/" client={{ list: async () => { throw new Error('x'); }, act: async () => {} }} />);
     await flush();
     expect(container.querySelector('[role="alert"]')!.textContent).toBe('That did not work. Try again.');
+  });
+});
+
+describe('the model for background work', () => {
+  // The same fixture the protocol checks: a Codex row with a priced choice and a provider whose models have no price.
+  const fixture = JSON.parse(readFileSync(resolve(process.cwd(), '../agent-remote-protocol/src/fixtures/background-model.v1.json'), 'utf8'));
+  const section = (container: Element) => container.querySelector('section[aria-label="Model for background work"]')!;
+  const select = (container: Element, provider: string) => container.querySelector<HTMLSelectElement>(`[data-provider="${provider}"] select`)!;
+
+  it('shows one row per provider with Automatic first and each model with the cost of a reference run, and says what automatic picks', async () => {
+    const s = setup(view({ backgroundModels: fixture.choices }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect([...section(container).querySelectorAll('[data-provider] strong')].map(item => item.textContent)).toEqual(['Codex', 'pi']);
+    expect([...select(container, 'codex').options].map(option => option.textContent)).toEqual(['Automatic (cheapest priced)', 'gpt-5 · ≈ $0.045', 'gpt-5-mini · ≈ $0.007', 'mystery-model · no price']);
+    expect(select(container, 'codex').value).toBe('');
+    expect(section(container).querySelector('[data-provider="codex"]')!.textContent).toContain('Automatic now picks gpt-5-mini.');
+  });
+
+  it('saves a choice for one provider and clears it with Automatic', async () => {
+    const s = setup(view({ backgroundModels: fixture.choices }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    const pick = (value: string) => act(async () => { const element = select(container, 'codex'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('change', { bubbles: true })); });
+    s.set(view({ settings: { backgroundModels: { codex: 'gpt-5' } }, backgroundModels: fixture.choices }));
+    await pick('gpt-5');
+    await flush();
+    expect(select(container, 'codex').value).toBe('gpt-5');
+    await pick('');
+    expect(s.acted).toEqual([{ action: 'set_unattended', patch: { backgroundModels: { codex: 'gpt-5' } } }, { action: 'set_unattended', patch: { backgroundModels: { codex: null } } }]);
+  });
+
+  it('warns that no priced light model exists for a provider and what runs instead, only for that provider', async () => {
+    const s = setup(view({ backgroundModels: fixture.choices }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(section(container).querySelector('[data-provider="pi"]')!.textContent).toContain('No priced light model for pi. Triage skips this check. Reviews and event routines use the assistant\'s own model. Add a price or choose a model.');
+    expect(section(container).querySelector('[data-provider="codex"] [role="alert"], [data-provider="codex"] .orchard-notice')).toBeNull();
+  });
+
+  it('keeps a saved choice the Host no longer lists visible and flagged, and uses it as given while the list is unknown', async () => {
+    const gone = { ...fixture.choices.codex, resolved: { model: 'gpt-5-mini', source: 'automatic', flags: ['account model not listed'] } };
+    const s = setup(view({ settings: { backgroundModels: { codex: 'gpt-5-retired' } }, backgroundModels: { codex: gone } }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(select(container, 'codex').value).toBe('gpt-5-retired');
+    expect(section(container).textContent).toContain('Your choice gpt-5-retired is no longer listed for Codex; the next rule applies until you choose again.');
+  });
+
+  it('says so when no provider is known yet', async () => {
+    const s = setup(view({ backgroundModels: {} }));
+    const container = await render(<UnattendedSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(section(container).textContent).toContain('No assistant of this account has a provider yet.');
   });
 });

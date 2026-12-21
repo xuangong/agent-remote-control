@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, readFile, realpath, rm, truncate, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdtemp, readFile, realpath, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,29 +27,52 @@ const names = (engine: typeof webkit) => engine === chromium
   : { clip: 'clip.mp4', tone: 'tone.m4a', film: 'film.mp4', short: 'short.mp4', long: 'long.mp4', huge: 'huge.mp4' };
 
 /**
- * A playable video grown to `size` bytes by an element its players skip at its end, a long film without the encoding: an MP4
- * `free` box, or a WebM Void element (ID 0xEC with an eight-byte size) inside its Segment, which grows to hold it as a long film's
- * Segment holds all its bytes. Bytes after a WebM's Segment are no part of it: a demuxer that meets them on a seek reads them all.
+ * Keep the WebM seek index at EOF, as in the original clip. With a large Void after the index, Chromium can scan
+ * all the padding during a seek even on a plain HTTP Range server. Move the Cues intact and update their SeekPosition.
+ * This fixture has a two-byte position. Borrow two bytes from the Void immediately following the SeekHead to widen it
+ * without moving any tracks or clusters. Reject a different layout instead of corrupting the clip.
  */
+function moveWebmCues(clip: Buffer, size: number): { prefix: Buffer; cues: Buffer } {
+  const segment = clip.indexOf(Buffer.from('1853806701', 'hex')) + 12;
+  const seekHead = clip.indexOf(Buffer.from('114d9b74ba', 'hex'));
+  const cueEntry = Buffer.from('4dbb8c53ab841c53bb6b53ac82', 'hex');
+  const entry = clip.indexOf(cueEntry);
+  const position = entry + cueEntry.length;
+  const padding = position + 2;
+  const index = clip.lastIndexOf(Buffer.from('1c53bb6b', 'hex'));
+  if (segment < 12 || seekHead !== segment || entry < segment || padding !== seekHead + 5 + (clip[seekHead + 4]! & 0x7f) ||
+    !clip.subarray(padding, padding + 9).equals(Buffer.from('ec0100000000000059', 'hex')) ||
+    index !== segment + clip.readUInt16BE(position)) throw new Error('Unexpected WebM seek index layout.');
+  const cues = clip.subarray(index);
+  clip.writeBigUInt64BE((1n << 56n) | BigInt(size - segment), segment - 8);
+  // These single-byte EBML sizes retain their leading marker bit.
+  clip[seekHead + 4]! += 2;
+  clip[entry + 2]! += 2;
+  clip[position - 1]! += 2;
+  clip.copy(clip, padding + 2, padding, padding + 9);
+  clip[padding + 10]! -= 2;
+  clip.writeUInt32BE(size - cues.length - segment, position);
+  return { prefix: clip.subarray(0, index), cues };
+}
+
+/** A sparse file of the requested size with the original audio and video, padded by a WebM Void or MP4 free box. */
 async function paddedVideo(path: string, size: number, webm: boolean) {
   const clip = await readFile(fixtureFile(webm ? 'media-clip.webm' : 'media-clip.mp4'));
-  let header: Buffer;
   if (webm) {
-    const segment = clip.indexOf(Buffer.from([0x18, 0x53, 0x80, 0x67]));
-    if (segment < 0 || clip[segment + 4] !== 0x01) throw new Error('The WebM clip needs a Segment with an eight-byte size.');
-    clip.writeBigUInt64BE(BigInt(size - segment - 12), segment + 4);
-    clip[segment + 4] = 0x01;
-    header = Buffer.alloc(9);
+    const { prefix, cues } = moveWebmCues(clip, size);
+    const header = Buffer.alloc(9);
     header[0] = 0xec;
-    header.writeBigUInt64BE(BigInt(size - clip.byteLength - 9), 1);
-    header[1] = 0x01;
+    header.writeBigUInt64BE((1n << 56n) | BigInt(size - clip.length - header.length), 1);
+    await writeFile(path, Buffer.concat([prefix, header]));
+    await truncate(path, size - cues.length);
+    await appendFile(path, cues);
   } else {
-    header = Buffer.alloc(8);
+    const header = Buffer.alloc(8);
     header.writeUInt32BE(size - clip.byteLength, 0);
     header.write('free', 4, 'latin1');
+    await writeFile(path, Buffer.concat([clip, header]));
+    await truncate(path, size);
   }
-  await writeFile(path, Buffer.concat([clip, header]));
-  await truncate(path, size);
 }
 
 async function open(engine: typeof webkit, width: number, streaming: boolean) {

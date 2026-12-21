@@ -19,7 +19,7 @@ export function ConversationHeading({ mode, assistant, conversationPath, session
   workspaceLink?: ReactNode; viewOptions: ReactNode; headingContext?: ReactNode;
   /** The attributions' toggle and their details, as `SessionAttributions` gives them. */
   attributionToggle: ReactNode; attributionDetails: ReactNode;
-  activity: AgentStatus | undefined; activityLabel: string; host?: SessionFacts['host']; notice?: SessionNotice;
+  activity: AgentStatus | 'background' | undefined; activityLabel: string; host?: SessionFacts['host']; notice?: SessionNotice;
   /** The completion goal the session works toward, which a tile badges. */
   goal?: AgentSessionGoal;
   /** The view has a replica or a session to show: its title says Conversation rather than Ready. */

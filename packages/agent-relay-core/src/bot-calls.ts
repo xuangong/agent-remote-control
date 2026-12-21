@@ -23,7 +23,7 @@ import { newBotId } from './bot-store.js';
 import type { BotAsks } from './bot-asks.js';
 import { confirmStop, staffLine, stopBot } from './bot-stop.js';
 import { ownerFollowUp } from './work-signals.js';
-import { endRoutineSubSessions } from './routines.js';
+import { boardChecks, endRoutineSubSessions } from './routines.js';
 import { assertWritable, byRank, forgetIn, rankedIn, recallLimit, rememberIn, type TierList } from './bot-memory.js';
 import { subSessionId } from './chain-scope.js';
 import { cutReply } from './reply-text.js';
@@ -36,6 +36,8 @@ import type { BotHostNotes } from './host-notes.js';
 
 type Call<A extends TeamHostCall['action']> = Extract<TeamHostCall, { action: A }>;
 type Owner = { providerId: string; nativeSessionId: string };
+/** A native session id identifies a model catalog only on its own Host. */
+const modelOwner = (owner: Owner, home: string, hostId = home) => ({ hostId, providerId: owner.providerId, ...(hostId === home ? { nativeSessionId: owner.nativeSessionId } : {}) });
 /** A bot as the calls see it. A sub-session carries its Team (`task`) and is no bot: it makes only the calls it is given. */
 /** answer: the bot's answer session this caller is, which may read, keep the board and the memory, and answer, nothing more. */
 export type Bot = { key: string; name: string; standing?: Assistant; task?: SavedTeam; answer?: SavedTeam };
@@ -188,7 +190,7 @@ export class BotCalls {
     const standing = self.standing ?? fail('Only a standing bot starts sub-sessions.');
     const items = (call.trackedTaskKeys ?? []).map(key => this.ownItem(self, key));
     const place = await this.chosenPlace(hostId, call);
-    if (call.model) await this.work.checkWorkerModel({ ...call.owner, hostId: place?.hostId ?? hostId }, call.provider ?? call.owner.providerId, call.model);
+    if (call.model) await this.work.checkWorkerModel(modelOwner(call.owner, hostId, place?.hostId), call.provider ?? call.owner.providerId, call.model);
     const first = items[0];
     // The prompt is the sub-session's task. What the items it takes up said before is context only: it comes first, marked as such, and
     // the task comes last, so a stale brief is never read as the work to do. The prompt then becomes the items' brief.
@@ -320,9 +322,12 @@ export class BotCalls {
     if (!this.ports.placeBot) fail('Standing bots cannot be created on this Relay.');
     const providerId = call.provider ?? call.owner.providerId, botHost = place?.hostId ?? hostId;
     this.broker.ports.assertHost(botHost, providerId);
-    const team = await this.broker.change(teams => {
+    // A replay uses the original reservation, even if the Host's model catalog has since changed.
+    if (call.model && !this.broker.ports.read().some(team => team.operationId === call.operationId && team.inbox))
+      await this.work.checkWorkerModel(modelOwner(call.owner, hostId, botHost), providerId, call.model);
+    const { team, notices } = await this.broker.change(teams => {
       const existing = teams.find(item => item.operationId === call.operationId && item.inbox);
-      if (existing) return existing;
+      if (existing) return { team: existing, notices: [] };
       pruneCoordination(teams, 1);
       if (plain(teams).length >= ACCOUNT_TEAM_LIMIT) fail('Team capacity reached.');
       const now = this.broker.ports.now(), botId = newBotId();
@@ -340,12 +345,13 @@ export class BotCalls {
         created.inbox!.recent = [{ id: messageId, from: self.key, hop: 1, operationId: call.operationId }];
       }
       teams.push(created);
-      return created;
+      const notices = item ? this.board.assignRecruit(teams, self.standing!, item.key, botId, call.name, item.brief ?? call.message ?? call.mission) : [];
+      return { team: created, notices };
     });
+    if (item) this.work.arm();
+    await this.notify(notices);
     await this.broker.provision(team.id, team.members[0]!.id).catch(() => undefined);
     await this.inboxes.place(botHost);
-    // The item links the bot by name; where the bot runs is its own detail, not the item's.
-    if (item) await this.notify(await this.board.assign(self.standing!, item.key, team.inbox!.botId, (item?.brief ?? call.message ?? call.mission).slice(0, BOARD_BRIEF_LIMIT), self.key, [{ kind: 'bot', value: call.name.slice(0, 300) }]));
     const placed = !this.broker.ports.read().find(entry => entry.id === team.id)?.inbox?.pending;
     return { botId: team.inbox!.botId, status: placed ? 'ready' : 'waiting', ...placeResult(place),
       message: placed ? `Bot "${call.name}" is ready in your group; it reads its mission first and reports in.` : `Bot "${call.name}" is recorded; its session starts when this computer can create it.` };
@@ -678,10 +684,13 @@ export class BotCalls {
     }
     // since: only what changed after that time, and how many items stand unchanged, so a reader that keeps what it read before reads the change.
     const since = call.since, changed = since === undefined ? items : items.filter(entry => entry.updatedAt > since);
+    const pendingVerification = since !== undefined && !readOnly && !this.unattendedPaused(target.key)
+      ? boardChecks(items.filter(item => item.updatedAt <= since), this.staff(target.hostId, target), this.broker.ports.now()).board.map(item => item.key) : [];
     const ordered = [...changed.filter(entry => boardItemOpen(entry.status)), ...changed.filter(entry => !boardItemOpen(entry.status))];
     const plan = board?.plan && (since === undefined || (board.plan.changes.at(-1)?.at ?? 0) > since) ? board.plan : undefined;
     return { bot: name, ...(plan ? { plan } : {}), items: ordered.map(entry => ({ ...entry, ...(entry.brief ? { brief: clip(entry.brief, 120) } : {}) })),
-      ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(archive.length ? { archived: archive.length } : {}), ...(readOnly ? { readOnly } : {}) };
+      ...(pendingVerification.length ? { pendingVerification,
+        guidance: 'These unchanged items are due for review. Report the keys to the owner within your existing scope. The owner should verify results and activity before updating the board and continuing authorized work. No permission is granted.' } : {}), ...(since !== undefined ? { since, unchanged: items.length - changed.length } : {}), ...(archive.length ? { archived: archive.length } : {}), ...(readOnly ? { readOnly } : {}) };
   }
   /** Writes the caller's own board, or, for a sub-session, the items it owns on its bot's board; the owners of the items a write changes are told. */
   async updateBoard(hostId: string, call: Call<'update_board'>) {

@@ -1,6 +1,6 @@
 import { useContext, useState, type FormEvent } from 'react';
-import { isCommunicationReport, defaultRoutineModel, dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
-import { costWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
+import { MISSING_MAIN_REPORT, isCommunicationReport, defaultRoutineModel, dayKey, routineDailyCap, routineSpent, workUsageTotals, ROUTINE_PROMPT_LIMIT, ROUTINE_MAX_EVERY_MINUTES, ROUTINE_MIN_EVERY_MINUTES, ROUTINE_MAX_QUIET_MINUTES, localTime, runCost, zonedInstant, type Routine, type RoutineSchedule } from '@orchardworks/agent-remote-protocol';
+import { costWords, flagWords, nextRunWords, runWords, scheduleWords, weekdayName, workWords } from '@orchardworks/agent-client';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { Badge, Button, CopyField, EmptyState, Field, NumberInput, Notice, Select, TextArea, TextInput, Toggle } from '@orchardworks/agent-client-web/primitives';
 import { Icon } from '../../ui/Icon.js';
@@ -20,6 +20,8 @@ export interface RoutinesChoice {
   readonly hold?: string;
   /** The models this bot's provider offers; a routine's model is one of them. Absent: the provider lists none, and the field is free text. */
   readonly models?: readonly { readonly value: string; readonly label: string }[];
+  /** Shown on the rows of the routines that use the model for background work, when nothing priced can be chosen for this bot's provider (component `background-model`). */
+  readonly backgroundWarning?: string;
   /** This bot's own unattended pause, and the person's switch for it. */
   readonly botPaused?: boolean;
   pauseBot?(paused: boolean): Promise<void>;
@@ -110,29 +112,33 @@ export function RoutinesList({ choice }: { choice: RoutinesChoice }) {
   return <div className="lab-assistant-process lab-routines">
     {choice.routines.some(routine => !routine.review) ? <ul className="lab-routines-list">{choice.routines.filter(routine => !routine.review).map(routine => {
       const last = routine.runs.at(-1), average = routine.runs.flatMap(item => runCost(item).own?.usd ?? []).slice(-5), cost = average.length ? average.reduce((sum, usd) => sum + usd, 0) / average.length : undefined;
+      const blocked = routine.runs.filter(run => run.state === 'running' && run.reason === MISSING_MAIN_REPORT);
       const address = addresses[routine.name];
       return <li key={routine.id} data-routine={routine.name} data-paused={routine.paused ? '' : undefined}>
         {editing?.name === routine.name ? form(routine) : <>
           <div className="lab-routine-head"><strong className="lab-routine-name" title={routine.name}>{routine.name}</strong>
-            <Badge tone={routine.paused ? 'neutral' : 'success'} label={t(routine.paused ? 'routines.next.paused' : 'routines.status.active')} /></div>
+            <Badge tone={blocked.length ? 'warning' : routine.paused ? 'neutral' : 'success'}
+              label={t(routine.paused ? 'routines.next.paused' : blocked.length ? 'routines.status.review' : 'routines.status.active')} /></div>
           <p className="lab-routine-when">{routine.paused ? when(routine) : `${when(routine)} · ${nextRunWords(routine, now, choice.zone, locale, t, choice.hold)}`}</p>
           <RoutineCap routine={routine} zone={choice.zone} busy={busy} {...(routine.work && choice.setWorkCap ? { change: (usd: number | undefined) => void run(() => choice.setWorkCap!(usd)) } : {})} />
           {routine.work ? <WorkCost routine={routine} zone={choice.zone} {...(choice.dayCap !== undefined ? { cap: choice.dayCap } : {})} /> : null}
           {isCommunicationReport(routine) && routine.carry ? <p>{routine.carry.summary}</p> : null}
-          {last ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
+          {choice.backgroundWarning && (routine.work || routine.schedule.kind === 'event' && !routine.model) ? <p className="lab-routine-warning" role="status" data-background-warning>{choice.backgroundWarning}</p> : null}
+          {blocked.map(run => <p key={run.n} className="lab-routine-warning" role="status">{runWords(run, choice.zone, locale, t)}</p>)}
+          {last && !blocked.includes(last) ? <p className="lab-routine-last"><span className="lab-routine-dot" data-tone={runTone(last)} aria-hidden="true" />{runWords(last, choice.zone, locale, t)}</p> : null}
           {routine.schedule.kind === 'event' ? <p className="lab-routine-warning">{t('routines.hook.warning', { where: t(routine.workspace === 'same' ? 'routines.hook.writes' : 'routines.hook.readonly') })}{routine.events?.length ? ` · ${t('routines.hook.waiting', { count: routine.events.length })}` : ''}</p> : null}
           {address ? <div className="lab-routine-address" role="group" aria-label={t('routines.hook.url')}>
             <Field label={t('routines.hook.url')} hint={t('routines.hook.once')}><CopyField value={address.url} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field>
             {address.signing ? <Field label={t('routines.hook.signing')} hint={t(routine.schedule.kind === 'event' && routine.schedule.source === 'github' ? 'routines.hook.signingGithub' : 'routines.hook.signingHeader')}>
               <CopyField value={address.signing} copyLabel={t('routines.hook.copy')} copiedLabel={t('routines.hook.copied')} /></Field> : null}</div> : null}
           <div className="lab-routine-foot">
-            <Button size="small" disabled={busy} onClick={() => void run(() => choice.test(routine.name), 'routines.test.failed' as never)}>{t('routines.test')}</Button>
+            <Button size="small" disabled={busy || !!blocked.length} onClick={() => void run(() => choice.test(routine.name), 'routines.test.failed' as never)}>{t('routines.test')}</Button>
             <OverflowMenu label={t('routines.more', { name: routine.name })} cancelLabel={t('common.cancel')} actions={actionsOf(routine)} />
           </div>
           {open === routine.name ? <div className="lab-routine-history" role="region" aria-label={t('routines.history')}>
             <p>{[t(`routines.by.${routine.by}` as const), ...(routine.model ? [t('routines.model.is', { model: routine.model })] : []), ...(cost !== undefined ? [t('routines.cost.each', { cost: costWords(cost, locale) })] : [])].join(' · ')}</p>
             {routine.runs.length ? <ol aria-label={t('routines.history')}>{[...routine.runs].reverse().map(item => <li key={item.n}><span className="lab-routine-dot" data-tone={runTone(item)} aria-hidden="true" />
-              <span>{runWords(item, choice.zone, locale, t)}{item.flags?.length ? <small> · {item.flags.join(', ')}</small> : null}</span></li>)}</ol>
+              <span>{runWords(item, choice.zone, locale, t)}{item.flags?.length ? <small> · {item.flags.map(flag => flagWords(flag, t)).join(', ')}</small> : null}</span></li>)}</ol>
               : <p>{t('routines.historyEmpty')}</p>}</div> : null}
         </>}
       </li>;

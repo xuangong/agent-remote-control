@@ -8,6 +8,7 @@ import { Value } from '@sinclair/typebox/value';
 
 const strict = { additionalProperties: false } as const;
 const usd = Type.Number({ minimum: 0, maximum: 1_000_000 });
+const ModelId = Type.String({ minLength: 1, maxLength: 256 });
 
 /** USD per million tokens: input (uncached), cache write (cache creation), cache read (cached input), output. */
 export const ModelRates = Type.Object({ input: usd, cacheWrite: usd, cacheRead: usd, output: usd }, strict);
@@ -28,7 +29,11 @@ export const UnattendedSettings = Type.Object({
   absenceDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 365 })),
   budget: Type.Optional(UnattendedBudget),
   /** The bots' own caps, by bot id: replacing the account's number for that bot's own starts. */
-  bots: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Object({ paused: Type.Optional(Type.Literal(true)), budget: Type.Optional(UnattendedBudget) }, strict), { maxProperties: 100 })),
+  bots: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Object({ paused: Type.Optional(Type.Literal(true)), budget: Type.Optional(UnattendedBudget),
+    /** The bot's own model for background work (its review and its triage), replacing the account's choice for its provider. */
+    model: Type.Optional(ModelId) }, strict), { maxProperties: 100 })),
+  /** The model for background work by provider id; a provider with no entry is automatic (the cheapest priced model it lists). */
+  backgroundModels: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 128 }), ModelId, { maxProperties: 20 })),
   /** The person's own rates by exact model id; they win over the shipped table. */
   prices: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 256 }), ModelRates, { maxProperties: 200 })),
   /** What a model with no row costs: shipped high, editable. */

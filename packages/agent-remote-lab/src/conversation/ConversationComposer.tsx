@@ -56,7 +56,7 @@ export function ConversationComposer({ composerStatus, composerContext, composer
     <div ref={toastAnchor} className="lab-composer-dock" hidden={!state?.agent && !nativeTakeover && !draftOnly && !hasTarget} data-collapsed={composerHidden || undefined}>
       {/* Work the session's CLI runs beside its turns: one line while any runs, in every conversation, in the conversation's column (V22). */}
       {/* The line is a state like the header's: a saved copy the Relay has not confirmed yet may hold work long ended, so it waits for the confirmation (V13, V28). */}
-      <BackgroundTasksLine tasks={syncing ? undefined : state?.agent?.runtimeInfo.backgroundTasks} childrenInFlight={syncing ? undefined : state?.agent?.runtimeInfo.childSessions} />
+      <BackgroundTasksLine showResults tasks={syncing ? undefined : state?.agent?.runtimeInfo.backgroundTasks} childrenInFlight={syncing ? undefined : state?.agent?.runtimeInfo.childSessions} />
       <div className="lab-composer-context" hidden={composerHidden}>
         {uninstalledNotice ? <UninstalledHostNotice notice={uninstalledNotice} /> : null}
         {hostNotice ? <p className="lab-composer-host-notice" role="status">{hostNotice}</p> : null}

@@ -20,10 +20,11 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
   binding: { hostId: 'mac', providerId: 'codex', nativeSessionId, title: nativeSessionId } })) },
   bots: { rank: 'm', members: { v1: { botId: ids.chief, name: 'Chief' }, v2: { botId: ids.tracker, name: 'Tracker' } } } }) as unknown as WindowGroup;
 
-function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = false) {
-  let state: SavedTeam[] = [], now = 100, workers = 0, offline = false;
+function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = false, saved: SavedTeam[] = []) {
+  let state: SavedTeam[] = saved, now = 100, workers = 0, offline = false;
   const groups = [...leading, group()], placed: Array<{ groupId: string; viewId: string; details: Record<string, unknown> }> = [];
   const seats: Array<{ hostId: string; cwd?: string; model?: string }> = [];
+  const catalogs = new Map<string, string[]>();
   const noteState = createBrokerState({ initialState: undefined, now: () => 7000, keepsAssociations: false, keepsSharing: false });
   noteState.hosts.set('studio', { id: 'studio', installationId: 'i', name: 'Studio', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
   noteState.hosts.set('mac', { id: 'mac', installationId: 'm', name: 'Mac', providers: [], legacyDsh: false, generation: 1, pending: new Map(), streams: new Map() });
@@ -43,6 +44,7 @@ function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = f
     attachments: new PortableAttachmentStore(memoryAttachmentStorage()),
     tasks: { capable: () => true, assertHost: () => {} },
     assistants: { groups: () => groups, capable: () => true,
+      models: async (host, provider, session) => catalogs.get(`${host}/${provider}/${session}`),
       placeBot: async (groupId, view, details) => {
         const target = groups.find(item => item.window.id === groupId)!;
         (target.window.views as unknown[]).push({ id: view.id, placement: 'primary', binding: view.binding });
@@ -59,7 +61,7 @@ function fixture(places?: HostPlaces, leading: WindowGroup[] = [], withNotes = f
   const inputs = (team: SavedTeam, to: number) => team.messages.filter(message => message.to === team.members[to]!.id).flatMap(message => parseTaskInputs(message.text) ?? []);
   /** Everything queued so far reached its seat and started its turn. */
   const settle = () => { state = state.map(team => ({ ...team, messages: team.messages.map(message => message.status === 'queued' ? { ...message, status: 'accepted' as const, acceptance: 'started' as const } : message) })); };
-  return { broker, as, task, seats, inputs, placed, settle, noteState, groups, state: () => state, goOffline: () => { offline = true; } };
+  return { broker, as, task, catalogs, seats, inputs, placed, settle, noteState, groups, state: () => state, goOffline: () => { offline = true; } };
 }
 
 /** Hosts as the Controllers report them; a folder is allowed when it is listed, and a new one is created once. */
@@ -175,6 +177,30 @@ describe('bots on another Host', () => {
     expect(f.state().find(team => team.inbox?.botId)!.members[0]).toMatchObject({ hostId: 'studio', cwd: '/Users/x/projects/docs' });
   });
 
+  it('refuses a Claude model on Codex before reserving a bot and lets the chief correct the request', async () => {
+    const f = fixture();
+    const call = { action: 'create_bot' as const, owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Keep the docs.' };
+    await expect(f.broker.hostCall('mac', { ...call, model: 'claude-sonnet-4-5' })).rejects.toThrow('Cannot confirm model for Codex');
+    expect(f.seats).toHaveLength(0);
+    expect(f.state().some(team => team.inbox?.pending)).toBe(false);
+    expect(await f.broker.hostCall('mac', { ...call, model: 'gpt-5.5' })).toMatchObject({ status: 'ready' });
+    expect(f.seats).toEqual([{ hostId: 'mac', model: 'gpt-5.5' }]);
+  });
+
+  it('confirms a custom model through a session on the target Host and keeps that choice on replay', async () => {
+    const f = fixture(hostPlaces([studio]).places);
+    f.groups[0]!.window.views[1]!.binding!.hostId = 'studio';
+    const call = { action: 'create_bot' as const, owner: f.as('chief'), operationId: 'op', name: 'Scribe', mission: 'Docs.',
+      host: 'studio', cwd: '/Users/x/projects/shop', model: 'claude-custom' };
+    f.catalogs.set('studio/codex/tracker', ['gpt-5.5']);
+    await expect(f.broker.hostCall('mac', call)).rejects.toThrow('Model not offered by codex');
+    f.catalogs.set('studio/codex/tracker', [call.model]);
+    const created = await f.broker.hostCall('mac', call);
+    f.catalogs.clear();
+    expect(await f.broker.hostCall('mac', call)).toEqual(created);
+    expect(f.seats).toEqual([{ hostId: 'studio', cwd: call.cwd, model: call.model }]);
+  });
+
   it('creates a standing bot with a model on another Host: its session gets the model, its inbox seat keeps none, and a retry after a failed creation reuses the bot', async () => {
     const f = fixture(hostPlaces([studio]).places);
     await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('chief'), items: [{ title: 'Keep the docs', brief: 'Docs.' }] });
@@ -190,12 +216,42 @@ describe('bots on another Host', () => {
     expect(inboxes).toHaveLength(1);
     expect(inboxes[0]!.members[0]!.model).toBeUndefined();
     expect(f.state().every(team => validSavedTeam(team))).toBe(true);
+    expect(inboxes[0]!.inbox!.pending?.model).toBe(call.model);
+    // A fresh Relay receives the saved records. The Host's poll resumes the reservation without the chief repeating its request.
+    const restarted = fixture(hostPlaces([studio]).places, [], false, JSON.parse(JSON.stringify(f.state())));
+    await restarted.broker.hostCall('studio', { action: 'poll' });
+    await restarted.broker.hostCall('studio', { action: 'bot_enablement' });
+    expect(restarted.placed).toHaveLength(1);
+    expect(await restarted.broker.hostCall('mac', { ...call, model: undefined })).toMatchObject({ botId: first.botId, status: 'ready' });
+    expect(restarted.seats).toEqual([{ hostId: 'studio', cwd: call.cwd, model: call.model }]);
+    expect(restarted.placed).toHaveLength(1);
+    const restored = restarted.state().filter(team => team.inbox?.botId === first.botId);
+    expect(restored).toHaveLength(1);
+    expect(restored[0]!.inbox!.pending).toBeUndefined();
+    expect(restored[0]!.members[0]!.model).toBeUndefined();
+    expect(restored[0]!.messages.filter(message => message.text.includes('Docs.'))).toHaveLength(1);
     // Online, the seat its Host created with the model joins the inbox without it.
     const online = fixture(hostPlaces([studio]).places);
     expect(await online.broker.hostCall('mac', { ...call, owner: online.as('chief'), item: undefined })).toMatchObject({ status: 'ready' });
     expect(online.seats).toEqual([{ hostId: 'studio', cwd: '/Users/x/projects/shop', model: 'gpt-5.5' }]);
     expect(online.state().find(team => team.inbox?.botId)!.members[0]).toMatchObject({ creation: 'ready', hostId: 'studio' });
     expect(online.state().find(team => team.inbox?.botId)!.members[0]!.model).toBeUndefined();
+  });
+
+  it('keeps a later handoff when a chief retries the original cross-Host recruitment', async () => {
+    const f = fixture(hostPlaces([studio]).places), owner = f.as('chief');
+    await f.broker.hostCall('mac', { action: 'update_board', owner, items: [{ title: 'Verify notes' }] });
+    const recruit = { action: 'create_bot' as const, owner, operationId: 'scribe', name: 'Scribe', mission: 'Write notes.',
+      host: 'studio', cwd: '/Users/x/projects/shop', model: 'gpt-5.5', item: 1 };
+    const created = await f.broker.hostCall('mac', recruit);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner, operationId: 'verify', name: 'Verifier', prompt: 'Review the notes.', trackedTaskKeys: [1] });
+    const board = () => f.broker.hostCall('mac', { action: 'board', owner });
+    const handed = await board();
+    expect(handed).toMatchObject({ items: [{ assignee: subSessionId(f.task().id) }] });
+    expect(await f.broker.hostCall('mac', recruit)).toEqual(created);
+    expect(await board()).toEqual(handed);
+    expect(f.placed).toHaveLength(1);
+    expect(f.seats.filter(seat => seat.model === recruit.model)).toHaveLength(1);
   });
 
   it('links a bot created for an item by its name; its Host and folder stay the bot\'s own, and the next assignee\'s place replaces them', async () => {

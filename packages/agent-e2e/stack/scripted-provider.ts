@@ -195,6 +195,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
   const goalReporters = new Map<string, (goal: AgentSessionGoal | undefined) => void>();
   /** The working directory each session the page created was started in. */
   const startedIn = new Map<string, string | undefined>();
+  /** The model each session the Controller created was created with. */
+  const createdWith = new Map<string, string | undefined>();
   const released = new Map<string, number>();
   let held: Promise<void> | undefined;
   const owners = new Map<string, NativeOwnerIdentity>();
@@ -470,7 +472,7 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     workspaces: async () => options.workspaceRoot ? [{ id: 'root', name: 'Projects', path: options.workspaceRoot }] : [],
     // As Claude Code's catalog does, the working directory of a session it does not hold open is read from what it saved.
     sessionWorkspace: async nativeSessionId => startedIn.get(nativeSessionId) ?? options.succession?.workspace ?? options.workspaceRoot ?? options.cwd,
-    create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
+    create: async config => { const id = `${providerId}-new-${++created}`; startedIn.set(id, config.cwd); createdWith.set(id, config.model); give(id, config); known.set(id, { title: 'New session', history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), diverged: false }); return id; },
     canReleaseSession: () => true,
     // The stand-in ends the stub process its scripted runtime reports, as a provider ends the process it started.
     ...(options.nativeProcess ? { endNativeProcess: async (nativeSessionId: string, graceMs: number) => {
@@ -528,6 +530,8 @@ export function scriptedProvider(options: ScriptedProviderOptions = {}) {
     history: (nativeSessionId: string) => [...(known.get(nativeSessionId)?.history ?? [])].flatMap(entry => 'role' in entry && !unwritten.has(entry) ? [entry] : []),
     /** The instructions and tools the Controller gave a session, once it opened or was created with them. */
     given: (nativeSessionId: string) => given.get(nativeSessionId),
+    /** The model a session the Controller created was created with; undefined for none, or a session it did not create. */
+    createdModel: (nativeSessionId: string) => createdWith.get(nativeSessionId),
     /** Calls one of a session's tools as its model would, and reads the answer. */
     async useTool(nativeSessionId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
       const tool = given.get(nativeSessionId)?.tools.find(item => item.name === name);

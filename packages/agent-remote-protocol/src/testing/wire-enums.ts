@@ -48,7 +48,7 @@ export function wireEnums(schema: TSchema): WireEnum[] {
 
 /** The value that marks the place of the set in a sample frame. */
 export const ENUM_MARK = '\u0000enum-under-test\u0000';
-const STRING_CANDIDATES = ['a', '/v1/sessions', '00000000-0000-4000-8000-000000000000', 'https://example.com/a', '/remote/catalog', 'a'.repeat(64), '0'.repeat(64), 'aa:bb', '1.8.0', 'a@example.com', '2026-01-01T00:00:00.000Z', 'image/png', 'input-image:00000000-0000-4000-8000-000000000000'];
+const STRING_CANDIDATES = ['a', 'c_0123456789abcdef', '/v1/sessions', '00000000-0000-4000-8000-000000000000', 'https://example.com/a', '/remote/catalog', 'a'.repeat(64), '0'.repeat(64), 'aa:bb', '1.8.0', 'a@example.com', '2026-01-01T00:00:00.000Z', 'image/png', 'input-image:00000000-0000-4000-8000-000000000000'];
 
 /**
  * A frame that satisfies `schema` with `ENUM_MARK` at `path` (a schema path from `wireEnums`), built from each node's least value; `overrides`

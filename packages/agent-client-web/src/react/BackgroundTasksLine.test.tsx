@@ -45,3 +45,14 @@ it('shows only live working children and times the current run, independent of t
   await rerender(container, <BackgroundTasksLine tasks={undefined} childrenInFlight={[{ ...child, status: 'idle' }]} now={now} />);
   expect(container.querySelector('details')).toBeNull();
 });
+
+it('replaces the running count with the last result, and expires it after half an hour', async () => {
+  const container = await render(<BackgroundTasksLine showResults tasks={[task('short', { startedAt: new Date(now - 7200).toISOString() })]} now={now} />);
+  expect(container.querySelector('.agent-background-facts')?.textContent).toContain('7 s');
+  const tasks = [task('short', { status: 'failed', startedAt: new Date(now - 7200).toISOString(), endedAt: new Date(now).toISOString() })];
+  await rerender(container, <BackgroundTasksLine showResults tasks={tasks} now={now} />);
+  expect(container.querySelector('summary')?.textContent).toBe('Background work · Failed');
+  expect(container.querySelector('[data-status="failed"]')?.textContent).toContain('7 s');
+  await rerender(container, <BackgroundTasksLine showResults tasks={tasks} now={now + 30 * 60_000} />);
+  expect(container.querySelector('summary')).toBeNull();
+});

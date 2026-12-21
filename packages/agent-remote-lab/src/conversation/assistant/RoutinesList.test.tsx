@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Routine } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, type Routine } from '@orchardworks/agent-remote-protocol';
 import { render } from '../../test/setup.js';
 import { RoutinesList, specOf, type RoutinesChoice, type RoutineSpec } from './RoutinesList.js';
 
@@ -100,6 +100,32 @@ describe('a bot\'s routines in its details', () => {
   it('saves a routine\'s daily ≈$ cap from its form', () => {
     expect(specOf({ name: 'Summary', kind: 'every', minutes: '60', time: '', days: [], at: '', prompt: '', model: '', maxRuns: '', maxUsd: '2.5', writable: false, source: 'webhook', on: 'both', branches: '', workflows: '' }, 'UTC'))
       .toEqual({ name: 'Summary', schedule: { kind: 'every', minutes: 60 }, maxUsdPerDay: 2.5 });
+  });
+  it('names the model each run used and why, with what was skipped, in the history of a run', async () => {
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 10 }, dueAt: Date.now() + 60_000, runs: [
+      { n: 1, trigger: 'schedule', dueAt: T, state: 'done', outcome: 'triage', model: 'gpt-5-mini', modelSource: 'account' },
+      { n: 2, trigger: 'schedule', dueAt: T + 1, state: 'done', outcome: 'triage', model: 'gpt-5-codex', modelSource: 'automatic', flags: ['bot model not listed'] },
+      { n: 3, trigger: 'schedule', dueAt: T + 2, state: 'running', outcome: 'triage', modelSource: 'fallback', flags: ['no priced model'] }] });
+    const container = await render(<RoutinesList choice={choice([work]).value} />);
+    const row = container.querySelector('li[data-routine="work"]')!;
+    await choose(row, 'History');
+    const lines = [...row.querySelectorAll('.lab-routine-history li')].map(item => item.textContent);
+    expect(lines[0]).toContain('own model (no priced model) · no priced model');
+    expect(lines[1]).toContain('gpt-5-codex (cheapest priced) · bot model not listed');
+    expect(lines[2]).toContain('gpt-5-mini (account setting)');
+  });
+  it('warns on the work routine\'s row, and on a webhook routine that names no model, when no priced light model exists for the provider', async () => {
+    const work = routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 10 }, runs: [] });
+    const hook = routine({ id: 'h', name: 'Deploy failed', schedule: { kind: 'event' }, runs: [] }), named = routine({ id: 'n', name: 'Named', schedule: { kind: 'event' }, model: 'gpt-5', runs: [] });
+    const warning = 'No priced light model for Codex. Triage skips this check. Reviews and event routines use gpt-5. Add a price or choose a model.';
+    const container = await render(<RoutinesList choice={choice([work, hook, named, routine({ id: 'p', name: 'Plain' })], { backgroundWarning: warning }).value} />);
+    const rows = (name: string) => container.querySelector(`li[data-routine="${name}"]`)!.querySelector('[data-background-warning]');
+    expect(rows('work')!.textContent).toBe(warning);
+    expect(rows('Deploy failed')!.textContent).toBe(warning);
+    expect(rows('Named')).toBeNull();
+    expect(rows('Plain')).toBeNull();
+    const quiet = await render(<RoutinesList choice={choice([work]).value} />);
+    expect(quiet.querySelector('[data-background-warning]')).toBeNull();
   });
   it('says the work routine is idle once every item is finished', async () => {
     const container = await render(<RoutinesList choice={choice([routine({ id: 'w', name: 'work', work: true, by: 'system', schedule: { kind: 'quiet', minutes: 5 }, runs: [] })].map(item => { const { dueAt: _due, ...rest } = item; return rest; })).value} />);
@@ -312,4 +338,15 @@ it('shows the communication summary and allows a model change without giving the
   await type(form.querySelector('select')!, 'gpt-6');
   await click(button(form, 'Save'));
   expect(c.saved[0]).toMatchObject({ model: 'gpt-6', schedule: report.schedule });
+});
+
+it('keeps the missing receipt visible above later skips without opening history', async () => {
+  const runs: Routine['runs'] = [
+    { n: 1, trigger: 'schedule', dueAt: T, state: 'running', chain: 'c_0123456789abcdef', reason: MISSING_MAIN_REPORT },
+    { n: 2, trigger: 'schedule', dueAt: T + 600_000, state: 'skipped', reason: 'overlap' },
+  ];
+  const container = await render(<RoutinesList choice={choice([routine({ runs })]).value} />);
+  expect(container.querySelector('.lab-routine-warning[role=status]')?.textContent).toContain('c_0123456789abcdef');
+  expect(container.querySelector('.lab-routine-last')?.textContent).toContain('Run 2');
+  expect(container.querySelector('.lab-routine-foot button')?.hasAttribute('disabled')).toBe(true);
 });

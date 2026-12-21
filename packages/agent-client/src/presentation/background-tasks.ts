@@ -15,6 +15,7 @@ export interface BackgroundTaskRow {
   running: boolean;
   /** How long it ran, or has run so far, in whole minutes. */
   minutes: number;
+  seconds?: number;
 }
 export interface BackgroundTaskLine {
   /** How many run now: the line's count. */
@@ -23,14 +24,18 @@ export interface BackgroundTaskLine {
   rows: BackgroundTaskRow[];
 }
 
-/** The line for a runtime's background tasks at `now`, or undefined when none runs. */
-export function backgroundTaskLine(tasks: readonly AgentBackgroundTask[] | undefined, now: number): BackgroundTaskLine | undefined {
+/** The line for a runtime's background tasks at `now`, optionally keeping the results after the last task ends. */
+export function backgroundTaskLine(tasks: readonly AgentBackgroundTask[] | undefined, now: number, showResults = false): BackgroundTaskLine | undefined {
   const running = (tasks ?? []).filter(task => task.status === 'running');
-  if (!running.length) return undefined;
+  if (!running.length && !showResults) return undefined;
   const ended = (tasks ?? []).filter(task => task.status !== 'running' && task.endedAt !== undefined && now - Date.parse(task.endedAt) < BACKGROUND_ENDED_SHOWN_MS)
     .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!));
-  const minutes = (from: string, to: number) => Math.max(0, Math.floor((to - Date.parse(from)) / 60_000));
-  const row = (task: AgentBackgroundTask): BackgroundTaskRow => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, running: task.status === 'running',
-    minutes: minutes(task.startedAt, task.status === 'running' ? now : Date.parse(task.endedAt ?? task.startedAt)) });
+  if (!running.length && !ended.length) return undefined;
+  const row = (task: AgentBackgroundTask): BackgroundTaskRow => {
+    const to = task.status === 'running' ? now : Date.parse(task.endedAt ?? task.startedAt);
+    const seconds = Math.max(0, Math.floor((to - Date.parse(task.startedAt)) / 1000));
+    return { id: task.id, kind: task.kind, title: task.title, status: task.status, running: task.status === 'running',
+      minutes: Math.floor(seconds / 60), ...(showResults && seconds < 60 ? { seconds } : {}) };
+  };
   return { running: running.length, rows: [...[...running].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).map(row), ...ended.map(row)] };
 }

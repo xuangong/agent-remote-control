@@ -41,3 +41,20 @@ it('leaves text and disabled controls unmarked', () => {
   touch(button, 'touchstart');
   expect(document.querySelector('[data-pressed]')).toBeNull();
 });
+
+it('suppresses the browser touch echo only until a different input takes over', () => {
+  const { button } = page();
+  const usesTouch = () => document.documentElement.hasAttribute('data-touch-input');
+  for (const event of [new KeyboardEvent('keydown', { key: ' ' }),
+    ...['mouse', 'pen'].map(pointerType => Object.assign(new Event('pointerdown'), { pointerType }))]) {
+    touch(button, 'touchstart');
+    touch(button, 'touchend');
+    expect(usesTouch()).toBe(true);
+    button.dispatchEvent(event);
+    expect(usesTouch()).toBe(false);
+  }
+  touch(button, 'touchstart');
+  stop?.();
+  expect(usesTouch()).toBe(false);
+  expect(button.hasAttribute('data-pressed')).toBe(false);
+});

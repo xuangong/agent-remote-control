@@ -229,15 +229,15 @@ test('the Routines tab keeps the bot\'s self-review: a switch, the model, the la
   await expect(card).toContainText('reviews its recent conversations in the background');
   const on = card.getByRole('switch', { name: 'Self-review' });
   await expect(on).toHaveAttribute('aria-checked', 'true');
-  await expect(card.getByLabel('Model')).toHaveValue('');
-  await expect(card.locator('option', { hasText: 'Cheapest available (claude-haiku-4-5)' })).toHaveCount(1);
-  await expect(card.getByText(/·\s*≈ \$0\.031\s*·\s*Saved 2, rejected 1/)).toBeVisible();
+  await expect(card.getByLabel('Model for background work')).toHaveValue('');
+  await expect(card.locator('option', { hasText: 'Use the account setting (claude-haiku-4-5)' })).toHaveCount(1);
+  await expect(card.getByText(/·\s*≈ \$0\.031\s*·\s*Saved 2, rejected 1\s*·\s*claude-haiku-4-5 \(cheapest priced\)/)).toBeVisible();
   await expect(card).toContainText('≈');
   // The review routine is the card's, not a row of the routine list.
   await expect(root.locator('li[data-routine="review"]')).toHaveCount(0);
   await on.click();
   await expect(on).toHaveAttribute('aria-checked', 'false');
-  await card.getByLabel('Model').selectOption('claude-sonnet-4-5');
+  await card.getByLabel('Model for background work').selectOption('claude-sonnet-4-5');
   await card.getByRole('button', { name: 'Recent changes' }).click();
   const entries = card.locator('.lab-review-entry');
   await expect(entries).toHaveCount(3);

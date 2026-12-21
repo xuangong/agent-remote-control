@@ -1,6 +1,6 @@
 /** Owner-controlled admission of Team work. Only the owner can attest to local drain. */
 import { createHash } from 'node:crypto';
-import { routineRunChain } from '@orchardworks/agent-remote-protocol';
+import { MISSING_MAIN_REPORT, routineRunChain } from '@orchardworks/agent-remote-protocol';
 import { goalChainId } from './chains.js';
 import type { BrokerState } from './broker-state.js';
 import { BrokerError } from './broker-types.js';
@@ -53,6 +53,7 @@ export function blocksInput(state: Registry, seat: Seat, frame: string): boolean
 
 export function inventory(state: BrokerState, hostId: string) {
   const hold = state.teamHolds.find(item => item.hostId === hostId);
+  const bindings = state.teams.flatMap(team => (team.routineInputs ?? []).map(binding => ({ team, binding })));
   const seats = state.teams.flatMap(team => team.members.filter(member => member.hostId === hostId).map(member => {
     const key = seatKey(member);
     const deliveries = [...team.messages, ...team.deliveryReceipts ?? []].filter(message => message.to === member.id);
@@ -62,6 +63,18 @@ export function inventory(state: BrokerState, hostId: string) {
       held: held(state, member), chain: routineRunChain(team) ?? (task?.goal ? goalChainId(team.id, task.goal.startedAt) : member.chain?.id), waiting: !!(task?.waiting || team.inbox?.waiting),
       background: task?.background?.tasks ?? 0, runningRoutines: team.inbox?.routines?.flatMap(routine =>
         routine.runs.filter(run => run.state === 'running').map(run => run.chain)) ?? [],
+      routineReceipts: team.routineInputs?.map(({ chain, messageId, started, settledTurn }) => ({
+        chain, messageId, stage: settledTurn ? 'cleanup' : started ? 'terminal' : 'start',
+      })) ?? [],
+      routineReviews: team.inbox?.routines?.flatMap(routine => routine.runs.flatMap(run => {
+        if (run.state !== 'running' || run.reason !== MISSING_MAIN_REPORT || !run.chain) return [];
+        const matches = bindings.filter(row => row.team.inbox?.botId === team.inbox?.botId && row.binding.chain === run.chain);
+        const source = matches.length === 1 ? matches[0] : undefined;
+        return [{ routineId: routine.id, run: run.n, dueAt: run.dueAt, startedAt: run.startedAt, chain: run.chain,
+          sourceTeamId: source?.team.id, sourceMemberId: source?.team.members[0]?.id, messageId: source?.binding.messageId,
+          missing: !matches.length ? 'binding' : !source || source.binding.settledTurn ? 'conflicting evidence' :
+            source.binding.started ? 'terminal' : 'start' }];
+      })) ?? [],
       queued: deliveries.filter(item => item.status === 'queued').map(item => item.id),
       unresolved: deliveries.filter(unresolvedTeamDelivery).map(item => item.id),
       ...(task ? { task: task.state, goal: task.goal?.status, reports: team.turnReports ?? [] } : {}),
@@ -70,6 +83,8 @@ export function inventory(state: BrokerState, hostId: string) {
   const ids = new Set(seats.flatMap(seat => [seat.chain, seat.receipt?.chain, ...seat.runningRoutines]));
   const chains = state.chains?.filter(chain => ids.has(chain.id)).map(({ id, bot, turns, usage }) => ({ id, bot, turns, usage }));
   const bots = new Set(chains?.map(chain => chain.bot));
+  for (const team of state.teams) if (team.inbox && team.members.some(member => member.hostId === hostId) &&
+      (team.routineInputs?.length || team.inbox.routines?.some(routine => routine.runs.some(run => run.reason === MISSING_MAIN_REPORT)))) bots.add(team.inbox.botId);
   const ledger = Object.entries(state.unattended?.ledger ?? {}).flatMap(([day, rows]) =>
     Object.entries(rows).filter(([bot]) => bots.has(bot)).map(([bot, usage]) => ({ day, bot, usage })));
   return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
@@ -92,7 +107,7 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
       }
     } else if (action === 'fence' && current.phase === 'drain' && localDrainConfirmed === true) {
       if (state.teamHolds.find(item => item.hostId === hostId)?.seats || current.seats.some(seat =>
-        seat.unresolved.length || seat.waiting || seat.background || seat.runningRoutines.length || seat.activity !== 'idle' || ['reserved', 'unknown'].includes(seat.creation) || seat.goal === 'active' || seat.task === 'working')) throw conflict();
+        seat.unresolved.length || seat.routineReceipts.length || seat.waiting || seat.background || seat.runningRoutines.length || seat.activity !== 'idle' || ['reserved', 'unknown'].includes(seat.creation) || seat.goal === 'active' || seat.task === 'working')) throw conflict();
       next.phase = 'fenced';
       if (revision(host.controller?.revision)) next.source = host.controller.revision;
     } else if (action === 'release' && current.phase === 'fenced' && host.ready && revision(targetRevision)

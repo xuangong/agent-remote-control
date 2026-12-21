@@ -1,7 +1,7 @@
 // E67, a Controller restart leaves one quiet line and the bot carries on from what the person saw (IM audit N26, N27). The Controller and its
 // CLI are killed while a bot's reply streams, so the reply never reaches the native history. After the restart, what the person read of the
-// reply is part of what the runtime is given: asked to continue, the bot continues the cut reply instead of denying it; its turn about the
-// restart says the same. The conversation shows one restart line in the person's local time, as soon as the Controller is back and before the
+// reply is part of what the runtime is given: asked to continue, the bot continues the cut reply instead of denying it; each device shows its
+// recovery reply exactly once. The conversation shows one restart line in the person's local time, as soon as the Controller is back and before the
 // person writes again; no internal notice (the main session's busy note); no line for the standing instructions the bot is first given with the
 // restart's notice; and the bot stops working as soon as its runtime is idle. Desktop and phone; `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -59,6 +59,18 @@ const restartLines = (page: Page) => page.locator('.lab-bot-conversation details
 /** A line for the bot's standing instructions; a bot without a mission is first given them with the restart's notice. */
 const standingLines = (page: Page) => page.locator('.lab-bot-conversation [data-standing-version]');
 
+async function checkRecovery(page: Page): Promise<void> {
+  const reply = page.locator('.lab-bot-conversation:visible .agent-message-assistant:visible', { hasText: RESTART_KNOWN });
+  await expect.poll(() => conversationText(page), { timeout: 10_000, message: 'the chat renders the recovery reply' }).toContain(RESTART_KNOWN);
+  expect(await reply.count(), 'one visible assistant reply to the restart').toBe(1);
+  const text = await conversationText(page);
+  expect(text.split(RESTART_KNOWN).length - 1, 'one copy of the recovery reply in the chat').toBe(1);
+  expect(await restartLines(page).count()).toBe(1);
+  expect(await restartLines(page).isVisible()).toBe(true);
+  expect(await standingLines(page).count()).toBe(0);
+  expect(text).not.toMatch(/Standing instructions updated|main session busy|Busy in main session|cut-reply/i);
+}
+
 async function openChat(context: BrowserContext, name: string, greeting: string): Promise<Page> {
   const { page } = await openPageIn(context, stack.origin + '/?mode=bot');
   await botRow(page, name).first().click();
@@ -82,6 +94,7 @@ describe.each([
   it(`E67 (${layout}): after the Controller is killed mid-reply, the bot continues what the person saw, one restart line shows, no busy notice, and working ends`, async () => {
     given = false;
     const page = await openChat(contexts[layout]!, bot, greeting);
+    const other = await openChat(contexts[layout === 'desktop' ? 'phone' : 'desktop']!, bot, greeting);
     await hasTools(stack, session);
     const input = page.locator('.lab-bot-conversation [data-testid="prompt-input"]').first();
     await input.focus();
@@ -100,6 +113,9 @@ describe.each([
     const editableAt = Date.now();
     await expect.poll(() => restartLines(page).count(), { timeout: RESTART_LINE_MS, message: 'the restart line shows before the next message' }).toBe(1);
     process.stderr.write(`E67 ${JSON.stringify({ browser: process.env.E2E_BROWSER ?? 'chromium', layout, restartLineAfterInputMs: Date.now() - editableAt })}\n`);
+
+    // The recovery turn has its own reply. Wait for both devices to render it before sending anything else.
+    await Promise.all([checkRecovery(page), checkRecovery(other)]);
 
     // The person asks the bot to go on.
     await input.focus();
@@ -131,6 +147,9 @@ describe.each([
     expect(text).not.toContain('Standing instructions updated');
     const clocks = [0, 60_000, 120_000].map(ago => new Intl.DateTimeFormat('en-GB', { timeZone: PERSON_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.now() - ago));
     expect(clocks.map(clock => `Controller restarted · Today ${clock} · work ended`)).toContain(await restartLines(page).first().textContent());
+    await expect.poll(() => conversationText(other), { timeout: 10_000 }).toContain(CONTINUED);
+    await Promise.all([checkRecovery(page), checkRecovery(other)]);
+    await other.close();
     await page.close();
   }, 45_000);
 });

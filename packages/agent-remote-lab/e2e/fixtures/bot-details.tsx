@@ -5,7 +5,8 @@
 // The words follow the browser's language. The panel sits in the host's own frame: a sticky "Details" bar over a scrolling column.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Board, BoardItem, BotFact, Routine, Team, TeamTask } from '@orchardworks/agent-remote-protocol';
+import type { BackgroundModelChoices, Board, BoardItem, BotFact, Routine, Team, TeamTask } from '@orchardworks/agent-remote-protocol';
+import { noPricedWords } from '@orchardworks/agent-client';
 import { LocaleProvider, TaskDirectoryContext, useTranslate, type PageView } from '@orchardworks/agent-client-web/react';
 import { AgentSessionSettings } from '@orchardworks/agent-client-web/testing';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
@@ -54,7 +55,12 @@ const routines: Routine[] = [
   { id: 'r2', name: 'Weekly summary', by: 'person', schedule: { kind: 'weekdays', days: [5], time: '17:00' }, anchor: now - 86_400_000, runCount: 0, paused: true, runs: [] },
 ];
 const reviewRoutine: Routine = { id: 'review', name: 'review', by: 'system', review: true, schedule: { kind: 'quiet', minutes: 10 }, anchor: now - 86_400_000, runCount: 1, maxRunsPerDay: 3,
-  runs: [{ n: 1, trigger: 'schedule', dueAt: now - 10_800_000, startedAt: now - 10_800_000, state: 'done', usd: 0.031, tokens: 28_000, model: 'claude-haiku-4-5', reason: 'saved 2, rejected 1' }] };
+  runs: [{ n: 1, trigger: 'schedule', dueAt: now - 10_800_000, startedAt: now - 10_800_000, state: 'done', usd: 0.031, tokens: 28_000, model: 'claude-haiku-4-5', modelSource: 'automatic', reason: 'saved 2, rejected 1' }] };
+// ?unpriced shows a provider whose models have no price: nothing priced can be chosen, and the bot's own model works in the small sessions.
+const unpriced = params.has('unpriced');
+const choices: BackgroundModelChoices = unpriced
+  ? { label: 'Claude Code', listed: true, flag: 'no priced model', models: [{ value: 'claude-haiku-4-5' }, { value: 'claude-sonnet-4-5' }], resolved: { source: 'fallback', flags: ['no priced model'] } }
+  : { label: 'Claude Code', listed: true, automatic: 'claude-haiku-4-5', models: [{ value: 'claude-haiku-4-5', usd: 0.025 }, { value: 'claude-sonnet-4-5', usd: 0.075 }], resolved: { model: 'claude-haiku-4-5', source: 'automatic' } };
 const reviewEntries = [{ at: now - 10_800_000, run: 1, kind: 'memory' as const, op: 'add' as const, id: 'f3a9c1d2', after: 'The repo uses pnpm workspaces.' },
   { at: now - 10_800_000, run: 1, kind: 'about' as const, op: 'replace' as const, id: 'f77b0a31', before: 'Prefers long answers.', after: 'Prefers short answers.' },
   { at: now - 10_800_000, run: 1, kind: 'skill' as const, op: 'add' as const, id: 'release-checklist', after: 'v1' }];
@@ -75,8 +81,10 @@ function Settings() {
 }
 
 function Fixture() {
+  const t = useTranslate();
   const [mission, setMission] = useState('Keep the 2.0 release on track and tell me when something blocks it.');
   const [personality, setPersonality] = useState('A dry, precise reviewer.');
+  const [explicitReview, setExplicitReview] = useState(new URLSearchParams(location.search).has('explicitReview'));
   const [reviewPaused, setReviewPaused] = useState(false), [reviewModel, setReviewModel] = useState(''), [undone, setUndone] = useState<number[]>([]);
   const [facts, setFacts] = useState<BotFact[]>([{ id: 'f3a9c1d2', text: 'The repo uses pnpm workspaces.', via: 'review' as const, at: now - 10_800_000 }, { id: 'f1', text: 'Prefers short status updates in the morning.' }, { id: 'f2', text: 'The staging cluster is called orchard-stage.' }]);
   const [primary, setPrimary] = useState(false);
@@ -93,11 +101,12 @@ function Fixture() {
       subagents: [{ nativeSessionId: 'chief-explore', title: 'Explore the notes folder', status: 'idle', createdAt: new Date(now - 3_600_000).toISOString() }], openSubagent: () => {} },
     tasks: directory.owned(owner), bots: [{ botId: ids.tracker, name: names[ids.tracker]! }, { botId: ids.regression, name: names[ids.regression]! }],
     board: { board, name: id => names[id] ?? id, choices: [{ botId: ids.tracker, name: names[ids.tracker]! }], staffBoard: () => undefined, canOpen: () => true, open: () => {}, save: async edit => { record('board', edit); return { items: [] }; } },
-    review: { bot: 'Chief of staff', routine: { ...reviewRoutine, ...(reviewPaused ? { paused: true as const } : {}), ...(reviewModel ? { model: reviewModel } : {}) }, models: [{ value: 'claude-haiku-4-5', label: 'Haiku' }, { value: 'claude-sonnet-4-5', label: 'Sonnet' }],
+    review: { bot: 'Chief of staff', routine: { ...reviewRoutine, ...(explicitReview ? { model: 'claude-sonnet-4-5' } : {}), ...(reviewPaused ? { paused: true as const } : {}) }, background: { provider: 'Claude Code', choices, ownModel: 'Model A', ...(reviewModel ? { override: reviewModel } : {}) }, models: [{ value: 'claude-haiku-4-5', label: 'Haiku' }, { value: 'claude-sonnet-4-5', label: 'Sonnet' }],
       entries: reviewEntries.map((entry, index) => undone.includes(index) ? { ...entry, undone: true as const } : entry),
+      clearReviewModel: async () => { record('clearReview', true); setExplicitReview(false); },
       setPaused: async paused => { record('reviewPaused', paused); setReviewPaused(paused); }, setModel: async model => { record('reviewModel', model); setReviewModel(model); },
       undo: async index => { record('reviewUndo', index); if (index === 1) return false; setUndone(current => [...current, index]); return true; } },
-    routines: { routines: [...routines, reviewRoutine], zone: 'UTC', botPaused: false, pauseBot: async paused => { record('pauseBot', paused); }, save: async spec => { record('routine', spec); return undefined; },
+    routines: { routines: [...routines, reviewRoutine], zone: 'UTC', ...(unpriced ? { backgroundWarning: noPricedWords('Claude Code', 'Model A', t) } : {}), botPaused: false, pauseBot: async paused => { record('pauseBot', paused); }, save: async spec => { record('routine', spec); return undefined; },
       pause: async () => {}, remove: async () => {}, test: async () => {} },
     pages, process: { mode: 'concise', device: 'concise', chooseForAssistant: mode => record('process', mode), chooseForDevice: () => {} },
     mission: { text: mission, guidance: 'Answer messages at once; run long work in sub-sessions and report the evidence.', save: text => { record('mission', text); setMission(text); },

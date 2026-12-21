@@ -7,6 +7,9 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { RoutineSchedule } from './routine-schedule.js';
 
+/** Durable marker for the one reminder when the main session has not reported a terminal outcome. */
+export const MISSING_MAIN_REPORT = 'No main turn result yet. Check the original session and chain before retrying.';
+
 // A Host without a model list accepts free text. Respect an explicit list when it has one.
 export function defaultRoutineModel(providerId: string | undefined, offered?: readonly string[]): string | undefined {
   const model = 'gpt-6-luna';
@@ -73,6 +76,8 @@ export const RoutineRun = Type.Object({
   state: Type.Union([Type.Literal('waiting'), Type.Literal('running'), Type.Literal('done'), Type.Literal('failed'), Type.Literal('skipped')]),
   startedAt: Type.Optional(time), endedAt: Type.Optional(time), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })), chain: Type.Optional(Type.String({ pattern: '^c_[0-9a-f]{16}$' })),
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })), missed: Type.Optional(Type.Integer({ minimum: 1 })),
+  /** Why the run used `model`: the routine named it, the bot's override, the account's choice for the provider, the cheapest priced model, or none was found (the bot's own model). */
+  modelSource: Type.Optional(Type.Union([Type.Literal('routine'), Type.Literal('bot'), Type.Literal('account'), Type.Literal('automatic'), Type.Literal('fallback')])),
   /** A run that goes to a sub-session and could not start yet (its Host is away): when the Relay last tried. */
   tried: Type.Optional(time),
   /** Aggregate-only input frozen until the reporting session starts, so retries have identical input. */

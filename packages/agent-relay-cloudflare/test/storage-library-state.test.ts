@@ -123,3 +123,27 @@ test('loads a work routine written before the heartbeat, and keeps its beat, tal
   expect(kept.teams.find((team: any) => team.inbox).inbox).toMatchObject({ routines: [{ beat: { step: 2, wokeAt: 6 }, usage: [{ day: '2026-12-02', runs: 2 }], runs: [{ n: 1 }, { outcome: 'triage', signal: expect.stringContaining('item 1') }] }], recent: [{ at: 9 }] });
   expect(kept.teams.find((team: any) => team.task).task.triage).toBe(true);
 });
+
+test('loads unattended settings and runs written before the background model, and keeps the provider choices, a bot override and a run\'s model source across a reload', async () => {
+  const { storage } = storePreviousState();
+  const store = new SqliteRelayStore(storage, auth);
+  const state = structuredClone(store.initial) as any;
+  const broker = state.tenants[0].broker, inbox = broker.teams.find((team: any) => team.inbox);
+  // The settings and the run as the Worker stored them: no provider choices, no bot model, no model source.
+  broker.unattended = { settings: { reflection: false, bots: { [chief]: { paused: true } } }, ledger: {}, limits: {} };
+  inbox.inbox.routines = [{ id: 'review', name: 'review', schedule: { kind: 'quiet', minutes: 10 }, by: 'system', review: true, maxRunsPerDay: 3, anchor: 1, runCount: 1, runs: [{ n: 1, trigger: 'schedule', dueAt: 1, state: 'done', model: 'claude-haiku-4-5' }] }];
+  await store.commit(state);
+  const old = new SqliteRelayStore(storage, auth).initial as any;
+  expect(old.tenants[0].broker.unattended.settings).toEqual({ reflection: false, bots: { [chief]: { paused: true } } });
+  expect(old.tenants[0].broker.teams.find((team: any) => team.inbox).inbox.routines[0].runs[0]).toEqual({ n: 1, trigger: 'schedule', dueAt: 1, state: 'done', model: 'claude-haiku-4-5' });
+  // The same state as this version writes it.
+  const next = structuredClone(old), settings = next.tenants[0].broker.unattended.settings, box = next.tenants[0].broker.teams.find((team: any) => team.inbox).inbox;
+  settings.backgroundModels = { codex: 'gpt-5-mini', claude: 'claude-haiku-4-5' };
+  settings.bots[chief].model = 'gpt-5-codex';
+  box.routines[0].runs.push({ n: 2, trigger: 'schedule', dueAt: 2, state: 'running', model: 'gpt-5-codex', modelSource: 'bot', flags: ['account model not listed'] },
+    { n: 3, trigger: 'test', dueAt: 3, state: 'running', modelSource: 'fallback', flags: ['no priced model'] });
+  await new SqliteRelayStore(storage, auth).commit(next);
+  const again = new SqliteRelayStore(storage, auth).initial as any, kept = again.tenants[0].broker;
+  expect(kept.unattended.settings).toEqual({ reflection: false, backgroundModels: { codex: 'gpt-5-mini', claude: 'claude-haiku-4-5' }, bots: { [chief]: { paused: true, model: 'gpt-5-codex' } } });
+  expect(kept.teams.find((team: any) => team.inbox).inbox.routines[0].runs).toMatchObject([{ n: 1 }, { modelSource: 'bot', flags: ['account model not listed'] }, { modelSource: 'fallback' }]);
+});

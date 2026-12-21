@@ -857,14 +857,77 @@ describe('the owner turn after local acceptance', () => {
       completedTools: ['update_board'], reply: 'I plan to check Linux.' };
     return { f, review, owner };
   }
+  it.each(['finished', 'failed'] as const)('shows the latest %s worker evidence beside stale board text even without result_turn', async outcome => {
+    const f = fixture();
+    await f.board([{ title: 'Verify the release', status: 'waiting', result: 'Await observer.' },
+      { title: 'Parked', followUp: 'hold' }, { title: 'Later', followUp: f.now() + 90 * MIN }]);
+    await f.broker.hostCall('mac', { action: 'create_sub_session', owner: f.as('chief'), operationId: 'obs', name: 'Observer', prompt: 'Observe.', trackedTaskKeys: [1] });
+    f.settleSubs();
+    const sub = f.subs()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: sub.id, memberId: sub.members[0]!.id, outcome, text: 'Observer exited.' });
+    f.settleSubs();
+    const since = f.now();
+    await f.tick(30 * MIN);
+    const brief = f.triages().at(-1)!.task!.brief;
+    expect(brief).toContain('Await observer.');
+    expect(brief).toContain('Observer exited.');
+    expect(brief).toContain('"outcome":"' + outcome + '"');
+    expect(await f.broker.hostCall('mac', { action: 'board', owner: f.as('chief'), since })).toMatchObject({ items: [], unchanged: 3, pendingVerification: [1] });
+    expect(await f.wake('Verify item 1.')).toEqual({ woke: true });
+    expect(f.inbox().inbox!.board!.items[0]!.status).toBe('waiting');
+  });
+
+  it('retains an unclaimed review while the owner is busy across restart without a board', async () => {
+    const { f, review } = await accepted();
+    await f.broker.hostCall('mac', review);
+    const saved = structuredClone(f.state()), inbox = saved.find(team => team.inbox?.botId === ids.chief)!;
+    delete inbox.inbox!.board;
+    const g = fixture({}, saved, f.now());
+    await g.broker.hostCall('mac', { action: 'poll' });
+    await g.broker.hostCall('mac', { action: 'presence', teamId: inbox.id, memberId: inbox.members[0]!.id, activity: 'busy' });
+    await g.tick(5000);
+    expect(g.triages()).toHaveLength(0);
+    const idle = structuredClone(g.state());
+    idle.find(team => team.inbox?.botId === ids.chief)!.members[0]!.activity = 'idle';
+    const h = fixture({}, idle, g.now());
+    await h.broker.hostCall('mac', { action: 'poll' });
+    await h.tick(30 * MIN);
+    expect(h.triages()).toHaveLength(1);
+    expect(await h.wake('Linux next.')).toEqual({ woke: true });
+    await h.endTriage();
+    h.read();
+    await h.tick(60 * MIN);
+    expect(h.triages()).toHaveLength(1);
+  });
+
+  it('retries a failed check after restart on the regular clock without replaying a wake', async () => {
+    const { f, review } = await accepted();
+    await f.broker.hostCall('mac', review);
+    await f.tick(5000);
+    const check = f.triages()[0]!;
+    await f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: check.id, memberId: check.members[0]!.id, outcome: 'failed' });
+    f.read();
+    const g = fixture({}, structuredClone(f.state()), f.now());
+    await g.broker.hostCall('mac', { action: 'poll' });
+    await g.tick(30 * MIN - 1);
+    expect(g.triages()).toHaveLength(1);
+    await g.tick(1);
+    expect(g.triages().at(-1)!.task!.brief).toContain(review.reply);
+    expect(await g.wake('Verify Linux.')).toEqual({ woke: true });
+    expect(await g.wake('Duplicate')).toEqual({ woke: false });
+  });
+
   it('checks a plan once across restart, delivers a wake and accepts a single real handoff without person input', async () => {
     const { f, review, owner } = await accepted();
     await f.broker.hostCall('mac', review);
     const g = fixture({}, structuredClone(f.state()), f.now());
+    await g.act({ action: 'set_unattended', patch: { backgroundModels: { codex: 'gpt-5' }, bots: { [ids.chief]: { model: 'claude-haiku-4-5' } } } });
     await g.broker.hostCall('mac', { action: 'poll' });
     await g.tick(5000);
     expect(g.triages()).toHaveLength(1);
     expect(g.triages()[0]!.task!.brief).toContain('I plan to check Linux.');
+    expect(g.triages()[0]!.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-6-luna', access: 'read_only' });
+    expect(g.broker.routines(ids.chief).find(item => item.id === 'delegations')!.runs.at(-1)).toMatchObject({ model: 'gpt-6-luna', modelSource: 'routine' });
     expect(await g.wake('Local passed but Linux has no assignment.')).toEqual({ woke: true });
     expect(await g.wake('Duplicate')).toEqual({ woke: false });
     expect(g.wakes()).toHaveLength(1);
@@ -979,4 +1042,71 @@ it('does not price a Codex triage from a Claude owner list when Codex lists no m
   expect(f.triages()).toEqual([]);
   expect(f.work().runs[0]).toMatchObject({ state: 'skipped', reason: 'no cheap model (no model list)' });
   expect(f.broker.unattended.usageOf(ids.chief).today.tokens).toBe(0);
+});
+
+describe('the model of a triage', () => {
+  it('follows the bot\'s override over the account\'s choice, and records which one decided', async () => {
+    const f = fixture({ models: ['claude-opus-4-1', 'claude-haiku-4-5', 'claude-sonnet-4-5'] });
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-sonnet-4-5' }, bots: { [ids.chief]: { model: 'claude-opus-4-1' } } } });
+    await f.legacyBoard(working); await f.tick(5 * MIN);
+    expect(f.triages()[0]!.members[0]).toMatchObject({ access: 'read_only', model: 'claude-opus-4-1' });
+    expect(f.work().runs[0]).toMatchObject({ outcome: 'triage', model: 'claude-opus-4-1', modelSource: 'bot' });
+  });
+
+  it('follows the account\'s choice for the provider when the bot sets none', async () => {
+    const f = fixture({ models: ['claude-opus-4-1', 'claude-haiku-4-5', 'claude-sonnet-4-5'] });
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-sonnet-4-5' } } });
+    await f.legacyBoard(working); await f.tick(5 * MIN);
+    expect(f.work().runs[0]).toMatchObject({ model: 'claude-sonnet-4-5', modelSource: 'account' });
+  });
+
+  it('keeps a configured triage separate from the main turn it woke across terminal receipt retries', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5', 'claude-sonnet-4-5'] });
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-sonnet-4-5' } } });
+    await f.legacyBoard(working);
+    await f.tick(5 * MIN);
+    const team = f.triages()[0]!;
+    expect(team.members[0]!.model).toBe('claude-sonnet-4-5');
+    expect(await f.wake('Stalled.')).toEqual({ woke: true });
+    f.read();
+    const main = () => f.broker.hostCall('mac', { action: 'chain_turn', owner: f.as('chief'), cause: { kind: 'framed' },
+      receipt: { id: 'a'.repeat(64), sequence: 1 }, tokens: 200_000, usage: { model: 'claude-haiku-4-5', input: 200_000, output: 0, cacheCreation: 0, cachedInput: 0 } });
+    const end = () => f.broker.hostCall('mac', { action: 'sub_turn_end', teamId: team.id, memberId: team.members[0]!.id, outcome: 'finished',
+      reportId: 'triage-1', tokens: 100_000, usage: { model: 'claude-sonnet-4-5', input: 100_000, output: 0, cacheCreation: 0, cachedInput: 0 }, text: 'Owner notified.' });
+    await main(); await end(); await end();
+    await expect(main()).resolves.toMatchObject({ duplicate: true });
+    const run = f.work().runs[0]!;
+    expect(run).toMatchObject({ model: 'claude-sonnet-4-5', modelSource: 'account', state: 'done', tokens: 100_000, followOn: { tokens: 200_000, turns: 1 } });
+    expect(run.usd).toBeCloseTo(0.3, 6);
+    expect(run.followOn!.usd).toBeCloseTo(0.2, 6);
+    expect(f.work().usage![0]).toMatchObject({ tokens: 100_000, runs: 1 });
+    expect(f.broker.unattended.usageOf(ids.chief).today).toMatchObject({ tokens: 300_000, turns: 2, usd: 0.5 });
+    expect(f.broker.chains.list().find(chain => chain.id === run.chain)!.usage.tokens).toBe(300_000);
+  });
+
+  it('uses the worker provider account choice for automatic checks under the Codex launch policy', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] });
+    await f.act({ action: 'launch_policy_set', policy: 'codex' });
+    await f.act({ action: 'set_unattended', patch: { backgroundModels: { claude: 'claude-haiku-4-5', codex: 'gpt-5' } } });
+    await f.legacyBoard(working);
+    await f.tick(5 * MIN);
+    expect(f.triages()[0]!.members[0]).toMatchObject({ providerId: 'codex', model: 'gpt-5' });
+    expect(f.work().runs[0]).toMatchObject({ model: 'gpt-5', modelSource: 'account' });
+  });
+
+  it('does not borrow a priced model from the owner when the worker provider has no model list', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5'] });
+    await f.act({ action: 'launch_policy_set', policy: 'codex' });
+    await f.legacyBoard(working);
+    await f.tick(5 * MIN);
+    expect(f.triages()).toHaveLength(0);
+    expect(f.work().runs[0]).toMatchObject({ state: 'skipped', reason: 'no cheap model (no model list)' });
+  });
+
+  it('flags a bot override the Host no longer lists and takes the next rule', async () => {
+    const f = fixture({ models: ['claude-haiku-4-5', 'claude-sonnet-4-5'] });
+    await f.act({ action: 'set_unattended', patch: { bots: { [ids.chief]: { model: 'claude-retired-1' } } } });
+    await f.legacyBoard(working); await f.tick(5 * MIN);
+    expect(f.work().runs[0]).toMatchObject({ model: 'claude-haiku-4-5', modelSource: 'automatic', flags: ['bot model not listed'] });
+  });
 });

@@ -1,5 +1,5 @@
 import { readForkContext } from './fork-context.js';
-import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
+import { routineSessionIdle, TeamRuntime, type TeamRuntimeAccess } from './team.js';
 import { freeMemoryShare, hostLoad, UNSUPPORTED, type JournalRelayMessage, type JournalWarm, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { directoryNativeEffect, directoryOperationId } from './directory-mutation.js';
 import { SessionSuccessionEnrollment } from './session-succession-enrollment.js';
@@ -569,6 +569,10 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
     supportedProviders: () => providers.all().filter(({ adapter }) => options.providerEnabled?.(adapter.descriptor.providerId) !== false
       && adapter.descriptor.sessionExtensions?.instructions && adapter.descriptor.sessionExtensions?.tools).map(({ adapter }) => adapter.descriptor.providerId),
     liveSnapshot: (providerId, nativeSessionId) => { const binding = sessions.byNative(providerId, nativeSessionId); return binding ? liveAgent(binding.agentId)?.snapshot().payload : undefined; },
+    routineIdle: ref => routineSessionIdle(ref, () => {
+      const binding = sessions.byNative(ref.providerId, ref.nativeSessionId), agent = binding && liveAgent(binding.agentId);
+      return agent ? { agent, session: ledger.attachmentOf(agent)?.session } : undefined;
+    }),
     resident: sessions.resident,
     // The directory carries the Host's execution policy, so a workspace outside it is refused here as an open would be.
     async workspace(providerId, nativeSessionId) {
@@ -625,7 +629,7 @@ export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentH
   const workInFlight = workFile ? new WorkInFlight({ read: () => readFile(workFile, 'utf8').catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }),
     write: async text => { await mkdir(options.team!.stateDirectory, { recursive: true, mode: 0o700 }); await atomicWriteFile(workFile, text); } }) : undefined;
   const workerSupport: BotTools | undefined = options.team?.request ? new BotTools({ request: options.team.request, ...(workInFlight ? { work: workInFlight } : {}), restartReported: () => { void team?.tick().catch(() => undefined); },
-    running: ref => !!automationAccess.liveSnapshot!(ref.providerId, ref.nativeSessionId)?.activeTurn, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), reportTurn: (call, native) => team!.reportTurn(call, native), reportChain: async (call, native) => { await team!.ready; await team!.chainReports.enqueue(call, native); }, ownWorktree: ref => team?.ownWorktree(ref),
+    running: ref => !!automationAccess.liveSnapshot!(ref.providerId, ref.nativeSessionId)?.activeTurn, ...(options.sessionCallers?.skills && options.sessionCallers.skillLibrary ? { library: (skills: readonly LibrarySkill[]) => syncSkillLibrary(options.sessionCallers!.skills!, skills).then(() => undefined) } : {}), tasks: () => options.team?.tasks?.() === true, answering: ref => team?.answering(ref) === true, workerSeat: ref => team?.workerSeat(ref), reportTurn: (call, native) => team!.reportTurn(call, native), reportChain: async (call, native) => { await team!.ready; await team!.chainReports.enqueue(call, native); }, reportRoutine: (ref, turn) => team!.reportRoutine(ref, turn), ownWorktree: ref => team?.ownWorktree(ref),
     approvalRefused: ({ ref, ...note }) => { options.onApprovalRefused?.(note); observability?.captureApprovalRefused(ref, note); },
     takesTools: ref => {
       const binding = sessions.byNative(ref.providerId, ref.nativeSessionId);

@@ -273,6 +273,7 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.background.completed': '已完成',
   'timeline.background.failed': '失败',
   'timeline.background.stopped': '已停止',
+  'timeline.background.seconds': '{count} 秒',
   'timeline.background.minutes': '{count} 分钟',
   'timeline.background.kind.command': '命令',
   'timeline.background.kind.monitor': '监视',

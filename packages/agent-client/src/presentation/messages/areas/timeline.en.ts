@@ -273,6 +273,7 @@ export const timeline = {
   'timeline.background.completed': 'Finished',
   'timeline.background.failed': 'Failed',
   'timeline.background.stopped': 'Stopped',
+  'timeline.background.seconds': '{count} s',
   'timeline.background.minutes': '{count} min',
   'timeline.background.kind.command': 'Command',
   'timeline.background.kind.monitor': 'Monitor',

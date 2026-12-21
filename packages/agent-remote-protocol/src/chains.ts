@@ -118,7 +118,9 @@ export const ChainAction = Type.Union([
     timeZone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })), paused: Type.Optional(Type.Boolean()), reflection: Type.Optional(Type.Boolean()), absenceDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 365 })),
     budget: Type.Optional(Type.Union([UnattendedBudget, Type.Null()])), defaultPrice: Type.Optional(Type.Union([ModelRates, Type.Null()])),
     prices: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 256 }), Type.Union([ModelRates, Type.Null()]), { maxProperties: 50 })),
-    bots: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Object({ paused: Type.Optional(Type.Boolean()), budget: Type.Optional(Type.Union([UnattendedBudget, Type.Null()])) }, object), { maxProperties: 50 })),
+    bots: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Object({ paused: Type.Optional(Type.Boolean()), budget: Type.Optional(Type.Union([UnattendedBudget, Type.Null()])),
+      model: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()])) }, object), { maxProperties: 50 })),
+    backgroundModels: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 128 }), Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()]), { maxProperties: 20 })),
     allowMoreToday: Type.Optional(Type.Number({ minimum: 0, maximum: 1_000_000 })) }, object) }, object),
   Type.Object({ action: Type.Literal('routine_pause'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }), paused: Type.Boolean() }, object),
   Type.Object({ action: Type.Literal('routine_delete'), botId: BotId, name: Type.String({ minLength: 1, maxLength: 60 }) }, object),
@@ -130,6 +132,15 @@ export const ChainAction = Type.Union([
 export type ChainAction = Static<typeof ChainAction>;
 export const isChainAction = (value: unknown): value is ChainAction => Value.Check(ChainAction, value);
 /**
+ * The background model of one provider as the Hosts list it: the options with the cost of a reference run, the model automatic would choose, and why there is none
+ * (`no priced model`, `no model list`), and what the account's setting resolves to. `label` is the provider's name as its Host declares it; `listed` is false while no Host has said what the provider offers.
+ */
+export interface BackgroundModelChoices {
+  label?: string; listed: boolean; models: Array<{ value: string; usd?: number }>; automatic?: string; flag?: 'no priced model' | 'no model list';
+  /** What the account's setting resolves to for this provider now (no bot or routine choice applied): the model or none (the bot's own), why, and what was skipped. */
+  resolved: { model?: string; source: 'account' | 'automatic' | 'fallback'; flags?: string[] };
+}
+/**
  * What the person sees of unattended work: the settings, today's and the month's usage by bot, the provider limits that stand, the scopes
  * that reached a cap (`account` or a bot id, for `day` or `month`), and the models priced by the default price.
  */
@@ -137,6 +148,10 @@ export interface UnattendedView {
   settings: UnattendedSettings; timeZone: string; day: string;
   today: { usd: number; bots: Record<string, UsageDay> }; month: { usd: number; bots: Record<string, UsageDay> };
   limits: Array<{ provider: string; resetsAt?: number }>; tripped: Array<{ scope: string; period: 'day' | 'month' }>; unpriced: string[]; absent?: true;
+  /** What each provider of the account's bots offers for background work, by provider id. */
+  backgroundModels?: Record<string, BackgroundModelChoices>;
+  /** When present, background sub-sessions run on this provider regardless of the owner. */
+  workerProvider?: string;
 }
 /** The audit's view: the account's chains, newest first, the names of their bots, and which standing bots are paused. */
 export interface ChainView { chains: BotChain[]; names: Record<string, string>; paused: string[]; thresholds: ChainThresholds; routines?: Record<string, Routine[]>; unattended?: UnattendedView; library?: LibraryView;

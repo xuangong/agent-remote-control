@@ -1,3 +1,4 @@
+import { bindUpdate } from './team-update.js';
 import { isHostProviderChange, isHostProviderExecutableChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import { controllerReleases } from './controller-releases.js';
 import { SharingError } from './host-sharing.js';
@@ -21,7 +22,7 @@ import { type Succession } from './succession-service.js';
  * Ports: access, brokerState, rpc, successionAction, options. It keeps no state of its own beyond what is said above.
  */
 export interface ControllerRoutesPorts {
-  options: Pick<HostBrokerOptions, 'controllerReleases'>;
+  options: Pick<HostBrokerOptions, 'controllerReleases' | 'now'>;
   access: Access;
   brokerState: BrokerState;
   rpc: HostSession['rpc'];
@@ -84,6 +85,8 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
         const target = release && controllerUpdateTarget(release, host.controller, bridge);
         if (!target || input.version !== target.version
           || typeof input.operationId !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(input.operationId)) return json(409, { error: 'Refresh the Controller release and Host list before confirming this update.' });
+        requireOwner(principal(context));
+        await bindUpdate(brokerState, host, target, input.operationId, options.now ?? Date.now);
         body = JSON.stringify({ version: target.version, operationId: input.operationId });
       }
       const result = await rpc(host, request.method as 'GET' | 'POST', '/remote/controller-update', undefined, body);

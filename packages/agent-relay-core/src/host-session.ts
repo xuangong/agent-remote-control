@@ -1,3 +1,4 @@
+import { createUpdateObserver } from './team-update.js';
 import { TeamBroker } from './teams.js';
 import { committed } from './drafts.js';
 import { sessionIdentityMessage } from './session-identity.js';
@@ -114,6 +115,10 @@ export function createHostSession(ports: HostSessionPorts) {
   const { receiveSessionStates } = views;
   const setTimeout = scheduler.setTimeout.bind(scheduler);
   const clearTimeout = scheduler.clearTimeout.bind(scheduler);
+  const observeUpdate = createUpdateObserver(brokerState, host => rpc(host, 'GET', '/remote/controller-update', undefined, undefined, true));
+  function checkUpdate(host: Host) {
+    void observeUpdate(host).catch(() => { /* A missing receipt keeps the drain. Retry on a healthy heartbeat. */ });
+  }
   const legs = createRequestLegs({ now });
   const uplinkCleanups = new Map<RelaySocket, () => void>();
   function notifySessionStates() {
@@ -278,6 +283,7 @@ export function createHostSession(ports: HostSessionPorts) {
       host.endProgram = maintenanceRequested && endProgramRequested ? true : undefined;
       if (statesRequested) host.sessionStates ??= { states: new Map() };
       notifySessionStates();
+      checkUpdate(host);
       try { hostReady?.(host); } catch { /* What follows a registration never fails it. */ }
       try { presenceChanged?.(host); } catch { /* Presence never fails a registration. */ }
       if (!heartbeatStarted) {
@@ -425,7 +431,7 @@ export function createHostSession(ports: HostSessionPorts) {
         });
         send(currentHost, { uplinkVersion: 2, type: 'uninstall_recorded', requestId: message.requestId, uninstalledAt });
       } else if (message.type === 'heartbeat_ack') {
-        if (pendingNonce === message.nonce) { clearTimeout(heartbeatDeadline); pendingNonce = undefined; missedBeats = 0; lastHeartbeatAck=now(); }
+        if (pendingNonce === message.nonce) { clearTimeout(heartbeatDeadline); pendingNonce = undefined; missedBeats = 0; lastHeartbeatAck=now(); checkUpdate(host); }
       } else if (message.type === 'outbox_request') {
         if (host.outbox !== 1 || !options.outbox) return closeConnection(1008, 'The outbox was not acknowledged');
         const current = host, generation = host.generation;

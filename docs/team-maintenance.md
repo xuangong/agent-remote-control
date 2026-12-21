@@ -29,6 +29,21 @@ If the owner explicitly accepts interruption, keep the initial whole-Host drain 
 
 After independently verifying that the updated Host has registered with the published full revision and its installation still matches, read the maintenance inventory. For an initial whole-Host drain without a prior pin, the owner can POST `{"action":"resume_updated","generation":1,"targetRevision":"APPROVED_FULL_COMMIT","acceptInterruption":true}` with the observed generation and verified revision. This resumes queued work and new input and pins the revision. It preserves disputed outcomes for reconciliation and does not mark a claim settled or replay a terminal. Re-read the inventory to confirm the open phase, incremented generation, matching pin and no fence. A partial drain, registration conflict, prior pin, fence or absent or mismatched live revision requires separate reconciliation.
 
+### Optional automatic admission for returning installations
+
+Before requesting the update, the owner may authorize a specific release for each reviewed installation, including an offline one. Use the original first-load plan and the published Controller manifest. Read the inventory and POST to `/v1/remote/teams/maintenance/HOST_ID` only for the reviewed whole-Host drain at generation 1. Substitute the installation digest from the plan, the exact version and the full revision.
+
+```json
+{"action":"authorize_update","generation":1,"installation":"INSTALLATION_SHA256","version":"0.3.64","targetRevision":"APPROVED_FULL_COMMIT","acceptInterruption":true}
+```
+
+1. Read back `drain` generation 2 and compare `approval` to the plan. The authorization survives a Relay restart. It sends no command, and an offline Host stays offline.
+2. When the Host returns, use the ordinary owner update through the Relay with a fresh operation ID. The Relay matches the published update target and durably adds `approval.operation` before forwarding that one request. Read back generation 3. If the request is uncertain, inspect the recorded operation and Controller status. A different target, a bridge or a second attempt requires separate review.
+3. On registration and heartbeat the Relay checks the same installation and live full version and reads the Controller status. Only success for the recorded operation and version with an update timestamp later than the request qualifies. Missing evidence, a clock behind the Relay, or a local update outside the owner route leaves the drain in place. No update or disputed work is retried.
+4. Read back generation 4, `open`, the approved revision, `fenced: false`, no held seats and the matching `completedUpdate.operation.id`. Ordinary queued work can resume. Preserve disputed receipts and accounting evidence separately.
+
+To withdraw a pending authorization, POST `{"action":"revoke_update","generation":3}` with the observed generation (2 or 3). This advances the generation and keeps the whole Host drained. It cannot stop an update already requested. Verify the resulting inventory before any manual recovery. Later maintenance does not inherit this authorization.
+
 ## Delivery recovery across upgrades and rollback
 
 Keep writers isolated during mixed-version operation. Full polling works with an older peer, but recovery from a lost claim reply requires both the Relay and the Controller to support repeated claims. Verify this for the recovery build as well before restoring delivery.

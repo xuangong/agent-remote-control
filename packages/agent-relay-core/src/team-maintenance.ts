@@ -4,6 +4,7 @@ import { MISSING_MAIN_REPORT, routineRunChain } from '@orchardworks/agent-remote
 import { goalChainId } from './chains.js';
 import type { BrokerState } from './broker-state.js';
 import { BrokerError } from './broker-types.js';
+import { selected, validApproval, type UpdateApproval } from './team-update.js';
 import { unresolvedTeamDelivery } from './team-delivery.js';
 
 export interface TeamHold {
@@ -13,6 +14,8 @@ export interface TeamHold {
   seats?: string[];
   revision?: string;
   source?: string;
+  approval?: UpdateApproval;
+  completedUpdate?: Required<UpdateApproval>;
 }
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const revision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
@@ -21,6 +24,10 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
     && /^[a-zA-Z0-9_-]{1,128}$/.test(item.hostId) && Number.isSafeInteger(item.generation) && item.generation > 0
     && ['open', 'drain', 'fenced'].includes(item.phase) && (item.revision === undefined || revision(item.revision))
     && (item.source === undefined || item.phase === 'fenced' && revision(item.source))
+    && (item.approval === undefined || (validApproval(item.approval) && item.phase === 'drain' && !item.seats && !item.revision
+      && item.generation === (item.approval.operation ? 3 : 2)))
+    && (item.completedUpdate === undefined || (validApproval(item.completedUpdate) && item.completedUpdate.operation
+      && item.phase === 'open' && item.generation === 4 && item.revision === item.completedUpdate.revision))
     && (item.seats === undefined || item.phase === 'drain' && Array.isArray(item.seats) && item.seats.length > 0 && item.seats.length <= 128 && item.seats.every(hash)))
     && new Set(value.map(item => item.hostId)).size === value.length;
 }
@@ -88,6 +95,8 @@ export function inventory(state: BrokerState, hostId: string) {
   const ledger = Object.entries(state.unattended?.ledger ?? {}).flatMap(([day, rows]) =>
     Object.entries(rows).filter(([bot]) => bots.has(bot)).map(([bot, usage]) => ({ day, bot, usage })));
   return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
+    ...(hold?.approval ? { approval: hold.approval } : {}),
+    ...(hold?.completedUpdate ? { completedUpdate: hold.completedUpdate } : {}),
     fenced: fenced(state, hostId), seats };
 }
 
@@ -100,7 +109,16 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
     const conflict = () => new BrokerError(409, 'maintenance_conflict', 'Refresh the writer inventory and verify its drain and revision.');
     if (!host || generation !== current.generation) throw conflict();
     const next: TeamHold = { hostId, generation: current.generation + 1, phase: 'drain', revision: current.revision };
-    if (action === 'drain' && current.phase === 'open' && !current.fenced) {
+    if (action === 'authorize_update') {
+      const { installation, version } = input as Record<string, unknown>;
+      const approval = { installation, version, revision: targetRevision };
+      if (generation !== 1 || current.phase !== 'drain' || current.fenced || current.revision || acceptInterruption !== true
+        || state.teamHolds.find(item => item.hostId === hostId)?.seats || !validApproval(approval)
+        || !selected(state, host, approval)) throw conflict();
+      next.approval = approval;
+    } else if (action === 'revoke_update' && current.approval) {
+      // Keep the whole Host drained. A late receipt cannot reopen a subsequent maintenance window.
+    } else if (action === 'drain' && current.phase === 'open' && !current.fenced) {
       if (seats !== undefined) {
         if (!Array.isArray(seats) || !seats.length || seats.length > 128 || !seats.every(key => hash(key) && current.seats.some(seat => seat.key === key))) throw conflict();
         next.seats = [...seats];

@@ -8,6 +8,14 @@ New workers record the newly created session in the same seat file as their bind
 
 The Codex adapter reads the matching thread's rollout without resuming a session. It requires a stable, complete history of terminal IDs with nondecreasing session counters and an unambiguous split of input, cached reads, cache writes and output. Unreadable or changing files, files larger than 32 MiB, forks, compaction, unfinished turns and resets cannot establish a baseline. Previously saved native report identities, after the outgoing FIFO drains, can prove the acknowledged prefix. Pending reports must match the remaining native turns in order. A verified baseline and the newly calculated outgoing FIFO are saved together before any delivery. A late old terminal with the same identity adds nothing.
 
+## Recovering an answer after an upgrade
+
+A restarting Controller checks an ordinary Codex assignment before resuming it. A stable rollout ending in a completed turn with one matching input and a final answer can restore the result even when the earlier Controller kept no terminal report. The original installation, thread and started assignment must match at the Relay. A changed assignment, a pending new delivery, a missing receipt, conflicting inputs, a fork or an incomplete history cannot establish completion. Goals, routine runs, worktree patches and known background work keep their existing settlement rules.
+
+The Controller saves the recovered report before transmission and retries its original ID on a lost reply. A verified prefix permits one normal charge for the increase. Otherwise the result goes out without usage and the worker retains **pendingUsageId**. The Relay receipt for this result proves delivery only. Keep the worker isolated until independent records prove the charge for that exact terminal. A person chain has no unattended charge. Never fill in an unattended increment for it or use a previous chain total to force a match. When the evidence format cannot prove the charge, leave the hold in place.
+
+Deploy the Relay with support for `sub_turn_end.recovery` first. Keep a compatible Controller and Relay during rollback while recovered reports or usage checks are outstanding. Older Controllers cannot read a queued report with the recovery field and do not enforce the pending usage ID.
+
 ## When the old writer did not keep identities
 
 0.3.63 kept no receipt linking each native terminal to the two ledgers. Native counters alone cannot prove that accounting succeeded. Never construct evidence by copying native totals into ledger fields. If the ledger changes are not independently attributable, keep the seat on hold. Do not estimate from the account total, send a probe turn, recreate the worker, clear its state or alter historical usage.

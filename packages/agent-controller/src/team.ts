@@ -1,5 +1,5 @@
 import { ChainReports } from './chain-reports.js';
-import { advances, fields, recoverUsage, validCounter } from './turn-counters.js';
+import { advances, fields, recoverUsage, reportIdentity, validCounter } from './turn-counters.js';
 import type { AgentTurnCounter, AgentSession } from '@orchardworks/agent-provider-sdk';
 import type { NativeTurn } from './session-core/chain-turns.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -90,6 +90,8 @@ interface LocalSeat { seat: TeamSeat; creation: 'dispatching' | 'ready' | 'unkno
   /** A fresh worker starts from zero. Older seats must prove a baseline before another budget decision. */
   usageSession?: string;
   heldReports?: SubTurn[];
+  /** Result delivered separately. Its charge needs independent proof even after a late native event. */
+  pendingUsageId?: string;
   /** Native identities survive acknowledgement. The session counter advances with the durable queue, never on a retry. */
   reportedTurns?: string[];
   counter?: { session: string; tokens: number; parts: NonNullable<NativeTurn['cumulative']>['parts'] };
@@ -230,6 +232,7 @@ export class TeamRuntime implements SessionRole {
     }
     if (!Array.isArray(this.records) || this.records.length > 384 || this.records.some(record => !record || !isTeamSeat(record.seat) || record.creation === 'ready' && !record.seat.member.nativeSessionId || !record.receipts || typeof record.receipts !== 'object' || Array.isArray(record.receipts) || Object.values(record.receipts).some(receipt => !receipt || typeof receipt.text !== 'string' || !['dispatching','accepted','rejected','unknown'].includes(receipt.status) || receipt.acceptance !== undefined && !['started','queued','handled'].includes(receipt.acceptance) || receipt.resolvedTarget !== undefined && (!isNativeSessionRef(receipt.resolvedTarget) || receipt.resolvedTarget.controllerId !== this.access.controllerId)) || !['dispatching','ready','unknown'].includes(record.creation))) throw new Error('Invalid saved Team bindings.');
     for (const record of this.records) {
+      if (record.pendingUsageId !== undefined && (typeof record.pendingUsageId !== 'string' || !/^[a-f0-9]{64}$/.test(record.pendingUsageId))) this.invalidUsage.add(record);
       if (record.reportedTurns !== undefined && (!Array.isArray(record.reportedTurns) || record.reportedTurns.some(id => typeof id !== 'string' || !id || id.length > 256))) throw new Error('Invalid saved native turn ids.');
       if (record.counter && (typeof record.counter.session !== 'string' || !Number.isSafeInteger(record.counter.tokens) || !record.counter.parts || Object.values(record.counter.parts).some(value => !Number.isSafeInteger(value)))) this.invalidUsage.add(record);
       if (record.heldReports !== undefined && (!Array.isArray(record.heldReports) || record.heldReports.some(report =>
@@ -340,7 +343,7 @@ export class TeamRuntime implements SessionRole {
   private needsUsage(r: LocalSeat): boolean {
     const { member, task } = r.seat;
     return this.invalidUsage.has(r) || !!task && member.role === 'leader' && member.providerId === 'codex' &&
-      (!!r.heldReports?.length || !member.nativeSessionId || (r.counter?.session ?? r.usageSession) !== member.nativeSessionId ||
+      (!!r.pendingUsageId || !!r.heldReports?.length || !member.nativeSessionId || (r.counter?.session ?? r.usageSession) !== member.nativeSessionId ||
         !!r.counter && !validCounter(r.counter));
   }
   /** Only this seat waits on a failed counter write. Its reports cannot escape until the entire FIFO is durable. */
@@ -366,6 +369,7 @@ export class TeamRuntime implements SessionRole {
       const m = record.seat.member;
       const currentStep = 'Worker paused for usage verification. Check native counters and usage-reconciliation.json. Retrying automatically.';
       console.warn(currentStep, record.seat.teamId, m.id);
+      if (record.pendingUsageId) return; // The result already records the unresolved charge.
       void this.request({ action: 'sub_update', owner: { providerId: m.providerId, nativeSessionId: m.nativeSessionId! },
         currentStep, notice: 'blocked' }).catch(() => undefined);
     }).finally(() => this.checking.delete(record));
@@ -390,6 +394,7 @@ export class TeamRuntime implements SessionRole {
     const recovered = await recoverUsage(this.directory, this.access.controllerId, record.seat, history, record.reportedTurns ?? [],
       pending.map(r => r.reportId!), record.counter);
     if (!recovered || this.closed || (record.heldReports?.length ?? 0) !== pending.length || !this.records.includes(record)) return false;
+    if (record.pendingUsageId && !recovered.accepted.includes(record.pendingUsageId)) return false;
     this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
     const draft = { ...record, counter: recovered.counter, reportedTurns: recovered.accepted, reports: [] as SubTurn[] };
     for (const report of pending) {
@@ -400,8 +405,79 @@ export class TeamRuntime implements SessionRole {
     record.counter = draft.counter;
     record.reportedTurns = draft.reportedTurns;
     if (draft.reports.length) record.reports = draft.reports;
-    delete record.heldReports;
+    delete record.heldReports; delete record.pendingUsageId;
     await this.saveUsage(record);
+    return true;
+  }
+  private readonly inspected = new WeakSet<LocalSeat>();
+  private readonly inspecting = new Set<LocalSeat>();
+  /** A slow native history read holds only its seat. Reread the Relay on the next tick before considering a resume. */
+  private inspectingCompletion(record: LocalSeat, team: Team, key: string): boolean {
+    if (this.inspecting.has(record)) return true;
+    if (this.inspected.has(record) || !this.access.turnCounters || record.seat.member.providerId !== 'codex' ||
+        team.task?.state !== 'working' || team.task.goal || team.task.background || !Object.keys(record.receipts).length ||
+        record.reports?.length || this.unsaved.has(record) || this.checking.has(record)) return false;
+    if (this.inspecting.size >= 2) return true;
+    this.inspecting.add(record);
+    void this.recoverCompletion(record, team).then(recovered => {
+      if (recovered) this.unconfirmed.delete(key);
+      else this.inspected.add(record);
+    }).catch(() => {
+      // An acknowledgement can be lost after commit. Only the durable FIFO retries that report.
+      if (record.reports?.length) this.inspected.add(record);
+    }).finally(() => this.inspecting.delete(record));
+    return true;
+  }
+  /** Recover a missed terminal without opening the thread. Never infer payment from a native completion. */
+  private async recoverCompletion(record: LocalSeat, team: Team): Promise<boolean> {
+    const item = team.task, m = record.seat.member, session = m.nativeSessionId!;
+    if (!item?.lastWork ||
+        item.review || item.triage || item.quiet || item.startedBy === 'person' || record.worktree ||
+        item.result && item.result.at >= item.lastWork.at || this.invalidUsage.has(record) || this.unsaved.has(record) ||
+        record.reports?.length || team.messages.some(message => message.to === m.id && ['queued', 'dispatching', 'unknown'].includes(message.status))) return false;
+    const target = this.anchor(record.seat);
+    const receipts = Object.entries(record.receipts);
+    if (receipts.some(([, r]) => r.status === 'unknown' || r.status === 'dispatching' ||
+        r.status === 'accepted' && !['started', 'handled'].includes(r.acceptance ?? ''))) return false;
+    const active = () => {
+      const state = this.access.liveSnapshot?.(m.providerId, session);
+      return state && (state.activeTurn || state.pendingInteractions.length);
+    };
+    if (active() || nativeSessionRefKey(this.access.sessionRouting.resolve(target).target) !== nativeSessionRefKey(target)) return false;
+    const history = await this.access.turnCounters?.('codex', session);
+    const last = history?.at(-1), completed = last?.completion;
+    if (!history || !last || !completed || !completed.text.trim() || !validCounter(last) || active() || this.closed || !this.records.includes(record) ||
+        record.reports?.length || this.unsaved.has(record)) return false;
+    const matches = receipts.filter(([, r]) => r.text === completed.input);
+    if (matches.length !== 1 || history.some(turn => turn !== last && turn.completion?.input === completed.input)) return false;
+    const [messageId, receipt] = matches[0]!;
+    if (receipt.status !== 'accepted' || receipt.acceptance !== 'started' || !receipt.resolvedTarget ||
+        nativeSessionRefKey(receipt.resolvedTarget) !== nativeSessionRefKey(target)) return false;
+    const identity = (turn: AgentTurnCounter) => reportIdentity(team.id, m.id, 'codex', session, turn.id);
+    const reportId = identity(last);
+    if ((record.pendingUsageId && record.pendingUsageId !== reportId) || record.reportedTurns?.includes(reportId) || record.heldReports?.some(report =>
+        report.reportId !== reportId || report.background || report.outcome !== 'finished')) return false;
+    this.access.sessionRouting.assertCurrent(target, target);
+    const before = history.at(-2), known = record.reportedTurns ?? [];
+    const verified = !this.needsUsage(record) && known.length === history.length - 1 &&
+      known.every((id, i) => id === identity(history[i]!)) && (before ? record.counter?.session === session &&
+        advances(before, record.counter) && advances(record.counter, before) && advances(before, last) :
+        !record.counter && record.usageSession === session);
+    const call: SubTurn = { action: 'sub_turn_end', teamId: team.id, memberId: m.id, reportId, outcome: 'finished',
+      text: completed.text.slice(0, TASK_SUMMARY_LIMIT), cause: { kind: 'framed' },
+      recovery: { messageId, target, ...(!verified ? { usagePending: true } : {}) } };
+    if (verified) {
+      call.tokens = last.tokens;
+      call.usage = { ...last.parts, ...(completed.model ? { model: completed.model } : {}) };
+      await this.reportTurn(call, { session, id: last.id, cumulative: { tokens: last.tokens, parts: last.parts } });
+    } else {
+      // Save the fence first. Neither this send nor its retry advances the accounting cursor.
+      if (!isTeamHostCall(call)) throw new Error('Invalid recovered sub-session report.');
+      record.pendingUsageId = reportId;
+      record.reports = [call];
+      await this.saveUsage(record);
+      await this.flushReports(record);
+    }
     return true;
   }
   private stageReport(record: LocalSeat, call: SubTurn, counter?: LocalSeat['counter']) {
@@ -815,6 +891,8 @@ export class TeamRuntime implements SessionRole {
         if (!member.nativeSessionId) continue;
         if (member.interrupt !== undefined && member.interrupt !== record.interrupted) await this.interrupt(record, member.interrupt).catch(() => undefined);
         if (member.stopAll && member.stopAll.at !== record.stoppedAll) await this.stopAll(record, team.id, member.id, member.stopAll).catch(() => undefined);
+        const restartKey = `${team.id}:${member.id}`;
+        if (this.unconfirmed.has(restartKey) && this.inspectingCompletion(record, team, restartKey)) continue;
         if (this.unsaved.has(record) || this.needsUsage(record)) {
           // A live native goal may otherwise continue autonomously after a counter regression.
           const held = this.leases.get(`${team.id}:${member.id}`);
@@ -883,7 +961,11 @@ export class TeamRuntime implements SessionRole {
           this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target);
           retained.add(leaseKey); const lease = held.lease;
           if (record.reports?.length || this.needsUsage(record) || this.unsaved.has(record)) continue;
-          if (this.unconfirmed.has(leaseKey)) await this.confirmRestart(leaseKey, team, member.id, lease);
+          if (this.unconfirmed.has(leaseKey)) {
+            // Preserve the unknown effect for settlement below. It must never trigger an automatic resume.
+            if (Object.values(record.receipts).some(r => r.status === 'unknown' || r.status === 'dispatching')) this.unconfirmed.delete(leaseKey);
+            else await this.confirmRestart(leaseKey, team, member.id, lease);
+          }
           if (record.seat.task && member.role === 'leader') await this.syncGoal(record, team, lease).catch(() => undefined);
           // A task worker that was just given input may not show its turn yet: its presence waits for the next poll, so an ended turn is never inferred from it.
           let dispatched = false;
@@ -937,7 +1019,7 @@ export class TeamRuntime implements SessionRole {
       || message.status === 'accepted' && !['started', 'handled'].includes(message.acceptance ?? '')));
     const forgotten = new Set<LocalSeat>(), cancelled = new Set<LocalSeat>(), now = Date.now();
     for (const record of this.records) {
-      if (record.heldReports?.length || record.reports?.length || this.unsaved.has(record) || this.invalidUsage.has(record)) continue;
+      if (record.pendingUsageId || record.heldReports?.length || record.reports?.length || this.unsaved.has(record) || this.invalidUsage.has(record)) continue;
       if (record.seat.inbox && Object.values(record.receipts).some(receipt => receipt.routine?.terminal)) continue;
       // A retired inbox disappears from polls after the last claim settles. Keep its evidence until then.
       if (record.seat.inbox && Object.values(record.receipts).some(receipt => receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? ''))) continue;

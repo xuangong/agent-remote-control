@@ -222,6 +222,8 @@ export function resolveAgentNativePrefixCapability(adapter: { readonly nativePre
 }
 
 export interface AgentTurnCounter {
+  /** A single unambiguous input and its native final answer. Local recovery only. */
+  completion?: { input: string; text: string; model?: string };
   id: string;
   tokens: number;
   parts: { input: number; cachedInput: number; cacheCreation: number; output: number };

@@ -34,3 +34,19 @@ it('requires adjacent terminal evidence for the first live turn after reconnect'
   expect(pair([...first, ...next, ...next])).toBeUndefined();
   expect(pair([...first, ...next, event('thread_rolled_back', {})])).toBeUndefined();
 });
+
+it('only associates a native final answer with a single input to that completed turn', () => {
+  const input = event('user_message', { message: 'Check.' });
+  const read = (messages: object[], type = 'task_complete') => terminalCounters(log([header, first[0]!,
+    { type: 'turn_context', payload: { turn_id: 'a', model: 'gpt-5' } }, ...messages, first[1]!,
+    event(type, { turn_id: 'a', last_agent_message: 'Done.' })]), 's')?.[0]?.completion;
+  expect(read([input])).toEqual({ input: 'Check.', text: 'Done.', model: 'gpt-5' });
+  const item = { type: 'UserMessage', content: [{ type: 'text', text: 'Check.' }] };
+  const completed = (thread_id: string) => event('item_completed', { thread_id, turn_id: 'a', item });
+  expect(read([completed('s')])).toEqual(read([input]));
+  expect(read([completed('other')])).toBeUndefined();
+  expect(read([input, input])).toBeUndefined();
+  expect(read([input], 'turn_aborted')).toBeUndefined();
+  expect(read([])).toBeUndefined();
+  expect(read([event('user_message', { message: 'Check.', turn_id: 'other' })])).toBeUndefined();
+});

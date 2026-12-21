@@ -334,6 +334,23 @@ describe('bot inbox handoff', () => {
     expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 8 }] });
   });
 
+  it('requires a new observation after a handoff even when key, version and item content survived', async () => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    await f.call({ action: 'update_board', items: [{ title: 'Canvas', status: 'working' }] });
+    const read = () => f.call({ action: 'board', item: 1 }) as Promise<{ ifCurrent: string }>;
+    const finish = (ifCurrent: string) => f.call({ action: 'update_board', items: [{ key: 1, version: 1, status: 'done', ifCurrent }] });
+    const before = await read();
+    f.binding.nativeSessionId = 'next';
+    await f.poll();
+    const state = structuredClone(f.inboxes());
+    await expect(finish(before.ifCurrent)).rejects.toThrow('Board or item changed');
+    expect(f.inboxes()).toEqual(state);
+    const after = await read();
+    expect(after.ifCurrent).not.toBe(before.ifCurrent);
+    expect(await finish(after.ifCurrent)).toMatchObject({ items: [{ key: 1, version: 2 }] });
+  });
+
   it.each(['complete', 'orphaned', 'merged'])('closes only current work when the previous family is %s', async history => {
     const f = fixture('Watch the release.');
     await f.poll();
@@ -351,7 +368,9 @@ describe('bot inbox handoff', () => {
     f.seed(old);
     const previous = structuredClone(old.inbox!.board);
     await f.poll();
-    await f.call({ action: 'update_board', items: [{ key: 5, version: 7, status: 'done' }] });
+    const { ifCurrent } = await f.call({ action: 'board', item: 5 }) as { ifCurrent: string };
+    expect(ifCurrent).toMatch(/^[0-9a-f]{64}$/);
+    await f.call({ action: 'update_board', items: [{ key: 5, version: 7, status: 'done', ifCurrent }] });
     await f.poll();
     const [retired, live] = f.inboxes().map(team => team.inbox!.board);
     expect(retired).toEqual(previous);

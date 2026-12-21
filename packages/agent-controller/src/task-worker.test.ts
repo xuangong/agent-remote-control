@@ -401,6 +401,10 @@ describe('the main session\'s task tools', () => {
     // The tool schemas refuse what the Relay would: a write without anything to write, an unknown status or link kind.
     const schema = (name: string) => tools.find(item => item.name === name)!.inputSchema as { properties: Record<string, any> };
     expect(schema('update_board').properties.items.items.properties.status.enum).toEqual(['open', 'working', 'waiting', 'done', 'cancelled']);
+    const guarded = { key: 5, version: 7, status: 'done', ifCurrent: 'a'.repeat(64) };
+    expect(schema('update_board').properties.items.items.properties.ifCurrent.type).toBe('string');
+    await tool(tools, 'update_board').execute({ items: [guarded] });
+    expect(calls.at(-1)).toEqual({ action: 'update_board', owner, items: [guarded] });
     expect(schema('update_board').properties.items.items.properties.links.items.properties.kind.enum).toContain('pr');
     expect(schema('message').properties.item).toEqual({ type: 'integer', minimum: 1 });
   });

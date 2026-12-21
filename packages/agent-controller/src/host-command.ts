@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { HOST_NAME_LIMIT, normalizeHostName, normalizeHostNote } from '@orchardworks/agent-remote-protocol';
 import { isAbsolute, join, resolve } from 'node:path';
+import { needsLocalOwner } from './local-owner.js';
 import { commandChannel, type CommandAnswer, type ManagementAccess } from './command-client.js';
 import { CliError, EXIT_OK, operationId, operationUuid, parseOptions, printError, printResult, usage } from './command-output.js';
 import { isHostOsFamily, type HostOsFamily } from '@orchardworks/agent-remote-protocol';
@@ -45,6 +46,9 @@ Controller started and still tracks, by its pid or its session address, then rel
 the group id (the program's key in the programs of host status), first by asking it to stop and then by force; it refuses the system, the Controller's own processes and another user's, and
 unsaved work in that program may be lost. diagnostics writes a zip of logs, incidents, status and an allow-listed config
 (no conversation, token, key or environment value). An older Controller answers "Update this computer to use this".
+
+Local team-status, providers path and note set require a Controller configured with AGENT_REMOTE_OWNER_PUBLIC_KEY
+and interactive approval on a trusted signing device. See docs/team-maintenance.md.
 
 host list, rename, note, previews and update ask the Relay, so they need agent-remote-controller login. rename sets the name the owner gives a computer (shown on every
 page and in every command; the Controller never overwrites it; --clear goes back to the name the machine reports). note shows the environment note of a computer (a short guide for
@@ -181,21 +185,20 @@ function hostList(response: HostResponse, request: Record<string, unknown>): Com
 const incidentId = (value: string) => /^inc-[a-z0-9-]{8,60}$/.test(value) ? value : usage('The incident ID is invalid.');
 const safeId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : usage('The preview ID is invalid.');
 
-export async function dispatchHostRequest(request: unknown, caller: 'owner' | 'session', hostId: string | undefined, options: HostAccess & {
+export async function dispatchHostRequest(request: unknown, caller: { kind: 'owner' | 'session'; localApproval?: boolean }, hostId: string | undefined, options: HostAccess & {
   teamStatus(): Promise<Record<string, unknown> | undefined>;
   forwardCommand?(scope: string, hostId: string, request: Record<string, unknown>): Promise<CommandAnswer>;
 }): Promise<CommandAnswer> {
   if (!request || typeof request !== 'object' || Array.isArray(request)) return { error: { code: 'invalid_request', message: 'The host command is invalid.' } };
   const command = request as Record<string, unknown>;
+  if (needsLocalOwner(command) && (caller?.kind !== 'owner' || caller.localApproval !== true || command.command === 'team-status' && command.host !== undefined)) {
+    const hint = command.command === 'note' ? ' Sessions can use update_host_note.' : '';
+    return { error: { code: 'forbidden', message: 'This command requires explicit local owner approval.' + hint } };
+  }
   if (command.command === 'team-status') {
-    if (caller !== 'owner' || command.host !== undefined) return { error: { code: 'forbidden', message: 'Team status requires the local owner.' } };
     const status = await options.teamStatus();
     return status ? { result: { hostId, ...status } } : { error: { code: 'unsupported_configuration', message: 'Team runtime unavailable.' } };
   }
-  // Choosing the program a coding agent runs is the owner's decision; a session's shell must not make it, here or on another Host.
-  if (caller === 'session' && command.command === 'providers' && command.action === 'path') return { error: { code: 'forbidden', message: 'Only the owner can choose the executable of a coding agent, not a session.' } };
-  // A note edit made from the command line is the person's; a session records what it learned with update_host_note, under its own name.
-  if (caller === 'session' && command.command === 'note' && command.action === 'set') return { error: { code: 'forbidden', message: 'Only the owner can set a Host note from the command line; a session writes it with the update_host_note tool.' } };
   const named = typeof command.host === 'string' && !['self', 'local', hostId].includes(command.host) ? command.host : undefined;
   // Only the Relay keeps the account's Hosts; another Host is reached through it.
   if (named || command.command === 'list') {

@@ -1,3 +1,5 @@
+import { createInterface } from 'node:readline/promises';
+import { needsLocalOwner, ownerMessage } from './local-owner.js';
 import { createConnection } from 'node:net';
 import { CliError } from './command-output.js';
 import { relayHostAccess, runHostRequest } from './host-command.js';
@@ -24,11 +26,32 @@ export async function commandChannel(env: NodeJS.ProcessEnv, management: () => P
   connect: typeof createConnection = createConnection, credentials: () => Promise<CliCredentials | undefined> = async () => undefined, fetcher: typeof fetch = fetch): Promise<CommandChannel> {
   const token = env[SESSION_TOKEN_VARIABLE], socket = env[SESSION_SOCKET_VARIABLE];
   if (token && socket) return { caller: 'session', call: (scope, request) => answer(socketCall(socket, { scope, ...request, token }, connect)) };
+  if (token !== undefined || socket !== undefined) throw new CliError('no_identity', 'Incomplete session identity.');
   const access = await management().catch(() => undefined);
-  if (access) return { caller: 'owner', call: (scope, request) => answer(socketCall(access.socket, { action: scope, request, token: access.token }, connect)) };
+  if (access) return { caller: 'owner', call: (scope, request) => localCommand(scope, request,
+    payload => answer(socketCall(access.socket, { ...payload, token: access.token }, connect)), promptOwner) };
   const signedIn = await credentials();
   if (signedIn) return { caller: 'owner', call: (scope, request) => relayCall(signedIn, scope, request, fetcher) };
   throw new CliError('no_identity', 'Run this in a session Agent Remote Control manages, on a computer whose Controller is running, or after agent-remote-controller login.');
+}
+
+async function promptOwner(message: string): Promise<string> {
+  if (!process.stdin.isTTY || !process.stderr.isTTY) throw new CliError('forbidden', 'Local owner approval requires an interactive terminal.');
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return (await terminal.question(`Sign this exact line on your trusted device:\n${message}\nEd25519 signature (base64): `, { signal: AbortSignal.timeout(120_000) })).trim();
+  } finally { terminal.close(); }
+}
+
+export async function localCommand(action: string, request: Record<string, unknown>,
+  send: (payload: Record<string, unknown>) => Promise<CommandAnswer>, approve: (message: string) => Promise<string>): Promise<CommandAnswer> {
+  if (action !== 'host' || !needsLocalOwner(request)) return send({ action, request });
+  const challenge = await send({ action: 'owner-challenge' });
+  if ('error' in challenge) return challenge;
+  const { installationId, nonce } = challenge.result;
+  if (typeof installationId !== 'string' || typeof nonce !== 'string') throw new CliError('forbidden', 'Invalid local owner challenge.');
+  const signature = await approve(ownerMessage(installationId, nonce, request));
+  return send({ action, request, nonce, signature });
 }
 
 /** The Host a command names: the --host option, or the Host of the session it names. */

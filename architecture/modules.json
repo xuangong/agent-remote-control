@@ -687,6 +687,7 @@
         "packages/agent-controller/src/diagnostics-command.ts",
         "packages/agent-controller/src/update-command.ts",
         "packages/agent-controller/src/command-client.ts",
+        "packages/agent-controller/src/local-owner*.ts",
         "packages/agent-controller/src/command-output.ts",
         "packages/agent-controller/src/session-relay.ts"
       ],

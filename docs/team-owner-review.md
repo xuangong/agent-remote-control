@@ -11,11 +11,11 @@ Use Node 22 or later. This offline helper reads one JSON object from stdin and w
 agent-remote-controller host team-status | node scripts/team-owner-review.mjs local HOST_ID REVIEW_UUID
 ```
 
-3. Give the operator only the summary and independently confirm the installation, external controls and disposition of other work. Do not save raw output, prompts, signatures or keys. An error, nonempty seat or chain, unavailable live state, interrupted reply or pending work requires manual reconciliation. Keep the hold and use the full procedure. Even empty inventories cannot establish silence or ownership.
+3. Give the operator only the summary and independently confirm the installation, external controls and disposition of other work. Do not save raw output, prompts, signatures or keys. A queued delivery, a pending acknowledgement, a retained report or a failed notification alone permits continued review. Keep original IDs, stages and counters in their source stores. An unavailable live state, active operation or uncertain effect isolates the affected member. An unsaved record or interrupted local turn needs independent reconciliation. Neither empty inventories nor a signature establish silence.
 
 The original 0.3.64 and 0.3.65 builds have no local signing challenge. Run the pipeline personally. A refused or unavailable command stops review. Earlier builds without Team status cannot provide this evidence. Do not replace the CLI alone or restart a busy daemon to get a new capability.
 
-With matching CLI and daemon builds that support signed local approval, the owner must already have pinned the public key in the trusted launcher before daemon startup. Confirm the installation, domain, nonce and exact local request on the independent signing device. Respond once to the CLI prompt within its two-minute limit. The review UUID is separate from the signing nonce. Only stdout goes to the helper. Signed and legacy stdout look alike. The helper cannot verify a signature or infer daemon capabilities. Never redirect stderr into the pipeline.
+With matching CLI and daemon builds that support signed local approval, the owner must already have pinned the public key in the trusted launcher before daemon startup. Confirm the installation, domain, nonce and exact local request in the independent signing environment. Respond once to the CLI prompt within its two-minute limit. The review UUID is separate from the signing nonce. Only stdout goes to the helper. Signed and legacy stdout look alike. The helper cannot verify a signature or infer daemon capabilities. Never redirect stderr into the pipeline.
 
 ## Independent operator
 
@@ -39,10 +39,28 @@ Only the original generation-2 pin and its immediate successors are supported. R
 | installed | fenced 4, target registered | Reconcile the same successful operation and other consumers before considering release |
 | released | open 5, target pin | Reconcile evidence and health before restoring prior inputs |
 
-Resolve uncertainty by reading the original operation. Never resend to resolve silence. Unexpected generations, cancellations, old receipts, changes between reads and nonempty inventories require manual review. Do not clear history.
+Resolve uncertainty by reading the original operation. Never resend to resolve silence. Unexpected generations, pending updates, cancellations, old receipts and binding changes require fresh reconciliation. Delivery and accounting progress may change between reads. The helper fingerprints each observation without settling anything. Do not clear history.
 
 ### First-load drain on 0.3.56 or 0.3.63
 
 Leave offline installations drained. Only an owner who explicitly accepts interruption can select the [first-load authorization procedure](team-maintenance.md#optional-automatic-admission-for-returning-installations). The helper cannot provide that permission. Generation 1 needs the original whole-Host plan. Verify authorization at generation 2 and operation binding at 3. Revocation, missing approval, unconfirmed operation or a different installation requires reconciliation. Never substitute a pinned upgrade or infer settlement.
 
 Only after automatic completion, use `initial-complete` with the recorded operation and original source, omitting `previous` and `local`. This checks the generation-4 target pin and the Relay's completed installation and operation receipt against both reads. It only compares a historical result. It cannot authorize a pending update, attest to local drain or restore inputs.
+
+## First transition to signed management
+
+The signing feature belongs to a later candidate. It cannot be used to authorize installing itself. On the published builds, use the existing owner procedure above. Keep the external recovery operator available before making a transition. A pre-existing open pin with a pending or completed update has a different generation sequence. Follow [later owner updates](team-maintenance.md#later-owner-updates-of-a-reviewed-open-host) on a compatible Relay. Never convert such a record into a drain receipt to make this release-specific helper accept it.
+
+The candidate reads the trusted public key at daemon startup. Starting without it disables local Team status, provider path selection and setting a Host note. Ordinary Host reads, status and the update route remain available under their existing access checks. The generated launchd job, systemd unit and Windows Startup script do not explicitly persist this setting. Do not assume that an interactive export reaches the login job or survives an installer rewrite. Stage the public setting in a trusted persistent launcher and prove it survives restart in isolation before rollout. Keep the matching CLI and daemon together. Loss of the setting requires external recovery of the trusted launch configuration and a controlled restart. A new challenge is required after every restart.
+
+No separate physical device is a protocol requirement. The owner can use an already isolated signing environment if the owner, signing key, trusted display and input are protected from the Controller account and managed sessions. Sharing a terminal or copying a private key into the Controller account fails that condition. Without a trusted signer and durable launch configuration, defer the signed build. Keep the independent recovery route accessible without a successful local challenge.
+
+## Independent recovery interface
+
+The external driver retains its own release journal, approved installation list and authority. It must be able to stop, inspect and recover without Team, Relay or the target process. This helper is optional supporting evidence when observations exist. Missing input never authorizes an action and must not disable that separate control plane.
+
+For the 0.3.65 review only, pass the same input to `node scripts/team-owner-review.mjs journal`. Include the v1 external request as `request`. Bind the separately approved plan to `releaseId`, starting `generation`, `driverStage`, `driverOperation` and `attemptId`. Reconciliation also binds `pendingOperationId` without declaring an outcome. The driver operation differs from the Controller update UUID in `plan.operation`. A new driver attempt requires fresh observations. Compare all request fields again at consumption.
+
+The result echoes version, releaseId, targetCommit, baselineCommit, host and installation digests, generation, stage, operationId and attemptId. It includes only a supporting `evidence.ownerObservation` digest, an advisory, isolated member digests, `authorized: false` and a failureReason. An input error produces a nonzero exit and a stop code. Discard stale, incomplete and mismatched results. Do not submit this partial object as a stage receipt.
+
+Retain queue IDs and progress in the original stores. Never replay an uncertain side effect. Reconcile affected members separately without blocking unrelated recovery. A changed digest records progress and cannot establish queue preservation. Only independent evidence can attest owner authorization, restart recovery, management continuity, accounting and actual business probes. A failed business probe stops expansion. Release artifacts, deployment, a signature or a successful read alone never establish recovery.

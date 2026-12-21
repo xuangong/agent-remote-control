@@ -3,8 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-
-const empty = a => Array.isArray(a) && !a.length;
+import { localObservation, inventoryObservation, stableScope, affectedMembers } from './team-owner-observation.mjs';
 const id = s => typeof s === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(s);
 const digest = s => createHash('sha256').update(JSON.stringify([s])).digest('hex');
 function requireCheck(ok, reason) {
@@ -15,10 +14,10 @@ function requireCheck(ok, reason) {
 export function summarize(local, host, challenge, now) {
   requireCheck(id(host) && host === local?.hostId && id(challenge), 'identity');
   requireCheck(!('error' in local) && !('signature' in local) && !('nonce' in local), 'unexpected-input');
-  requireCheck(empty(local.seats) && empty(local.chains), 'manual-seat-review');
+  const inventory = localObservation(local);
   requireCheck(local.creating === 0 && local.claiming === 0 && local.work?.running === 0 &&
-    local.work.restartReports === 0 && local.work.interruptedReplies === 0, 'local-work');
-  return { host, challenge, observedAt: now, observation: 'empty-local-inventory' };
+    Number.isSafeInteger(local.work.restartReports) && local.work.restartReports >= 0 && local.work.interruptedReplies === 0, 'local-work');
+  return { host, challenge, observedAt: now, observation: 'local-inventory', ...inventory };
 }
 
 export function review({ plan: p, before, after, local }, now) {
@@ -38,12 +37,12 @@ export function review({ plan: p, before, after, local }, now) {
   const { observedAt: end, ...last } = after;
   requireCheck(Number.isSafeInteger(start) && Number.isSafeInteger(end) &&
     now - start <= 120000 && start < end && end <= now, 'expired');
-  requireCheck(isDeepStrictEqual(first, last), 'changed');
+  requireCheck(isDeepStrictEqual(stableScope(first), stableScope(last)), 'changed');
   requireCheck(h.id === host && h.access === 'owner' && h.online === true &&
     after.installation === writer.installation && h.controller.remoteUpdate === true && m.hostId === host &&
     release.version === target.version && release.revision === target.revision, 'registration');
   requireCheck(!('error' in m) && !('error' in s) && !('error' in h) && !('error' in release), 'unexpected-input');
-  requireCheck(empty(m.seats) && empty(m.ledger) && empty(m.chains) && !('approval' in m), 'manual-review');
+  requireCheck(!('pendingUpdate' in m) && !('approval' in m), 'manual-review');
   const updated = ['installed', 'released', 'initial-complete'].includes(stage);
   const expected = updated ? target : source;
   requireCheck(h.controller.version === expected.version && h.controller.revision === expected.revision &&
@@ -59,11 +58,11 @@ export function review({ plan: p, before, after, local }, now) {
       c.revision === target.revision && c.operation?.id === operation &&
       Number.isSafeInteger(c.operation.requestedAt) && c.operation.requestedAt > 0 &&
       c.operation.requestedAt < s.updatedAt, 'initial-receipt');
-    return 'compare-initial-receipt-with-owner';
+    return affectedMembers(before.maintenance, m).length ? 'isolate-unknown-effects' : 'compare-initial-receipt-with-owner';
   }
   requireCheck(source.version === '0.3.64' && !('completedUpdate' in m), 'prior-hold');
   requireCheck(local?.host === host && local.challenge === challenge &&
-    local.observation === 'empty-local-inventory' && Number.isSafeInteger(local.observedAt) &&
+    local.observation === 'local-inventory' && Number.isSafeInteger(local.observedAt) &&
     start <= local.observedAt && local.observedAt <= end, 'owner-observation');
   const states = new Map([
     ['open', [2, 'open', source.revision, 'review-drain']],
@@ -77,16 +76,45 @@ export function review({ plan: p, before, after, local }, now) {
   checkHold(generation, phase, revision);
   if (updated) requireCheck(Number.isSafeInteger(p.requestedAt) && p.requestedAt > 0 &&
     p.requestedAt < s.updatedAt, 'old-receipt');
-  return next;
+  return affectedMembers(before.maintenance, m, local).length ? 'isolate-unknown-effects' : next;
+}
+
+// Only the independent owner driver can issue a stage receipt. This is a supporting observation.
+export function journalObservation(input, now) {
+  const { request: r, plan, before, after } = input;
+  const advisory = review(input, now);
+  const { version, releaseId, targetCommit, baselineCommit, host, installation, generation, stage, operationId, attemptId } = r;
+  requireCheck(version === 1 && typeof releaseId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(releaseId) &&
+    releaseId === plan.releaseId && targetCommit === plan.target.revision && baselineCommit === plan.source.revision &&
+    host === plan.writer.host && installation === plan.writer.installation && generation === plan.generation &&
+    Number.isSafeInteger(generation) && generation > 0 && attemptId === plan.attemptId && id(attemptId) &&
+    stage === plan.driverStage && ['preflight','recover','reconcile','compatible','maintain'].includes(stage) &&
+    typeof operationId === 'string' && operationId === plan.driverOperation &&
+    operationId.split('.').length === 4 && /^(0|[1-9]\d*)$/.test(operationId.split('.')[1]) &&
+    operationId === [releaseId, operationId.split('.')[1], stage, generation].join('.'), 'driver-binding');
+  const scope = { version, releaseId, targetCommit, baselineCommit, host, installation, generation, stage, operationId, attemptId };
+  if (stage === 'reconcile') {
+    const pending = r.pendingOperationId;
+    requireCheck(pending === plan.pendingOperationId && ['maintain', 'rollback'].some(previous =>
+      pending === [releaseId, operationId.split('.')[1], previous, generation].join('.')), 'driver-binding');
+    scope.pendingOperationId = pending;
+  }
+  requireCheck(isDeepStrictEqual(scope, r), 'driver-binding');
+  const local = plan.stage === 'initial-complete' ? undefined : input.local;
+  const isolated = affectedMembers(before.maintenance, after.maintenance, local);
+  const progress = [before, after].map(row => inventoryObservation(row.maintenance).progress);
+  const evidence = { ownerObservation: digest([scope, advisory, plan.stage, plan.operation, plan.challenge,
+    before.observedAt, after.observedAt, after.maintenance.generation, progress, local?.progress, isolated]) };
+  return { ...scope, evidence, advisory, isolated, authorized: false, failureReason: isolated.length ? 'unknown-effects' : null };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, ...args] = process.argv.slice(2);
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
-    requireCheck((mode === 'local' && args.length === 2) || (mode === 'review' && !args.length), 'usage');
+    requireCheck((mode === 'local' && args.length === 2) || (['review', 'journal'].includes(mode) && !args.length), 'usage');
     console.log(JSON.stringify(mode === 'local' ? summarize(input, ...args, Date.now()) :
-      { advisory: review(input, Date.now()), authorized: false }));
+      mode === 'journal' ? journalObservation(input, Date.now()) : { advisory: review(input, Date.now()), authorized: false }));
   } catch (error) {
     const reason = error?.constructor === Error && /^[a-z-]+$/.test(error.message) ? error.message : 'invalid-input';
     console.error(JSON.stringify({ stop: reason }));

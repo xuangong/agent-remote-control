@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { review, summarize } from './team-owner-review.mjs';
+import { review, summarize, journalObservation } from './team-owner-review.mjs';
 
 const host = 'fixture-host', challenge = 'fresh-nonce', operation = 'next-operation', previous = 'last-operation';
 const writer = { host: createHash('sha256').update(JSON.stringify([host])).digest('hex'), installation: 'b'.repeat(64) };
@@ -37,7 +37,7 @@ for (const [stage, generation, phase, advice] of [
 test('no identifiers or report content in errors', () => {
   for (const patch of [{ hostId: 'different' }, { seats: [{ secret: 'private' }] }, { chains: [{}] },
     { work: null }, { creating: 1 }, { claiming: 1 }, { work: { ...status.work, interruptedReplies: 1 } }]) {
-    assert.throws(() => summarize({ ...status, ...patch }, host, challenge, 1000), /^Error: (identity|manual-seat-review|local-work)$/);
+    assert.throws(() => summarize({ ...status, ...patch }, host, challenge, 1000), /^Error: (identity|invalid-inventory|local-work)$/);
   }
 });
 
@@ -55,7 +55,7 @@ test('reject stale, future, mixed and replayed evidence', () => {
 test('stable conflicts still stop', () => {
   for (const mutate of [s => s.registration.online = false, s => s.registration.controller.revision = target.revision,
     s => s.installation = 'a'.repeat(64), s => s.release.version = '0.3.66', s => s.status.phase = 'failed',
-    s => s.maintenance.ledger.push({}), s => s.maintenance.seats.push({}), s => s.maintenance.fenced = true,
+    s => s.maintenance.pendingUpdate = {}, s => s.maintenance.seats.push({}), s => s.maintenance.fenced = true,
     s => s.maintenance.approval = {}, s => s.maintenance.generation += 2, s => s.status.operationId = operation]) {
     const f = fixture();
     [f.before, f.after].forEach(mutate);
@@ -76,4 +76,78 @@ test('refuse mixed command errors and a pinned source on the first-load path', (
   const f = fixture('initial-complete', 4, 'open');
   f.plan.source = source;
   assert.throws(() => review(f, 1300), /initial-source/);
+});
+
+function queuedFixture() {
+  const f = fixture();
+  const seat = { teamId: 'private-team', memberId: 'private-member' };
+  const live = { active: false, pending: 0, background: 0, children: 0 };
+  f.local = summarize({ ...status, work: { ...status.work, restartReports: 1 },
+    chains: [{ key: 'original-chain', pending: 1, sending: true }],
+    seats: [{ ...seat, live, unsettled: false, reports: 1, heldReports: 1, sending: true,
+      pendingIds: ['private-report'], unsaved: false }] }, host, challenge, 1100);
+  for (const row of [f.before, f.after]) {
+    row.maintenance.seats.push({ ...seat, activity: 'idle', background: 0, queued: ['private-id'],
+      unresolved: [], reports: [{ id: 'private-report', notification: 'failed' }] });
+    row.maintenance.ledger.push({ day: 'synthetic-day' });
+  }
+  f.request = { version: 1, releaseId: 'fixture', host: writer.host, installation: writer.installation,
+    generation: 2, stage: 'preflight', operationId: 'fixture.0.preflight.2', attemptId: 'fixture-attempt',
+    targetCommit: target.revision, baselineCommit: source.revision };
+  Object.assign(f.plan, { releaseId: 'fixture', generation: 2, driverStage: 'preflight',
+    driverOperation: f.request.operationId, attemptId: f.request.attemptId });
+  return f;
+}
+
+test('queued, pending receipts and failed notifications retain progress without blocking', () => {
+  const f = queuedFixture();
+  f.after.maintenance.seats[0].queued.push('new-id');
+  const original = structuredClone(f);
+  const result = journalObservation(f, 1300);
+  assert.equal(result.advisory, 'review-drain');
+  assert.equal(result.failureReason, null);
+  assert.deepEqual(Object.keys(result.evidence), ['ownerObservation']);
+  assert.equal(result.authorized, false);
+  assert.doesNotMatch(JSON.stringify(result), /private-|original-chain|synthetic-day/);
+  assert.deepEqual(f, original);
+  f.after.maintenance.seats[0].queued.push('another-id');
+  assert.notDeepEqual(journalObservation(f, 1300).evidence, result.evidence);
+});
+
+test('unknown dispatch on either read or local observation stays isolated, never replayed', () => {
+  for (const mutate of [
+    f => f.before.maintenance.seats[0].unresolved.push('unknown-id'),
+    f => f.after.maintenance.seats[0].activity = 'busy',
+    f => f.local.isolated = [...f.local.members],
+  ]) {
+    const f = queuedFixture();
+    mutate(f);
+    const result = journalObservation(f, 1300);
+    assert.deepEqual(result.isolated, f.local.members);
+    assert.equal(result.failureReason, 'unknown-effects');
+    assert.equal(result.advisory, 'isolate-unknown-effects');
+  }
+});
+
+test('external requests cannot reuse evidence from another release, attempt or installation', () => {
+  for (const key of Object.keys(queuedFixture().request)) {
+    const f = queuedFixture();
+    f.request[key] = 'changed';
+    assert.throws(() => journalObservation(f, 1300), /driver-binding/);
+  }
+  const f = queuedFixture();
+  f.after.maintenance.seats[0].memberId = 'changed';
+  assert.throws(() => journalObservation(f, 1300), /changed/);
+});
+
+test('reconciliation preserves the outstanding operation without deciding its outcome', () => {
+  const f = queuedFixture();
+  f.request.stage = f.plan.driverStage = 'reconcile';
+  f.request.operationId = f.plan.driverOperation = 'fixture.0.reconcile.2';
+  f.request.pendingOperationId = f.plan.pendingOperationId = 'fixture.0.maintain.2';
+  const observation = journalObservation(f, 1300);
+  assert.equal(observation.pendingOperationId, f.request.pendingOperationId);
+  assert.equal(observation.outcome, undefined);
+  f.request.pendingOperationId = 'fixture.0.rollback.2';
+  assert.throws(() => journalObservation(f, 1300), /driver-binding/);
 });

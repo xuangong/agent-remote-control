@@ -51,7 +51,10 @@ function fixture(options: { readOnly?: boolean; models?: string[]; bare?: boolea
   const record = (call: Record<string, unknown>) => broker.hostCall('mac', { action: 'record_review', owner: as(reviewTeam().at(-1)!.members[0]!.nativeSessionId!), ...call } as never) as Promise<{ saved: number; rejected: Array<{ what: string; reason: string }> }>;
   /** Six counted turns, then the quiet window passes and the review starts. */
   const startReview = async () => { read(); await turn(REVIEW_MIN_TURNS); read(); now += 10 * 60_000; await fire(); };
-  return { host, broker, as, inbox, review, reviewTeam, turn, read, fire, record, memory, models, startReview, state: () => state, members, advance: (ms: number) => { now += ms; }, now: () => now,
+  const seedJournal = (entries: ReviewLogEntry[]) => {
+    state = committed.produce(state, draft => { draft.find(team => team.inbox?.botId === chief)!.inbox!.reviewLog = entries; });
+  };
+  return { host, broker, as, inbox, seedJournal, review, reviewTeam, turn, read, fire, record, memory, models, startReview, state: () => state, members, advance: (ms: number) => { now += ms; }, now: () => now,
     act: (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>, view: () => broker.chainView() };
 }
 
@@ -188,7 +191,7 @@ describe('what a review writes', () => {
     const result = await f.record({ about: [{ text: 'Prefers short answers.', quote: 'keep it short' }, { text: 'Lives in Berlin.', quote: 'I live in Berlin', verified: true }] });
     expect(result.saved).toBe(1);
     expect(result.rejected).toMatchObject([{ reason: expect.stringContaining('quote') }]);
-    expect(f.view().library!.about).toMatchObject([{ text: 'Lives in Berlin.', by: 'Chief', via: 'review' }]);
+    expect(f.view().library!.aboutProposals).toMatchObject([{ text: 'Lives in Berlin.', by: 'Chief', via: 'review' }]);
   });
 
   it('isolates a project preference across two assistants and only distributes the confirmed suggestion', async () => {
@@ -199,19 +202,20 @@ describe('what a review writes', () => {
     const recall = (owner: typeof other, about: 'person' | 'both') => f.broker.hostCall('mac', { action: 'recall', owner, about, query: '' });
     const enable = () => f.broker.hostCall('mac', { action: 'bot_enablement' });
     expect(await f.record({ memory: [{ text: project }], about: [project, suggestion].map(text => ({ text, quote: text, verified: true })) })).toMatchObject({ saved: 3 });
-    const [pending, proposed] = f.view().library!.about;
+    const [pending, proposed] = f.view().library!.aboutProposals!;
     expect(await enable()).toMatchObject({ library: { about: [] } });
     expect(await recall(f.as('chief'), 'both')).toMatchObject({ entries: [{ text: project }] });
     expect(await recall(other, 'both')).toEqual({ entries: [] });
     expect(await recall(other, 'person')).toEqual({ entries: [] });
-    await f.act({ action: 'about_set', about: [{ id: pending!.id, text: project }, { text: suggestion }] });
-    const shared = f.view().library!.about[1]!;
+    await f.act({ action: 'about_decide', proposal: proposed!.id, decision: 'approve', version: 0 });
+    expect(f.view().library!.aboutProposals).toEqual([pending]);
+    const shared = f.view().library!.about[0]!;
     expect(shared.id).not.toBe(proposed!.id);
     expect(await enable()).toMatchObject({ library: { about: [{ text: suggestion }] } });
     for (const owner of [f.as('chief'), other]) expect(await recall(owner, 'person')).toMatchObject({ entries: [{ text: suggestion }] });
     expect(await f.act({ action: 'review_undo', botId: chief, entry: 2 })).toEqual({ undone: false });
     expect(await f.act({ action: 'review_undo', botId: chief, entry: 1 })).toEqual({ undone: true });
-    await f.act({ action: 'about_forget', fact: shared.id });
+    await f.act({ action: 'about_forget', fact: shared.id, version: 1 });
     expect(await recall(other, 'both')).toEqual({ entries: [] });
     expect(await recall(f.as('chief'), 'both')).toMatchObject({ entries: [{ text: project }] });
   });
@@ -257,6 +261,16 @@ describe('the note of a review waits for an input', () => {
 
 describe('undoing a review', () => {
   const entries = (f: ReturnType<typeof fixture>) => f.view().reviews![chief] as ReviewLogEntry[];
+  it('never executes historical about replacements or duplicate additions against real shared facts', async () => {
+    const f = fixture(); await f.startReview();
+    await f.act({ action: 'about_set', about: [{ text: 'Shared by owner.' }] });
+    const [fact] = f.view().library!.about;
+    const journal = ['add', 'replace'].map(op => ({ at: 1, run: 1, kind: 'about', op, id: fact!.id, before: 'Unverified.', after: fact!.text }));
+    f.seedJournal(journal as ReviewLogEntry[]);
+    for (const entry of [0, 1]) expect(await f.act({ action: 'review_undo', botId: chief, entry })).toEqual({ undone: false });
+    expect(f.view().library!.about).toEqual([fact]);
+  });
+
   it('takes back an added fact and a replaced one while they still read what the review wrote, and says so when they changed since', async () => {
     const f = fixture(); await f.startReview();
     await f.record({ memory: [{ text: 'Builds take 9 minutes.' }] });

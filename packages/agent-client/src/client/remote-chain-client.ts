@@ -16,9 +16,11 @@ export class RemoteChainClient {
     const value = await this.request('') as Partial<ChainView>;
     if (!Array.isArray(value.chains) || !value.chains.every(isBotChain) || !value.names || typeof value.names !== 'object' || !Array.isArray(value.paused))
       throw withMessageKey(new Error('The audit is unavailable.'), 'client.error.auditUnavailable');
+    // The time zone belongs to the view and is absent from the persisted library schema.
+    const { timeZone, ...library } = value.library ?? {};
     return { chains: value.chains, names: value.names, paused: value.paused, thresholds: value.thresholds ?? {}, ...(value.routines && typeof value.routines === 'object' ? { routines: value.routines } : {}),
       ...(value.unattended && typeof value.unattended === 'object' ? { unattended: value.unattended } : {}),
-      ...(value.library && isAccountLibrary(value.library) ? { library: value.library } : {}) };
+      ...(isAccountLibrary(library) ? { library: { ...library, ...(typeof timeZone === 'string' ? { timeZone } : {}) } } : {}) };
   }
   /** The person's decision; the answer is what the Relay returns for it (a new webhook address, for one). */
   async act(action: ChainAction): Promise<unknown> { return await this.request('/action', action); }

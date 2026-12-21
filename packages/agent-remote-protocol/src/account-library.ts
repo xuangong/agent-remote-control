@@ -1,7 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { BotFact, LaunchPolicy, STYLE_LIMIT, type AccountContext } from './bots.js';
-import { MemoryShelf } from './memory-tiers.js';
+import { BotFact, BotId, LaunchPolicy, STYLE_LIMIT, type AccountContext } from './bots.js';
+import { MemoryShelf, MemoryTier, NOTE_DAYS_MAX } from './memory-tiers.js';
 
 /**
  * What an account keeps for all its bots (shared-memory-and-skills design): facts about the person, and a library of skills.
@@ -41,8 +41,25 @@ export type SkillRevision = Static<typeof SkillRevision>;
 export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties, history: Type.Array(SkillRevision, { maxItems: SKILL_HISTORY }) }, strict);
 export type Skill = Static<typeof Skill>;
 
+// Proposals live outside every readable tier. Only the owner's chain actions can decide one.
+const ProposalId = Type.String({ pattern: '^p[0-9a-f]{32}$' });
+const target = Type.Object({ id: BotFact.properties.id, text: BotFact.properties.text, tier: MemoryTier }, strict);
+const author = { id: ProposalId, botId: BotId, by: Type.String({ minLength: 1, maxLength: 60 }), at: time };
+const write = { text: BotFact.properties.text, tier: MemoryTier, days: Type.Optional(Type.Integer({ minimum: 1, maximum: NOTE_DAYS_MAX })) };
+export const AboutProposal = Type.Union([
+  Type.Object({ ...author, op: Type.Literal('add'), ...write, via: Type.Optional(Type.Literal('review')) }, strict),
+  Type.Object({ ...author, op: Type.Literal('replace'), ...write, target }, strict),
+  Type.Object({ ...author, op: Type.Literal('remove'), target }, strict),
+]);
+export type AboutProposal = Static<typeof AboutProposal>;
+/** A bounded record of owner approvals. Deleted fact text is never copied to this record. */
+const AboutApproval = Type.Object({ proposal: ProposalId, botId: BotId, at: time, version: time,
+  op: Type.Union([Type.Literal('add'), Type.Literal('replace'), Type.Literal('remove')]), fact: BotFact.properties.id }, strict);
+
 /** `about`: the profile of facts about the person. Review proposals in any tier stay private until shared by the person. */
 export const AccountLibrary = Type.Object({ launchPolicy: Type.Optional(LaunchPolicy), style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }),
+  aboutApprovals: Type.Optional(Type.Array(AboutApproval, { maxItems: ABOUT_FACTS })),
+  aboutVersion: Type.Optional(time), aboutProposals: Type.Optional(Type.Array(AboutProposal, { maxItems: ABOUT_FACTS })),
   aboutShelf: Type.Optional(MemoryShelf), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
 export type AccountLibrary = Static<typeof AccountLibrary>;
 export const emptyLibrary = (): AccountLibrary => ({ about: [], skills: [] });
@@ -57,7 +74,8 @@ const uniquePaths = (files: readonly SkillFile[]) => new Set(files.map(file => f
 export function isAccountLibrary(value: unknown): value is AccountLibrary {
   if (!Value.Check(AccountLibrary, value)) return false;
   const library = value as AccountLibrary;
-  return uniqueNames(library.skills) && new Set(library.about.map(fact => fact.id)).size === library.about.length
+  return new Set(library.aboutProposals?.map(item => item.id)).size === (library.aboutProposals?.length ?? 0)
+    && uniqueNames(library.skills) && new Set(library.about.map(fact => fact.id)).size === library.about.length
     && library.skills.every(skill => uniquePaths(skill.files) && skill.files.length <= SKILL_FILES && skillBytes(skill) <= SKILL_BODY_BYTES + SKILL_FILES * SKILL_FILE_BYTES && !RESERVED_SKILL_NAMES.includes(skill.name))
     && library.skills.reduce((sum, skill) => sum + skillBytes(skill), 0) <= SKILL_LIBRARY_BYTES;
 }
@@ -72,14 +90,15 @@ export function renderSkillMarkdown(skill: Pick<Skill, 'name' | 'description' | 
 }
 
 /** What the person sees of the library: skills in full with the history as bare revisions. */
-export interface LibraryView { launchPolicy?: LaunchPolicy; style?: string; about: AboutFact[]; aboutShelf?: MemoryShelf; skills: Skill[]; timeZone?: string }
+export interface LibraryView extends AccountLibrary { timeZone?: string }
 
 /** The calls of the person that change the library (sent as chain actions). */
 export const LibraryAction = Type.Union([
   Type.Object({ action: Type.Literal('launch_policy_set'), policy: Type.Union([LaunchPolicy, Type.Literal('inherit')]) }, strict),
-  Type.Object({ action: Type.Literal('about_set'), about: Type.Array(Type.Object({ id: Type.Optional(BotFact.properties.id), text: BotFact.properties.text }, strict), { maxItems: ABOUT_FACTS }) }, strict),
+  Type.Object({ action: Type.Literal('about_decide'), proposal: ProposalId, decision: Type.Union([Type.Literal('approve'), Type.Literal('dismiss')]), version: time }, strict),
+  Type.Object({ action: Type.Literal('about_set'), version: Type.Optional(time), about: Type.Array(Type.Object({ id: Type.Optional(BotFact.properties.id), text: BotFact.properties.text }, strict), { maxItems: ABOUT_FACTS }) }, strict),
   // The person removes one fact about them from any tier: the profile is also set whole with about_set, the log and the notes only this way.
-  Type.Object({ action: Type.Literal('about_forget'), fact: BotFact.properties.id }, strict),
+  Type.Object({ action: Type.Literal('about_forget'), version: Type.Optional(time), fact: BotFact.properties.id }, strict),
   Type.Object({ action: Type.Literal('style_set'), style: Type.Optional(Type.String({ maxLength: STYLE_LIMIT })) }, strict),
   Type.Object({ action: Type.Literal('skill_save'), name: SkillName, description: SkillDescription, body: SkillBody, files: Type.Optional(SkillFiles) }, strict),
   Type.Object({ action: Type.Literal('skill_delete'), name: SkillName }, strict),

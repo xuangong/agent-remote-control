@@ -13,6 +13,15 @@ function stateWith(options: { initialState?: RemoteHostBrokerState; onStateChang
 }
 
 describe('BrokerState loading', () => {
+  it('marks the next snapshot of historical review facts without guessing their scope or changing the original', () => {
+    const pending = { id: 'f00000001', text: 'Use the map.', via: 'review' as const, at: 1 };
+    const legacy = saved({ library: { about: [pending], skills: [] } });
+    const snapshot = stateWith({ initialState: legacy }).snapshot();
+    expect(legacy.library).not.toHaveProperty('aboutVersion');
+    expect(snapshot.library).toEqual({ about: [pending], skills: [], aboutVersion: 0 });
+    expect(stateWith({ initialState: snapshot }).snapshot().library).toEqual(snapshot.library);
+  });
+
   it('drops a device key that expired and keeps one that has not', () => {
     const state = stateWith({ initialState: saved({ keys: [['old', { expires: NOW }], ['live', { expires: NOW + 1 }]] }) });
     expect([...state.keys.keys()]).toEqual(['live']);

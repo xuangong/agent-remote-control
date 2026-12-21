@@ -21,6 +21,16 @@ describe('the account library', () => {
     for (const action of fixture.actions.invalid) expect(isChainAction(action)).toBe(false);
   });
 
+  it('accepts historical state and rejects ambiguous pending requests and forged owner actions', () => {
+    const pending = { op: 'add', id: 'p' + '1'.repeat(32), at: 1, botId: 'b_' + '1'.repeat(32), by: 'Map', text: 'Use miles.', tier: 'profile' };
+    expect(isAccountLibrary({ about: fixture.about.valid, skills: [] })).toBe(true);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [pending] })).toBe(true);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [pending, pending] })).toBe(false);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [{ ...pending, op: 'replace' }] })).toBe(false);
+    expect(isChainAction({ action: 'about_decide', proposal: pending.id, decision: 'approve', version: 0, text: 'Unseen text' })).toBe(false);
+    expect(isTeamHostCall({ ...fixture.calls.valid[0], approved: true })).toBe(false);
+  });
+
   it('holds at most 30 facts, unique skill names, safe file paths and 1 MB of skills, and never the Controller\'s own name', () => {
     expect(isAccountLibrary(emptyLibrary())).toBe(true);
     const facts = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `f${index.toString(16).padStart(8, '0')}`, text: 'x', at: 1 }));

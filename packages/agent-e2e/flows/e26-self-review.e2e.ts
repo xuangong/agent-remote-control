@@ -65,7 +65,7 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
   expect(saved.saved).toBe(2);
   expect(saved.rejected).toMatchObject([{ reason: expect.stringContaining('quote') }]);
   const after = await view();
-  expect(after.library!.about.find(fact => fact.text === 'Lives in Berlin.')).toMatchObject({ by: 'Chief', via: 'review' });
+  expect(after.library!.aboutProposals?.find(fact => fact.op === 'add' && fact.text === 'Lives in Berlin.')).toMatchObject({ by: 'Chief', via: 'review' });
   expect(after.reviews![id]).toMatchObject([{ kind: 'memory', op: 'add' }, { kind: 'about', op: 'add' }]);
   await expect.poll(async () => ((await view()).routines![id] ?? []).find(routine => routine.review)!.runs.at(-1), { timeout: 40_000 }).toMatchObject({ state: 'done', reason: 'saved 2, rejected 1' });
 
@@ -81,6 +81,7 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
   await expect.poll(() => page.getByText('Suggested by Chief during self-review · Not shared').count(), { timeout: 15_000 }).toBeGreaterThan(0);
   const aboutEntry = (await view()).reviews![id]!.findIndex(entry => entry.kind === 'about');
   expect(await act({ action: 'review_undo', botId: id, entry: aboutEntry })).toEqual({ undone: true });
+  expect((await view()).library!.aboutProposals).toBeUndefined();
   expect((await view()).library!.about.map(fact => fact.text)).toEqual([]);
   expect(await act({ action: 'review_undo', botId: id, entry: aboutEntry })).toEqual({ undone: false });
 

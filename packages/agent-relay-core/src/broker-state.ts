@@ -105,6 +105,10 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   if (unattended && !isUnattendedState(unattended)) throw new Error('Invalid saved unattended state.');
   const library = initialState?.library && structuredClone(initialState.library);
   if (library && !isAccountLibrary(library)) throw new Error('Invalid saved library.');
+  // Mark snapshots with quarantined historical facts so older strict readers cannot redistribute them.
+  if (library && [...library.about, ...library.aboutShelf?.log ?? [], ...library.aboutShelf?.notes ?? []].some(item => item.via === 'review')) {
+    library.aboutVersion ??= 0;
+  }
   const savedTeams: SavedTeam[] = structuredClone(initialState?.teams ?? []);
   // The work items of an earlier Relay are not carried over to boards.
   for (const team of savedTeams) if (team.inbox) delete (team.inbox as { work?: unknown }).work;

@@ -382,6 +382,25 @@ describe('the main session\'s task tools', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls).toHaveLength(4);
   });
+  it('advertises conditional edits on a guarded main read and never dispatches an incomplete conditional edit', async () => {
+    const calls: TeamHostCall[] = [];
+    const item = { key: 5, version: 7 }, ifCurrent = 'a'.repeat(64);
+    const worker = new BotTools({ tasks: () => true, request: async call => {
+      calls.push(call);
+      return call.action === 'board' && call.item === item.key ? { item, ifCurrent } : { item };
+    } });
+    const tools = worker.namespace(() => ref, false).tools;
+    const board = tool(tools, 'board'), write = tool(tools, 'update_board');
+    expect(JSON.parse(await board.execute({ item: 5 }))).toMatchObject({ item, ifCurrent, conditionalUpdate: expect.stringContaining('conditional') });
+    expect(JSON.parse(await board.execute({ item: 4 }))).toEqual({ item });
+    const conditional = { ...item, status: 'done', ifCurrent };
+    for (const args of [{}, { conditional: item }, { conditional: { ...conditional, ifCurrent: '' } },
+      { conditional, items: [item] }, { conditional, plan: { text: 'Plan', why: 'Changed' } }])
+      await expect(write.execute(args)).rejects.toThrow();
+    expect(calls.map(call => call.action)).toEqual(['board', 'board']);
+    await write.execute({ conditional });
+    expect(calls.at(-1)).toEqual({ action: 'update_board', owner: { providerId: 'codex', nativeSessionId: 'main' }, items: [conditional] });
+  });
   it('maps the board tools to the Host calls of the calling session, and lets create_bot and message name an item', async () => {
     const { worker, calls } = await support(true);
     await worker.refresh('controller');

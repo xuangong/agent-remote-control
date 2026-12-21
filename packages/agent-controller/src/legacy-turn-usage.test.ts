@@ -117,6 +117,13 @@ it('does not infer acceptance from an account total or one ledger alone', async 
       await writeFile(join(h.teamDirectory, 'usage-reconciliation.json'), JSON.stringify({ version: 1, seats: [{ binding, turns }] }));
       await expect(recoverUsage(h.teamDirectory, 'controller', seat, [first], [], [])).resolves.toBeUndefined();
     }
+    const ids = [first, second].map(turn => reportIdentity(seat.teamId, m.id, m.providerId, m.nativeSessionId, turn.id));
+    const restore = (saved: AgentTurnCounter) => recoverUsage(h.teamDirectory, 'controller', seat, [first, second], ids.slice(0, 1), ids.slice(1), saved);
+    // A recovered result can be acknowledged separately while the local counter still identifies the first terminal.
+    const turns = [row, { ...second, chainTokens: 567, unattendedTokens: 567 }];
+    await writeFile(join(h.teamDirectory, 'usage-reconciliation.json'), JSON.stringify({ version: 1, seats: [{ binding, turns }] }));
+    await expect(restore(first)).resolves.toMatchObject({ counter: { tokens: 1801 }, accepted: ids, tail: [] });
+    await expect(restore(second)).resolves.toBeUndefined();
   } finally { await h.close(); }
 });
 

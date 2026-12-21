@@ -56,6 +56,8 @@ export async function recoverUsage(directory: string, controller: string, seat: 
   const tail = pending.filter(id => !accepted.has(id));
   if (JSON.stringify(tail) !== JSON.stringify(identities.slice(n))) return;
   const baseline = history[n - 1]!;
-  if (previous && (previous.tokens !== baseline.tokens || fields.some(k => (previous.parts[k] ?? 0) !== baseline.parts[k]))) return;
+  // The saved counter belongs to the locally acknowledged prefix. Independent proof can extend that prefix.
+  const saved = known.length ? history[known.length - 1]! : baseline;
+  if (previous && (!validCounter(previous) || previous.tokens !== saved.tokens || fields.some(k => (previous.parts[k] ?? 0) !== saved.parts[k]))) return;
   return { counter: { session, tokens: baseline.tokens, parts: baseline.parts }, accepted: [...accepted], tail: history.slice(n) };
 }

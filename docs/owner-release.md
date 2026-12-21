@@ -11,6 +11,78 @@ paused until a reviewed driver and independent recovery path pass the drill
 against the intended infrastructure. Publication or Worker deployment alone
 cannot close a release.
 
+## Start here
+
+For an offline walkthrough go directly to the [isolated acceptance drill](#isolated-acceptance-drill).
+Use only synthetic data. Stop after recording the test results and the live
+blockers. No login, network, installation, release command, deployment, tag
+or real Host is needed. Even the default gate planner fetches remote tags.
+
+### Before any live change
+
+1. Confirm owner authorization for the exact scope. Keep the release operator,
+   journal and recovery channel outside the fleet. Record UTC time, release ID,
+   approved source and candidate commits, gate receipts, Controller versions,
+   manifest and artifact hashes as available, current Worker ID, bindings,
+   assets, recovery build and the full reviewed inventory. Update the record
+   with the actual release commit after the version bump and before push.
+   Include offline registrations and alternate consumers. Select a low-impact
+   leaf first. Capture the checks below before changing anything.
+2. Follow [Team maintenance](team-maintenance.md) for writer isolation, the
+   first protected transition and cross-version checks. Round-trip representative
+   saved state between forward and protected recovery builds across restart.
+   Verify schema, registration bindings, holds, pins, permissions, history,
+   queue IDs and both ledgers survive. A previous tag or Worker ID alone
+   proves no compatibility. Keep a protected recovery build available even
+   for the first transition from an incompatible legacy build.
+3. On an isolated equivalent target exercise the actual reviewed driver.
+   Restart the target and operator, prove authorized management still works,
+   lose normal management configuration and prove unauthorized repair fails.
+   Recover through the separately provisioned owner console, recheck identity,
+   control and business behavior, then test compatible reversal. Retain the
+   authenticated evidence privately. Require fresh per-target preflight too.
+   [Local approval and review](team-owner-review.md) depend on installed
+   capabilities. A review summary cannot authorize a write. The old daemon
+   cannot use a signing feature from the candidate to approve installing it.
+4. Only with these gates satisfied use the [artifact and deployment procedure](controller-npm-release.md)
+   within the authorized scope. Reconcile any partial external step against
+   actual Git, artifact and Worker state before retrying. Keep its progress
+   file separate from the owner journal. Freeze the exact published target
+   and ordered inventory before initializing the Host rollout. Do not launch
+   parallel UI updates or issue manual writes alongside the driver.
+
+### Evidence for each installation
+
+Use fresh independent owner reads before dispatch and after reconnect. Keep
+redacted evidence by release, installation, operation, attempt and UTC time.
+Keep original identifiers in private records. Exclude credentials and content.
+
+- Compare the maintenance GET and local owner observations described in
+  [protected handoff](team-maintenance.md#protected-handoff). Match full Host
+  and installation, online version and full revision, expected generation,
+  pin and completed update receipt to the exact operation. Require open phase,
+  no pending update, fence, unexpected seat hold or stale writer lock.
+  Preserve unrelated prior restrictions. Use the appropriate first-drain or
+  later open-pin path. Never force a release to clear a mismatch.
+- Compare queued, dispatched, acknowledged and archived IDs, sequences,
+  receipts, terminal outcomes, usage and balances against the previous read.
+  Account for new work and legitimate progress. Reject dropped IDs, duplicate
+  effects, regressions or unexplained charges. Preserve and isolate disputed
+  effects separately from pending delivery. Never bypass a server guard.
+- On approved isolated data reopen the same pre-upgrade Codex session.
+  Verify session identity, earlier history and effective workspace, sandbox
+  and approval policy with an allowed operation and a harmless restricted
+  request that still asks or refuses. Send a fresh unique marker, receive
+  its reply and reopen to verify both persisted exactly once. Exchange a
+  return message from the other side and check receipt. Assign a fresh Team
+  task, verify claim, execution, terminal result and acknowledgement on both
+  sides, and reconcile its accounting. Keep probe IDs across interruptions.
+  Read back an uncertain probe before doing anything else.
+- Require all checks on the canary before the next command. Repeat for each
+  single-installation batch. The last resume also runs final automatically.
+  Reread the entire inventory and repeat business checks across the fleet.
+  Offline, omitted or substituted registrations leave acceptance incomplete.
+
 ## Operator workflow
 
 Create one private directory per release under a trusted owner-controlled
@@ -109,11 +181,11 @@ missing events after restart. Only forward reviewed, redacted summaries.
 ## Isolated acceptance drill
 
 ```sh
-timeout 20 node --test --test-timeout=1000 scripts/lib/owner-release.test.mjs
+timeout 20 node --test --test-timeout=1000 scripts/lib/owner-release.test.mjs scripts/team-owner-review.test.mjs
 timeout 25 node --test --test-timeout=20000 scripts/owner-release-drill.mjs
 ```
 
-On Node 24.22.2 all six state tests and the process drill passed. The drill
+Run from the checkout root with Node 24 and GNU timeout. Require both commands to exit zero with no failures or skips. Expect six state tests, fifteen owner review tests and one process drill at this revision. The drill
 uses a temporary directory and two synthetic installations. Missing management
 blocked admission. SIGKILL after the first write left a durable running record.
 Stop and an unsuccessful resume retained the first host. Missing independent

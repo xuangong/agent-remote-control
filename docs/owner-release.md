@@ -85,7 +85,9 @@ Keep original identifiers in private records. Exclude credentials and content.
 
 ## Operator workflow
 
-Create one private directory per release under a trusted owner-controlled
+Set `private` to an absolute owner-only directory path (mode 0700) and
+`plan` to the approved JSON path. Run individual commands from the pinned
+checkout root. For a new authorized rollout only, create one private directory per release under a trusted owner-controlled
 parent. Keep it outside the checkout and on a local filesystem supporting SQLite
 locking. Install the reviewed, self-contained executable as `driver` in that
 directory. Use a dedicated OS account, protect all ancestor paths, pin tools
@@ -95,13 +97,17 @@ admission. Loss of target configuration must never grant access.
 
 ```sh
 node scripts/owner-release.mjs init "$private" "$plan"
+```
+
+For existing journals start with these read-only commands.
+
+```sh
 node scripts/owner-release.mjs status "$private"
-node scripts/owner-release.mjs resume "$private"
-node scripts/owner-release.mjs stop "$private"
-node scripts/owner-release.mjs recover "$private"
-node scripts/owner-release.mjs rollback "$private"
 node scripts/owner-release.mjs events "$private" 0
 ```
+
+For a single approved action, substitute one of `resume`, `stop`, `recover` or
+`rollback` for ACTION in `node scripts/owner-release.mjs ACTION "$private"`.
 
 Choose the command for the observed state. Init creates one immutable plan and
 driver SHA-256 pin in release.sqlite. It refuses replacement. The JSON plan has
@@ -126,6 +132,55 @@ Rollback permanently switches to reverse order, one touched host per command,
 with a fresh compatibility check and restored business checks. Resume continues
 that direction. Never roll back to a build unable to interpret live holds,
 session permissions, queued work or the current data format.
+
+### Restart and failure decisions
+
+On restart read `status` and `events` first, match the release, driver,
+cursor (zero-based), stage, direction, attempt and pending operation against
+external records. On journal loss or mismatch freeze changes and reconcile
+from independent records. Never initialize a replacement to bypass a failure.
+
+| Observation | Owner action |
+| --- | --- |
+| Unexpected failure or interrupted `running` | Issue `stop` on the open journal, preserve the last failed event, isolate the affected writers and prove quiescence outside the Controller. No further Hosts. |
+| Management lost | Use the independent console and `recover` for the current Host. Missing authority means stay stopped. A successful repair ends `stopped`. Recheck control and registration after restart. |
+| `uncertain` | Review the original operation independently. An authorized `resume` includes reconciliation and can continue writing immediately. Applied skips the write, proven absence allows retry. Unknown or partial stays isolated. |
+| Business check failed | Repair independently. Explicitly `resume` to retry the failed check on the same installation. With another Host pending, success leaves `paused`. Review evidence and explicitly `resume` again to admit the next Host. Never loop on exit zero. |
+| Reversal required | After a maintenance attempt, finish any recovery, prove compatibility and authorize `rollback`. Verify each restored Host before another reverse step. Recheck fleet state independently at `rolledBack`. This journal does not restore a Worker deployment. |
+| `complete` or `rolledBack` | Closed journal. Read missing events only. A later intervention needs separate authorization and a fresh reviewed plan. |
+
+Record four separate outcomes with evidence, outstanding risks and next owner
+action. Identify the exact GitHub assets and npm publication separately, the
+deployed Worker and readiness, installed/verified/total registrations with
+exceptions, and the business results plus journal status. Mark unknowns
+explicitly. A reversal closes the attempted change as rolled back.
+
+### Joint rehearsals and live evidence
+
+The offline drill below tests the journal and simulated decisions. For a
+separately scoped joint rehearsal, use the integrated checkout containing
+both companion documents. Follow “Loopback acceptance” for two installations
+and “Isolated reproduction” for native continuity and rollback. Preserve the
+builds and prerequisites in those documents. Record the two results separately.
+No live approval follows from either result.
+
+- The two-Controller loopback drill in `docs/maintenance-rollout.md`
+  (bde1c8432) exercises HTTP, WebSocket and reconnect. A failed business
+  probe kept installation counts at [1, 0]. Passing the retry still required
+  explicit resume for [1, 1]. Installer, launcher acknowledgement, preflight,
+  progress and probes were simulated. The original 0.3.65 Relay can leave an
+  older open pin fenced even after installation. Check the live build.
+- The isolated 0.3.64 → 0.3.65 → 0.3.64 exercise in
+  `docs/codex-business-gate.md` (f9667f26e) used scripted replies. HTTP 200
+  coexisted with cold attach failures using only a native ID. A retained
+  read-only handle worked in the tested rollback. It cannot establish prior
+  write access. Require a cold attach with the retained handle and independent
+  proof of actual sandbox, approval and network restrictions. Unapproved
+  permission loss or expansion stops rollout.
+- These companion revisions may be absent in an older checkout. Review their
+  exact code and evidence before relying on those capabilities. Neither drill
+  supplies a production driver, authenticated live observations or permission
+  to expand. Keep production paused.
 
 ## Executable contract
 
@@ -180,12 +235,29 @@ missing events after restart. Only forward reviewed, redacted summaries.
 
 ## Isolated acceptance drill
 
+Run from the checkout root in a POSIX shell with Node 24. Check the actual
+arguments first. On macOS use the system `timeout` when available. It may
+lack `--version`. If only `gtimeout` is installed, substitute it for
+`timeout` throughout. Stop if either check fails. Keep both deadlines.
+
 ```sh
+node -e 'process.exit(process.versions.node.split(".")[0] === "24" ? 0 : 1)'
+timeout 5 node --test --test-timeout=1000 --test-name-pattern='rollback refuses' scripts/lib/owner-release.test.mjs
+```
+
+The second command also runs the focused rollback rehearsal. Require one
+passing test covering refusal of an incompatible baseline, reverse order
+and restored behavior. It is included again in the state suite below.
+
+```sh
+timeout 15 node --test --test-timeout=1000 scripts/lib/release-controller.test.mjs
 timeout 20 node --test --test-timeout=1000 scripts/lib/owner-release.test.mjs scripts/team-owner-review.test.mjs
 timeout 25 node --test --test-timeout=20000 scripts/owner-release-drill.mjs
 ```
 
-Run from the checkout root with Node 24 and GNU timeout. Require both commands to exit zero with no failures or skips. Expect six state tests, fifteen owner review tests and one process drill at this revision. The drill
+Require all three commands to exit zero with no failures or skips. Expect
+23 release tests, six state tests, fifteen owner review tests and one process
+drill at this revision. The drill
 uses a temporary directory and two synthetic installations. Missing management
 blocked admission. SIGKILL after the first write left a durable running record.
 Stop and an unsuccessful resume retained the first host. Missing independent

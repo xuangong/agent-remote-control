@@ -63,7 +63,7 @@ test('a full release runs the steps in order and takes the rollback target befor
   assert.match(release, /controller-v0\.3\.9 .*--target bbb --title Controller 0\.3\.9 --notes bots get tools$/);
   assert.equal(h.state.rollback, OLD);
   assert.deepEqual(h.state.done, STEPS);
-  assert.match(h.lines.join('\n'), new RegExp(`roll back to Worker version ${OLD}[^]*Settings -> Computers`));
+  assert.match(h.lines.join('\n'), new RegExp(`Previous Worker version ${OLD}[^]*Verify recovery compatibility[^]*business recovery unverified`));
 });
 
 test('the Relay deploy is skipped, and said so, when only the Controller changed', async () => {
@@ -178,6 +178,15 @@ test('--dry-run prints the effects, runs none, and does not record progress', as
   assert.ok(h.commands().includes('git push origin main'));
 });
 
+test('both previews on main use only local refs and report no deployment', async () => {
+  for (const run of [runRelayDeploy, ctx => runRelease(ctx, options)]) {
+    const h = harness({ dry: true });
+    await run(h.ctx);
+    assert.deepEqual(h.fetches, []);
+    assert.match(h.lines.at(-1), /local refs only. No release or deployment performed/);
+  }
+});
+
 test('names the deploy tag by UTC time', () => {
   assert.equal(relayDeployedTag(new Date('2026-11-26T10:05:09.123Z')), 'relay-deployed-20261126100509');
 });
@@ -215,7 +224,7 @@ test('deploy:relay runs only the deploy step with its confirmation and tags the 
   assert.ok(commands.some(command => command.includes('wrangler deployments list')) && commands.some(command => command.endsWith('wrangler deploy')));
   assert.equal(h.fetches.length, 1);
   assert.ok(commands.includes('git tag relay-deployed-20261126100000 aaa'));
-  assert.match(h.lines.join('\n'), new RegExp(`roll back to Worker version ${OLD}`));
+  assert.match(h.lines.join('\n'), new RegExp(`Previous Worker version ${OLD}[^]*business recovery unverified`));
 });
 
 test('deploy:relay refuses off main, without confirmation, and under --dry-run runs nothing', async () => {

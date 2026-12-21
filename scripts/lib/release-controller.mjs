@@ -50,7 +50,7 @@ function deployRelay(ctx) {
   const rollback = lastWorkerVersion(listing) ?? (ctx.dry ? '<current Worker version>' : refuse('No current Worker version found in `wrangler deployments list`; deploy by hand.'));
   remember({ rollback });
   if (drain) ctx.log('Team cutover requires the verified protected recovery build. Do not restore the legacy Worker.');
-  else ctx.log(`Rollback target: Worker version ${rollback}.`);
+  else ctx.log(`Previous Worker version ${rollback}. Verify recovery compatibility before rollback.`);
   ctx.exec(['pnpm', 'build:relay']);
   ctx.exec(['pnpm', ...WORKER, 'run', 'build']);
   const deployedAt = ctx.now().toISOString();
@@ -93,7 +93,7 @@ export async function runRelease(ctx, options, { only } = {}) {
         if (out('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') refuse('A release runs on main.');
         if (out('status', '--porcelain', '--untracked-files=no')) refuse('The working tree has uncommitted changes.');
         // Releases create tags on GitHub, so local tags lag; never decide from a stale list.
-        if (git('fetch', '--tags', 'origin').status !== 0) refuse('`git fetch --tags origin` failed or timed out; check the network and rerun rather than using stale tags.');
+        if (!ctx.dry && git('fetch', '--tags', 'origin').status !== 0) refuse('`git fetch --tags origin` failed or timed out; check the network and rerun rather than using stale tags.');
         if (out('rev-parse', 'HEAD') !== out('rev-parse', 'origin/main')) refuse('main is not at origin/main; pull or push first.');
       },
       run: () => ctx.log('On main, clean, and at origin/main.'),
@@ -174,9 +174,7 @@ export async function runRelease(ctx, options, { only } = {}) {
     report: {
       check() {},
       run() {
-        const { rollback, deployed } = ctx.state.get();
-        ctx.log(deployed && ctx.state.get().initialDrain ? 'Relay deployed with a Team drain. Use only the reviewed protected recovery build.' : deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'The Relay was not redeployed; there is no Worker rollback target.');
-        ctx.log('Done. The owner updates each Controller from Settings -> Computers.');
+        reportDeployment(ctx);
       },
     },
   };
@@ -205,7 +203,7 @@ export async function runRelayDeploy(ctx) {
   const check = () => {
     if (out('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') refuse('A Relay deploy runs on main.');
     if (out('status', '--porcelain', '--untracked-files=no')) refuse('The working tree has uncommitted changes.');
-    if (ctx.read(['git', 'fetch', '--tags', 'origin']).status !== 0) refuse('`git fetch --tags origin` failed or timed out; check the network and rerun.');
+    if (!ctx.dry && ctx.read(['git', 'fetch', '--tags', 'origin']).status !== 0) refuse('`git fetch --tags origin` failed or timed out; check the network and rerun.');
     if (out('rev-parse', 'HEAD') !== out('rev-parse', 'origin/main')) refuse('main is not at origin/main; pull or push first.');
   };
   try { check(); } catch (error) {
@@ -215,6 +213,17 @@ export async function runRelayDeploy(ctx) {
   if (ctx.dry) ctx.log('(dry run) would ask to deploy the Relay Worker to Cloudflare');
   else if (!(await ctx.confirm('deploy the Relay Worker to Cloudflare'))) throw new Refusal('The deploy needs confirmation: pass --yes or answer yes.');
   deployRelay(ctx);
-  const { rollback, deployed } = ctx.state.get();
-  ctx.log(deployed && ctx.state.get().initialDrain ? 'Relay deployed with a Team drain. Use only the reviewed protected recovery build.' : deployed ? `Relay deployed as ${deployed}; roll back to Worker version ${rollback} with wrangler rollback if needed.` : 'Dry run: nothing deployed.');
+  reportDeployment(ctx);
+}
+
+function reportDeployment(ctx) {
+  if (ctx.dry) {
+    ctx.log('Dry run: local refs only. No release or deployment performed.');
+    return;
+  }
+  const { rollback, deployed, initialDrain } = ctx.state.get();
+  if (!deployed) ctx.log('The Relay was not redeployed.');
+  else if (initialDrain) ctx.log('Relay deployed with a Team drain. Use only the reviewed protected recovery build.');
+  else ctx.log(`Relay deployed as ${deployed}. Previous Worker version ${rollback}. Verify recovery compatibility before rollback.`);
+  ctx.log('Host rollout and business recovery unverified. Keep rollout paused pending independent owner checks in docs/owner-release.md.');
 }

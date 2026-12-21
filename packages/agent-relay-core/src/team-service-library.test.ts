@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccountLibrary, WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { assistantMessageText, standingUpdateText, type Team, type AccountLibrary, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { createBrokerState } from './broker-state.js';
 import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { checkedRelayState, emptyRelayState, validateRelayState } from './state.js';
@@ -98,6 +98,64 @@ describe('the account library through the Relay save path', () => {
     expect((await third.call({ action: 'bot_enablement' })).library.about).toMatchObject([{ text: 'Use UTC.' }, { text: 'Use miles.' }]);
     expect(third.brokerState.library!.about).toContainEqual(hidden);
     expect(JSON.stringify(await third.call(recall))).not.toMatch(/Only maps|Use metric/);
+  });
+
+  it('filters offline standing inputs before the first poll, retires stale claims and preserves ordinary messages and delivery evidence', async () => {
+    const shared = { id: 'f00000001', text: 'Use metric.', at: 1 };
+    const local = { id: 'f00000002', text: 'Only maps.', at: 2 };
+    const base = relay(tenant('owner', { about: [shared, local], skills: [] }).broker, true);
+    await base.call({ action: 'bot_enablement' });
+    const backup = roundTrip(base.brokerState.snapshot());
+    backup.library!.about[1]!.via = 'review';
+    const team = backup.teams!.find(row => row.inbox?.botId === botId(1))!;
+    Object.assign(team.members[0]!, { creation: 'ready', activity: 'idle', nativeSessionId: 's0' });
+    const full = team.messages[0]!;
+    expect(full.text).toContain(local.text);
+    const delta = standingUpdateText(`Memory:\n+ f00000003 · on review · Private note.\nAbout the person:\n+ ${local.id} · on review · ${local.text}\n+ ${shared.id} · ${shared.text}`);
+    const peer = { ...full, id: 'ordinary', text: assistantMessageText({ messageId: 'm000000000001', from: 'Reviewer', body: delta }) };
+    const quote = { ...full, id: 'quoted', text: delta, priority: 'urgent' as const };
+    const update = { ...full, id: 'old-update', text: delta };
+    const inFlight = { ...full, id: 'claimed', text: delta, status: 'dispatching' as const,
+      resolvedTarget: { controllerId: 'mac', providerId: 'codex', nativeSessionId: 's0' } };
+    team.messages.push(peer, quote, update, inFlight);
+    const restored = relay(backup, true);
+    const polled = (await restored.call({ action: 'poll' }) as Team[]).find(row => row.id === team.id)!;
+    const [first, ordinary, quoted, fresh, claimed] = polled.messages;
+    expect(ordinary).toEqual(peer);
+    expect(quoted).toEqual(quote);
+    expect(first!.text).toContain(shared.text);
+    expect(first!.text).not.toContain(local.text);
+    expect(first!.id).not.toBe(full.id);
+    expect(fresh!.text).toContain('Private note.');
+    expect(fresh!.text).toContain('- ' + local.id);
+    expect(fresh!.text).toContain(shared.text);
+    expect(fresh!.text).not.toContain(local.text);
+    expect(fresh!.id).not.toBe(update.id);
+    expect(claimed).toMatchObject({ id: inFlight.id, status: 'dispatching', resolvedTarget: inFlight.resolvedTarget, text: fresh!.text });
+    const claim = (messageId: string) => restored.call({ action: 'claim', teamId: team.id, memberId: full.to, messageId });
+    await expect(claim(full.id)).rejects.toThrow(/not addressed/);
+    await expect(claim(update.id)).rejects.toThrow(/not addressed/);
+    expect((await claim(inFlight.id)).text).toBe(fresh!.text);
+    expect((await claim(first!.id)).text).toBe(first!.text);
+    expect(full.text).toContain(local.text);
+    expect(update.text).toEqual(delta);
+    const again = relay(roundTrip(restored.brokerState.snapshot()), true);
+    expect(again.teams().find(row => row.id === team.id)!.messages).toEqual(restored.teams().find(row => row.id === team.id)!.messages);
+  });
+
+  it('withholds a quarantined offline inbox without removing its ordinary messages or rewriting the backup', async () => {
+    const fact = { id: 'f00000001', text: 'Only maps.', at: 1 };
+    const base = relay(tenant('owner', { about: [fact], skills: [] }).broker, true);
+    await base.call({ action: 'bot_enablement' });
+    const backup = roundTrip(base.brokerState.snapshot());
+    backup.library!.about[0]!.via = 'review';
+    const team = backup.teams![0]!;
+    Object.assign(team.members[0]!, { creation: 'ready', activity: 'idle' });
+    team.messages.push({ ...team.messages[0]!, id: 'ordinary', text: 'Only maps.' });
+    Object.assign(team.inbox!, { futureField: true });
+    const restored = relay(backup, true);
+    expect((await restored.call({ action: 'poll' }) as Team[]).some(item => item.id === team.id)).toBe(false);
+    expect(restored.teams().find(item => item.id === team.id)).toEqual(team);
   });
 
   it('a bot saves a fact and a skill while a view of the account has no standing id: both are saved and only standing bots are told', async () => {

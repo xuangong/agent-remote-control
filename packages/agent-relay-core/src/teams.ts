@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
+import { quarantinedTeam } from './team-quarantine.js';
 import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { freeze } from 'immer';
 import { randomUUID } from 'node:crypto';
@@ -672,7 +673,9 @@ export class TeamBroker {
   private async hostCallOnce(hostId: string, call: TeamHostCall, assertCurrent: () => void): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
-    const visible = (team: SavedTeam) => (!team.task || this.ports.tasks?.capable(hostId) === true)
+    // Quarantined records retain their exact bytes. They could not pass the restore filter.
+    const visible = (team: SavedTeam) => !((call.action === 'poll' || call.action === 'claim') && (team.inbox || team.task?.review) && quarantinedTeam(team))
+      && (!team.task || this.ports.tasks?.capable(hostId) === true)
       && (!team.link && !team.room && !team.inbox && !team.ask || this.ports.assistants?.capable(hostId) === true);
     // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
     if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {

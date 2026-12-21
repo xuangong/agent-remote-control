@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BotFact, ReviewLogEntry, WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, TASK_BRIEF_LIMIT } from '@orchardworks/agent-remote-protocol';
 import { TeamBroker } from './teams.js';
-import type { SavedTeam } from './team-delivery.js';
+import { restoreSharedInputs, type SavedTeam } from './team-delivery.js';
 import { committed, detached } from './drafts.js';
 import { cheapestModel, reviewEligible, reviewPrompt } from './review.js';
 
@@ -218,6 +218,28 @@ describe('what a review writes', () => {
     await f.act({ action: 'about_forget', fact: shared.id, version: 1 });
     expect(await recall(other, 'both')).toEqual({ entries: [] });
     expect(await recall(f.as('chief'), 'both')).toMatchObject({ entries: [{ text: project }] });
+  });
+
+  it('filters an offline self-review brief and its queued input without touching the project profile', async () => {
+    const f = fixture();
+    f.members.v1!.memory = [{ id: 'f00000001', text: 'Private project rule.' }];
+    await f.act({ action: 'about_set', about: [{ text: 'Only maps.' }, { text: 'Use metric.' }] });
+    await f.startReview();
+    const team = structuredClone(f.reviewTeam()[0]!);
+    const shared = f.view().library!.about[1]!;
+    const before = team.messages[0]!;
+    expect(before.text).toContain('Only maps.');
+    const queuedId = before.id;
+    restoreSharedInputs(team, new Map([[shared.id, shared.text]]));
+    expect(team.messages[0]!.id).not.toBe(queuedId);
+    for (const text of [team.task!.brief, team.messages[0]!.text]) {
+      expect(text).not.toContain('Only maps.');
+      expect(text).toContain(shared.text);
+      expect(text).toContain('Private project rule.');
+    }
+    restoreSharedInputs(team, new Map());
+    expect(team.messages[0]!.text).not.toContain(shared.text);
+    expect(team.task!.brief).not.toContain(shared.text);
   });
 
   it('saves one skill with the bot as author, marked on review, and updates one only with the version it read', async () => {

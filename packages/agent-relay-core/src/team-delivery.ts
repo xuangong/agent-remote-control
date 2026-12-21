@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { parseTaskInputs, NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -49,6 +49,65 @@ export function unresolvedTeamDelivery(message: Pick<TeamMessage, 'status' | 'ac
 
 export function pendingTeamMessage(message: TeamMessage): boolean {
   return message.status === 'queued' || unresolvedTeamDelivery(message);
+}
+
+/**
+ * An offline snapshot can already contain generated standing inputs or a self-review brief.
+ * Restrict the account section to live shared rows before the first Host poll. Never search
+ * ordinary messages for facts, and never change a private memory row with the same text.
+ */
+export function restoreSharedInputs(team: SavedTeam, shared: ReadonlyMap<string, string>): void {
+  if (!team.inbox && !team.task?.review) return;
+  const filter = (text: string, kind: 'standing' | 'update' | 'review') => {
+    let about = false, pastBase = false, mission = false;
+    return text.split('\n').flatMap(line => {
+      // User-authored style precedes the base instructions. Mission and private memory follow the shared list.
+      if (kind === 'standing' && line.startsWith('You are an assistant of Agent Remote Control.')) pastBase = true;
+      if (pastBase && line === 'Your mission:') mission = true;
+      if (mission) return [line];
+      if (kind === 'standing' ? line.startsWith('About the person you work for (shared by all your bots;') : line === 'About the person:') {
+        about = true;
+        return [line];
+      }
+      if (!about || line.startsWith('Time zone: ') || /^[+~] timezone · /.test(line)) return [line];
+      if (kind === 'update' && /^- (?:timezone|f[0-9a-f]{8})$/.test(line)) return [line];
+      const row = (kind === 'update' ? /^[+~] (f[0-9a-f]{8}) · (.*)$/ : /^- (f[0-9a-f]{8}) · (.*)$/).exec(line);
+      if (!row) { about = false; return [line]; }
+      if (shared.get(row[1]!) === row[2]) return [line];
+      // Preserve the update's withdrawal semantics without echoing the old value.
+      return kind === 'update' ? ['- ' + row[1]] : [];
+    }).join('\n');
+  };
+  let changed = false;
+  if (team.task?.review && team.status === 'active') {
+    const brief = filter(team.task.brief, 'review');
+    if (brief !== team.task.brief) { team.task.brief = brief; changed = true; }
+  }
+  for (const message of team.messages) {
+    if (!pendingTeamMessage(message)) continue;
+    let text: string;
+    if (team.inbox) {
+      // A moved inbox keeps queued frames but loses its standing hashes.
+      if (!team.inbox.instructions && !team.inbox.told && !/^[0-9a-f]{64}$/.test(message.id)) continue;
+      if (message.from !== team.members[0]!.id || message.to !== message.from || message.priority || message.chain || message.ack) continue;
+      if (!message.text.startsWith('[Your standing instructions · ')) continue;
+      const frame = parseTaskInputs(message.text)?.[0];
+      if (frame?.kind !== 'standing') continue;
+      text = filter(message.text, frame.update ? 'update' : 'standing');
+    } else {
+      // The brief may already have a fresh ID from a previous restore.
+      const frame = parseTaskInputs(message.text)?.[0];
+      if (frame?.kind !== 'brief' || frame.taskId !== team.id) continue;
+      text = filter(message.text, 'review');
+    }
+    if (text === message.text) continue;
+    // A Controller delivers its polled text. Fence a stale poll by retiring the unclaimed ID.
+    // A claim already in flight needs its original ID to reconcile the existing receipt.
+    if (message.status === 'queued') message.id = createHash('sha256').update(JSON.stringify(['restored-input', team.id, message.id, text])).digest('hex');
+    message.text = text;
+    changed = true;
+  }
+  if (changed) team.revision++;
 }
 
 /** The third element is the attachment list receipts of earlier builds hashed; it stays so their stored fingerprints still match. */

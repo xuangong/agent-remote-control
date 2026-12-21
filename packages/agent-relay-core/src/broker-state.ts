@@ -8,7 +8,7 @@ import type { HostPreviewState } from './host-previews.js';
 import type { SavedPairingKey } from './pairing-keys.js';
 import { migrateBrokerAssociations, type BrokerAssociationState } from './succession-associations.js';
 import { isSuccessionCapacityError } from './succession-capacity.js';
-import { compactTeamDeliveries, savedTeamProblem, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { compactTeamDeliveries, restoreSharedInputs, savedTeamProblem, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { quarantineTeam } from './team-quarantine.js';
 
 /**
@@ -115,7 +115,12 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   // A Team this Relay holds invalid is kept as stored (`team-quarantine.ts`): it blocks only writes to itself, not the account's state.
   const kept = new Set<SavedTeam>();
   for (const team of savedTeams) if (!validSavedTeam(team)) { if (!quarantineTeam(team, savedTeamProblem(team))) throw new Error('Invalid saved Teams.'); kept.add(team); }
-  for (const team of savedTeams) if (!kept.has(team)) { compactTeamDeliveries(team, now()); trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES); }
+  const shared = new Map(library?.about.filter(item => !item.via).map(item => [item.id, item.text.replace(/\s+/g, ' ')]));
+  for (const team of savedTeams) if (!kept.has(team)) {
+    compactTeamDeliveries(team, now());
+    restoreSharedInputs(team, shared);
+    trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES);
+  }
 
   let committedState = initialState;
   let unavailable = false;

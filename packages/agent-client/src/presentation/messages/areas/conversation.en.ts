@@ -328,6 +328,7 @@ export const conversation = {
   'details.boardField.result': 'the result',
   'details.boardField.followUp': 'the follow-up schedule',
   'details.boardField.plan': 'the plan note',
+  'details.boardConflict': 'The board changed. Your edit was not saved. Reload and review the item before editing again.',
   'details.boardSaveFailed': 'The board could not be saved.',
   'details.boardPrevious': 'Previous board (read only)',
   'details.boardNew': 'New item',

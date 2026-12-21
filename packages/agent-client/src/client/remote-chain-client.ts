@@ -1,4 +1,4 @@
-import { isAccountLibrary, isBoardWriteResult, isBotChain, type BoardItemEdit, type BoardPlanEdit, type BoardWriteResult, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, isBoardWriteResult, isBotChain, type BoardObservation, type BoardItemEdit, type BoardPlanEdit, type BoardWriteResult, type ChainAction, type ChainView } from '@orchardworks/agent-remote-protocol';
 import { withMessageKey } from '../presentation/locale-choice.js';
 
 /** The account's chains and the person's decisions on them (bots design 7). Decisions are never retried automatically. */
@@ -23,7 +23,7 @@ export class RemoteChainClient {
   /** The person's decision; the answer is what the Relay returns for it (a new webhook address, for one). */
   async act(action: ChainAction): Promise<unknown> { return await this.request('/action', action); }
   /** The person edits a standing bot's items and plan note; the answer says what a stale edit overwrote. */
-  async writeBoard(botId: string, edit: { items?: readonly BoardItemEdit[]; plan?: BoardPlanEdit }): Promise<BoardWriteResult> {
+  async writeBoard(botId: string, edit: { items?: readonly BoardItemEdit[]; plan?: BoardPlanEdit; ifItem?: BoardObservation }): Promise<BoardWriteResult> {
     const value = await this.request('/action', { action: 'update_board', botId, ...edit });
     if (!isBoardWriteResult(value)) throw withMessageKey(new Error('The audit is unavailable.'), 'client.error.auditUnavailable');
     return value;

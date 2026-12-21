@@ -1,9 +1,10 @@
 // The board in a standing bot's details (bots plan 8g): the real details over an in-memory Relay board. The chief has a plan note, a tree of
 // items (one assigned to a standing staff bot with a board of its own, one to a temporary bot), and finished items. The person's edits are
-// recorded on `window.boardWrites`; item 2 is stale on the page (the Relay already holds a newer status), so saving it says what it replaced.
+// recorded on `window.boardWrites`; item 2 is stale on the page (the Relay already holds a newer status), so saving it shows a conflict.
 // `?surface=sheet` shows the details as the phone's sheet. The words follow the browser's language.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BOARD_ITEM_CONFLICT } from '@orchardworks/agent-remote-protocol';
 import type { Board, BoardItem, BoardItemEdit, BoardWriteResult } from '@orchardworks/agent-remote-protocol';
 import { LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { bindLanguage } from '@orchardworks/agent-client-web/browser';
@@ -44,10 +45,10 @@ function write(edit: { items?: readonly BoardItemEdit[]; plan?: { text: string; 
       continue;
     }
     const current = relay.items.find(entry => entry.key === change.key)!;
-    const stale = change.version! < current.version && change.status !== undefined && change.status !== current.status;
+    if (change.version !== current.version) throw new Error(BOARD_ITEM_CONFLICT);
     relay.items = relay.items.map(entry => entry.key !== change.key ? entry : { ...entry, ...(change.title ? { title: change.title } : {}), ...(change.status ? { status: change.status } : {}),
       ...(change.assignee ? { assignee: change.assignee } : {}), ...(change.brief ? { brief: change.brief } : {}), version: entry.version + 1, updatedBy: 'person', updatedAt: Date.now() });
-    result.items.push({ key: change.key!, version: current.version + 1, ...(stale ? { overwrote: [{ field: 'status' as const, was: current.status, by: current.updatedBy }] } : {}) });
+    result.items.push({ key: change.key!, version: current.version + 1 });
   }
   if (edit.plan) {
     relay.plan = { text: edit.plan.text, version: relay.plan!.version + 1, changes: [...relay.plan!.changes, { at: Date.now(), by: 'person', why: edit.plan.why }] };
@@ -61,7 +62,7 @@ function Fixture() {
   const sheet = new URLSearchParams(location.search).get('surface') === 'sheet';
   const choice: BoardChoice = { board: shown, name: id => names[id] ?? id, choices: [{ botId: ids.tracker, name: names[ids.tracker]! }, { botId: ids.regression, name: names[ids.regression]! }],
     staffBoard: id => id === ids.tracker ? tracker : undefined, canOpen: () => true, open: id => { opened.push(id); },
-    save: async edit => { writes.push(edit); const result = write(edit); setShown(structuredClone(relay)); return result; } };
+    save: async edit => { writes.push(edit); try { return write(edit); } finally { setShown(structuredClone(relay)); } } };
   const assistant: AssistantRef = { id: ids.chief, name: names[ids.chief]!, role: 'Coordinator', board: choice };
   return sheet ? <AssistantDetails assistant={assistant} surface="sheet" onClose={() => {}} />
     : <aside aria-label="Details" style={{ width: 320, padding: 12 }} className="lab-assistant-details"><AssistantDetails assistant={assistant} surface="panel" onClose={() => {}} /></aside>;

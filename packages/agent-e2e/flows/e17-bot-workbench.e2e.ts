@@ -129,3 +129,86 @@ it('E17: on a phone the workbench is a list, a row pushes the sub-session full s
   await expect.poll(() => overview.count(), { timeout: 10_000 }).toBe(1);
   await context.close();
 });
+
+async function openLedgerItem(page: Page, workbench: string, key: number) {
+  await page.goto(`${stack.origin}/?mode=window&window=${workbench}`);
+  const toggle = page.getByRole('button', { name: 'Ledger', exact: true }).first();
+  await toggle.waitFor();
+  const ledger = page.locator('.lab-workbench-ledger');
+  if (!await ledger.count()) await toggle.click();
+  const row = ledger.locator(`[data-board-item="${key}"]`);
+  await row.locator('.lab-board-toggle').click();
+  return { ledger, row };
+}
+
+it('E17: a second ledger cannot close an item another page changed while the form was open', async () => {
+  const { context, page } = await openPage(browser, stack.sessionUrl('chief'));
+  try {
+    await teamOf(stack, context);
+    await hasToolsOf(stack, 'chief');
+    const workbench = await bindingWorkbench(context, await botIdOf(context, 'Chief'), 'chief', 'Chief');
+    const created = await stack.provider.useTool('chief', 'update_board', { items: [{ title: 'Review notes' }] }) as { items: { key: number }[] };
+    const key = created.items[0]!.key;
+    const editor = async (tab: Page) => {
+      const { row } = await openLedgerItem(tab, workbench, key);
+      await row.getByRole('button', { name: 'Edit item' }).click();
+      return row.locator('form');
+    };
+    const other = await context.newPage();
+    const first = await editor(page), late = await editor(other);
+    await late.getByLabel('Status').selectOption('done');
+    await first.getByLabel('Status').selectOption('waiting');
+    await first.getByRole('button', { name: 'Save item' }).click();
+    await first.waitFor({ state: 'detached' });
+    await late.getByRole('button', { name: 'Save item' }).click();
+    await expect.poll(() => other.locator('.lab-board [role="alert"]').allTextContents()).toContainEqual(expect.stringContaining('Your edit was not saved'));
+    expect(await stack.provider.useTool('chief', 'board', { item: key })).toMatchObject({ item: { version: 2, status: 'waiting', updatedBy: 'person' } });
+  } finally { await context.close(); }
+});
+
+it('E17: owner and main session guard each other, while a legacy owner write still needs separate exclusion', async () => {
+  const { context, page } = await openPage(browser, stack.sessionUrl('chief'));
+  try {
+    await teamOf(stack, context);
+    await hasToolsOf(stack, 'chief');
+    const botId = await botIdOf(context, 'Chief');
+    const workbench = await bindingWorkbench(context, botId, 'chief', 'Chief');
+    const write = (args: Record<string, unknown>) => stack.provider.useTool('chief', 'update_board', args);
+    const created = await write({ items: [{ title: 'Review handoff' }] }) as { items: { key: number }[] };
+    const key = created.items[0]!.key;
+    const read = async () => await stack.provider.useTool('chief', 'board', { item: key }) as {
+      item: { version: number; status: string }; ifCurrent: string; conditionalUpdate: string };
+    const guard = async () => {
+      const { item, conditionalUpdate, ifCurrent } = await read();
+      expect(conditionalUpdate).toContain('conditional');
+      expect(ifCurrent).toMatch(/^[0-9a-f]{64}$/);
+      return { conditional: { key, version: item.version, ifCurrent, status: 'waiting' } };
+    };
+    const before = await guard();
+    const { ledger, row } = await openLedgerItem(page, workbench, key);
+    const edit = async (status: string) => {
+      await row.getByRole('button', { name: 'Edit item' }).click();
+      await row.getByLabel('Status').selectOption(status);
+    };
+    const save = () => row.getByRole('button', { name: 'Save item' }).click();
+    await edit('working');
+    await save();
+    await row.locator('form').waitFor({ state: 'detached' });
+    await expect(write(before)).rejects.toThrow('Board or item changed');
+    expect(await read()).toMatchObject({ item: { version: 2, status: 'working', updatedBy: 'person' } });
+
+    await edit('done');
+    await write(await guard());
+    await save();
+    await ledger.getByRole('alert').filter({ hasText: 'Your edit was not saved' }).waitFor();
+    expect(await read()).toMatchObject({ item: { version: 3, status: 'waiting', updatedBy: botId } });
+
+    // A cached page can still send the previous wire shape. Keep the legacy behavior visible in rollout coverage.
+    const { basePath } = await (await context.request.get(stack.origin + '/auth/status')).json() as { basePath: string };
+    const legacy = await context.request.post(stack.origin + basePath + 'v1/remote/chains/action', { headers: { origin: stack.origin },
+      data: { action: 'update_board', botId, items: [{ key, version: 2, status: 'done' }] } });
+    expect(legacy.status()).toBe(200);
+    expect(await legacy.json()).toMatchObject({ items: [{ key, version: 4, overwrote: [{ field: 'status', was: 'waiting', by: botId }] }] });
+    expect(await read()).toMatchObject({ item: { version: 4, status: 'done', updatedBy: 'person' } });
+  } finally { await context.close(); }
+});

@@ -133,6 +133,19 @@ describe('the sub-session directory', () => {
     const inbox = (bot: number, session: string, items: BoardItem[]): Team => ({ ...taskTeam(`i${bot}`, {}), task: undefined, members: [{ ...taskTeam(`i${bot}`, {}).members[1]!, name: `Bot ${bot}`, nativeSessionId: session }],
       inbox: { botId: id(bot), board: { next: 9, items, plan: { text: 'Plan.', version: 1, changes: [] } } } } as Team);
 
+    it('binds cancellation to the displayed inbox, seat and item and never submits a missing observation', async () => {
+      const original = item(1, 'working', 2), team = inbox(1, 'chief', [original]);
+      const send = vi.fn(async () => ({ items: [] }));
+      const directory = taskDirectory([team], () => {}, undefined, groups, undefined, undefined, send);
+      const change = { key: 1, version: 1, status: 'cancelled' as const };
+      await directory.writeBoard!(id(1), { items: [change] });
+      const seat = team.members[0]!;
+      expect(send).toHaveBeenCalledWith(id(1), { items: [change], ifItem: { teamId: team.id, seatId: seat.id, hostId: seat.hostId,
+        providerId: seat.providerId, nativeSessionId: 'chief', planVersion: 1, item: original } });
+      await expect(directory.writeBoard!(id(2), { items: [change] })).rejects.toThrow('Board or item changed');
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores a retired seat in the cached phone roster even when listed first', () => {
       const stale = inbox(1, 'previous', [item(1, 'waiting', 1)]);
       stale.status = 'archiving';

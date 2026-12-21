@@ -1,8 +1,9 @@
+// Component projects: webkit-desktop, orchard-phone-webkit
 import { expect, test, type Page } from '@playwright/test';
 
 // The board in a bot's details (bots plan 8g), at desktop width in the panel and on the phone as the sheet: the plan note and the item tree
 // come first, finished items fold under Done, an item opens the bot doing it and expands into its staff bot's board (read only), the person
-// edits an item in place by keyboard or pointer, and a stale edit says what it replaced, never making the page scroll sideways.
+// edits an item in place by keyboard or pointer, and a stale edit shows a conflict, never making the page scroll sideways.
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
   && [...document.querySelectorAll('.lab-board li, .lab-board-plan, .lab-board-form, .lab-board-notice')].every(node => node.getBoundingClientRect().right <= document.documentElement.clientWidth + 1));
 const open = async (page: Page, isMobile: boolean) => {
@@ -45,7 +46,7 @@ test('opens the bot doing an item, and expands an item of a staff bot into its b
   await page.screenshot({ path: testInfo.outputPath('board-staff.png'), fullPage: true });
 });
 
-test('edits an item by keyboard, and says what a stale edit replaced', async ({ page, isMobile }, testInfo) => {
+test('edits an item by keyboard, and keeps a stale draft separate from the latest status', async ({ page, isMobile }, testInfo) => {
   const board = await open(page, isMobile);
   const item = board.locator('[data-board-item="2"]');
   const toggle = item.locator('.lab-board-toggle').first();
@@ -62,9 +63,15 @@ test('edits an item by keyboard, and says what a stale edit replaced', async ({ 
   await page.screenshot({ path: testInfo.outputPath('board-edit.png'), fullPage: true });
   await form.getByRole('button', { name: 'Save item' }).click();
   expect(await writes(page)).toEqual([{ items: [{ key: 2, version: 1, title: 'Write the release notes and the upgrade guide', status: 'working', assignee: 'b_' + '3'.repeat(32) }] }]);
-  await expect(board.locator('[role="status"]')).toHaveText('Your edit replaced the status: it was “Waiting” (set by Release tracker).');
-  await expect(board.locator('[data-board-item="2"] .lab-board-title')).toHaveText('Write the release notes and the upgrade guide');
-  await expect(board.locator('[data-board-item="2"] form')).toHaveCount(0);
+  await expect(board.getByRole('alert')).toContainText('Your edit was not saved');
+  await expect(item.locator('.lab-board-title')).toHaveText('Write the release notes');
+  await expect(item.locator('.lab-board-status')).toHaveText('Waiting');
+  await expect(form.getByLabel('Title')).toHaveValue('Write the release notes and the upgrade guide');
+  await page.screenshot({ path: testInfo.outputPath('board-conflict.png'), fullPage: true });
+  await form.getByRole('button', { name: 'Save item' }).click();
+  const attempts = await writes(page);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual(attempts[0]);
   expect(await fits(page)).toBe(true);
 });
 

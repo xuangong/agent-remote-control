@@ -16,6 +16,19 @@ describe('the person\'s board edit through the audit route', () => {
     expect(result.items[0]!.overwrote).toEqual([{ field: 'status', was: 'waiting', by: bot }]);
   });
 
+  it.each([400, 409])('never drops the observation or resubmits when the Relay returns %i', async status => {
+    const sent: unknown[] = [];
+    const client = new RemoteChainClient('https://relay.test/', async (_, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ error: 'Refused' }), { status });
+    });
+    const item = { key: 1, title: 'Notes', status: 'open' as const, assignee: 'self' as const, links: [], version: 1, changedAt: {}, updatedAt: 1, updatedBy: bot };
+    const edit = { items: [{ key: 1, version: 1, status: 'done' as const }],
+      ifItem: { teamId: 'inbox', seatId: 'main', hostId: 'mac', providerId: 'codex', nativeSessionId: 'chief', planVersion: 0, item } };
+    await expect(client.writeBoard(bot, edit)).rejects.toThrow('Refused');
+    expect(sent).toEqual([{ action: 'update_board', botId: bot, ...edit }]);
+  });
+
   it('reports the Relay\'s refusal and refuses an answer that is not a write result', async () => {
     await expect(new RemoteChainClient('https://relay.test/', reply({ error: 'No item 9 on the board.' }, 409) as never).writeBoard(bot, {})).rejects.toThrow('No item 9');
     await expect(new RemoteChainClient('https://relay.test/', reply({ items: 'x' }) as never).writeBoard(bot, {})).rejects.toThrow();

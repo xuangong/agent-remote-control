@@ -5,7 +5,7 @@
  * standing bot goes to its inbox.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { isCommunicationReport, defaultRoutineModel, type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
+import { isCommunicationReport, defaultRoutineModel, type ChainAction, MISSION_VERSIONS_KEPT, MISSION_WHY_LIMIT, standingMission, NORMAL_HOLD_MS, type TeamMessage, workLogLine, assistantMessageText, attachmentLines, boardItemOpen, BOARD_BRIEF_LIMIT, BOT_SPAN_LIMIT, chiefChangedText, itemTagText, nativeSessionRefKey, routineRunChain, runCost, type RoutineRun, taskView, subSessionActivity, type TaskGoalView, type BoardItem, type BoardObservation, type BoardItemEdit, type BoardLink, type BoardPlanEdit, type BotAttachment, type BotFact, type BotMessageResult, MEMORY_KEEP, STOP_ALL_BOTS, stoppedText, restartedText, type RecalledEntry, type TeamHostCall, type TaskView, type TeamMember, UNSUPPORTED } from '@orchardworks/agent-remote-protocol';
 import { peerStatus, peerStatusOut } from './peer-status.js';
 import { receiptsFrom } from './message-receipts.js';
 import { accountDirectory, callerAssistant, sessionAssistant, type Assistant, type AssistantBrokerPorts, type AssistantMessages, type AssistantPorts } from './assistants.js';
@@ -716,10 +716,10 @@ export class BotCalls {
    * every bot an edited item is assigned to is told once, from the record. The person assigns items to the bot itself, its standing
    * staff or its sub-sessions.
    */
-  async personUpdateBoard(botId: string, items: readonly BoardItemEdit[] | undefined, plan: BoardPlanEdit | undefined) {
+  async personUpdateBoard(botId: string, items: readonly BoardItemEdit[] | undefined, plan: BoardPlanEdit | undefined, ifItem?: BoardObservation) {
     const bot = accountDirectory(this.ports.groups()).find(item => item.key === botId && botId.startsWith('b_')) ?? fail('No standing bot of this account has that id.');
     const edits = (items ?? []).map((edit): ItemEdit => ({ ...edit, ...(edit.assignee !== undefined ? { assignee: this.staffAssignee(bot, edit.assignee) } : {}) }));
-    const written = await this.board.write(bot, edits, plan, 'person');
+    const written = ifItem ? await this.board.writeObserved(bot, edits, plan, ifItem) : await this.board.write(bot, edits, plan, 'person');
     await this.notify(written.notices);
     return { items: written.items, ...(written.plan ? { plan: written.plan } : {}) };
   }

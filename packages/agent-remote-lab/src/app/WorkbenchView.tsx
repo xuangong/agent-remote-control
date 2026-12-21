@@ -102,10 +102,11 @@ export function WorkbenchView({ scope }: { readonly scope: AppScope }) {
     async (botId, chief) => { await chainClient.act({ action: 'set_chief', botId, chief }); },
     async (source, bot, text) => { const team = await taskClient.ask({ operationId: crypto.randomUUID(), source, bot: bot.botId, text }); updateTaskRoster(baseUrl, [...(tasks ?? []).filter(item => item.id !== team.id), team]); },
     async (botId, edit) => {
-      const result = await chainClient.writeBoard(botId, edit);
-      // The page shows the board as the Relay now keeps it, so the edit and the bots' own changes since the last refresh are both in it.
-      updateTaskRoster(baseUrl, (await taskClient.list()).filter(team => !!team.task || !!team.inbox || !!team.ask));
-      return result;
+      try { return await chainClient.writeBoard(botId, edit); }
+      finally {
+        // Refresh after a conflict too. A failed refresh must not hide a refusal or make a committed edit look unsaved.
+        await taskClient.list().then(teams => updateTaskRoster(baseUrl, teams.filter(team => !!team.task || !!team.inbox || !!team.ask))).catch(() => undefined);
+      }
     },
     (card, agentId) => sendPersonInput(transport, agentId, bringBackText(card, t)),
     async (botId, primary) => { await chainClient.act({ action: 'set_primary', botId, primary }); }),

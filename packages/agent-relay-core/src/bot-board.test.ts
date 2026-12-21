@@ -380,6 +380,41 @@ describe('the bots that hold an item', () => {
 
 describe('the person\'s edits of a board', () => {
   const edit = (f: ReturnType<typeof fixture>, action: Record<string, unknown>) => f.broker.chainAction({ action: 'update_board', botId: ids.chief, ...action } as never) as Promise<any>;
+  const pageEdit = (f: ReturnType<typeof fixture>) => {
+    const team = f.inbox(ids.chief), seat = team.members[0]!;
+    return { items: [{ key: 1, version: 1, status: 'done' }], ifItem: {
+      teamId: team.id, seatId: seat.id, hostId: seat.hostId, providerId: seat.providerId, nativeSessionId: seat.nativeSessionId,
+      planVersion: 0, item: structuredClone(f.item(1)) } };
+  };
+
+  it('rejects an old page close after another session updates the item, without notifying or retrying', async () => {
+    const f = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = pageEdit(f);
+    await write(f, [{ key: 1, version: 1, status: 'waiting', result: 'Needs review' }]);
+    const before = structuredClone(f.state());
+    await expect(edit(f, close)).rejects.toThrow('Board or item changed');
+    expect(f.state()).toEqual(before);
+  });
+
+  it.each(['seat', 'board', 'assignee', 'plan', 'version'])('checks the page observation inside the commit on %s drift', async drift => {
+    const f = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = pageEdit(f), pause = f.pauseNextCommit();
+    const pending = edit(f, close);
+    await pause.entered;
+    if (drift === 'seat') f.groups[0]!.window.views[0]!.binding!.nativeSessionId = 'next';
+    if (drift === 'board') f.seed(teams => { teams[0]!.id = 'replacement'; });
+    if (drift === 'assignee') f.seed(teams => { teams[0]!.inbox!.board!.items[0]!.assignee = ids.tracker; });
+    if (drift === 'plan') await write(f, [], { plan: { text: 'Another plan', why: 'Reassigned' } });
+    if (drift === 'version') await edit(f, { ...close, items: [{ key: 1, version: 1, status: 'waiting' }] });
+    const before = structuredClone(f.state());
+    pause.resume();
+    await expect(pending).rejects.toThrow('Board or item changed');
+    expect(f.state()).toEqual(before);
+    if (drift === 'version') expect(f.item(1)).toMatchObject({ status: 'waiting', updatedBy: 'person', version: 2 });
+  });
+
   const observed = async (f: ReturnType<typeof fixture>) => {
     const { item, ifCurrent } = await f.call('chief', { action: 'board', item: 1 });
     expect(ifCurrent).toMatch(/^[0-9a-f]{64}$/);

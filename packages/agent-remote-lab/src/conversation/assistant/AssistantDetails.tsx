@@ -107,7 +107,7 @@ export function AssistantDetails({ assistant, surface, onClose, defaultTab = 'no
       action={gone.remove || openComputers ? <span className="lab-notice-actions">{gone.remove ? <Button size="small" onClick={gone.remove}>{t('card.remove')}</Button> : null}{openComputers ? <Button size="small" onClick={openComputers}>{t('client.notice.openComputers')}</Button> : null}</span> : undefined}>
       {gone.at === undefined ? t('details.uninstalled.bodyUndated', { host: gone.host }) : t('details.uninstalled.body', { host: gone.host, date: uninstalledDate(gone.at, locale) })}</Notice> : null,
     assistant.statusLog ? section(t('presence.log.title'), <StatusLog log={assistant.statusLog} {...(assistant.presence ? { presence: assistant.presence } : {})} />) : null,
-    assistant.board ? section(t('details.work'), <BoardList choice={assistant.board} />) : null,
+    assistant.board ? section(t('details.work'), <BoardList key={assistant.id} choice={assistant.board} />) : null,
     assistant.tasks?.length ? section(t('details.subSessions'), <SubSessionsList subSessions={assistant.tasks} />) : null,
     assistant.answering?.length ? section(t('details.answering'), <AnsweringList sessions={assistant.answering} />, t('details.answeringHint')) : null,
     assistant.workLog?.length ? section(t('details.workLog'), <WorkLogList entries={assistant.workLog} />, t('details.workLogHint')) : null,

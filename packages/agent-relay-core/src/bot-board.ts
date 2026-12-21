@@ -3,8 +3,9 @@
  * where they stand, and a plan note. Every write names the version it read; a stale write is applied field by field and says what it
  * overwrote. A change to an item another bot holds is told to that bot, written from the record.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { SavedTeam } from './team-delivery.js';
-import { BOARD_ARCHIVE_LIMIT, BOARD_BRIEF_LIMIT, BOARD_FIELDS, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_LINK_LIMIT, BOARD_OPEN_LIMIT, BOARD_PLAN_CHANGES, boardItemOpen, itemChangedText, type Board, type BoardArchivedItem, type BoardField, type BoardItem,
+import { BOARD_ITEM_CONFLICT, type BoardObservation, BOARD_ARCHIVE_LIMIT, BOARD_BRIEF_LIMIT, BOARD_FIELDS, BOARD_ITEM_LIMIT, BOARD_KEEP_MS, BOARD_LINK_LIMIT, BOARD_OPEN_LIMIT, BOARD_PLAN_CHANGES, boardItemOpen, itemChangedText, type Board, type BoardArchivedItem, type BoardField, type BoardItem,
   type BoardLink, type BoardStatus, type TeamInbox } from '@orchardworks/agent-remote-protocol';
 import type { Assistant, AssistantBrokerPorts } from './assistants.js';
 import type { BotInboxes } from './inboxes.js';
@@ -276,15 +277,28 @@ export class BotBoard {
     }
     return this.change(bot, (box, now) => writeBoard(box, edits, plan, by, now, own));
   }
+  writeObserved(bot: Assistant, edits: readonly ItemEdit[], plan: PlanEdit | undefined, observed: BoardObservation): Promise<BoardWrite> {
+    const edit = edits[0];
+    if (!edit || edits.length !== 1 || plan || edit.key !== observed.item.key || edit.version !== observed.item.version)
+      return fail(BOARD_ITEM_CONFLICT);
+    return this.writeCurrent(bot, edit, observed);
+  }
   /** Check before preparing an inbox: a stale writer must never trigger a handoff or create a seat. */
-  private async writeCurrent(bot: Assistant, edit: ItemEdit): Promise<BoardWrite> {
+  private async writeCurrent(bot: Assistant, edit: ItemEdit, observed?: BoardObservation): Promise<BoardWrite> {
     const written = await this.broker.change(teams => {
       const now = this.broker.ports.now(), team = this.inboxes.current(teams, bot);
       const box = team?.inbox, item = box?.board?.items.find(entry => entry.key === edit.key);
-      if (!team || !box || !item || stale(item, now) || item.version !== edit.version ||
-        this.inboxes.boardCondition(teams, bot, item.key) !== edit.ifCurrent)
-        return fail('Board or item changed. Read the item again and reassess before retrying.');
-      const result = writeBoard(box, [edit], undefined, bot.key, now);
+      if (!team || !box || !item || stale(item, now) || item.version !== edit.version) return fail(BOARD_ITEM_CONFLICT);
+      const condition = this.inboxes.boardCondition(teams, bot, item.key);
+      if (!condition) return fail(BOARD_ITEM_CONFLICT);
+      if (observed) {
+        const seat = team.members[0]!;
+        if (team.id !== observed.teamId || seat.id !== observed.seatId || seat.hostId !== observed.hostId ||
+          seat.providerId !== observed.providerId || seat.nativeSessionId !== observed.nativeSessionId ||
+          (box.board?.plan?.version ?? 0) !== observed.planVersion || !isDeepStrictEqual(item, observed.item))
+          return fail(BOARD_ITEM_CONFLICT);
+      } else if (condition !== edit.ifCurrent) return fail(BOARD_ITEM_CONFLICT);
+      const result = writeBoard(box, [edit], undefined, observed ? 'person' : bot.key, now);
       this.work.syncWorkRoutine(team, now);
       team.revision++; team.updatedAt = now;
       return result;

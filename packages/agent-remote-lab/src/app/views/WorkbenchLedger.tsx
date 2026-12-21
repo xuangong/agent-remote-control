@@ -16,5 +16,5 @@ export function WorkbenchLedger({ botId, heading = true, canOpenOwner, onOpenOwn
     previous: directory.previousBoards?.(botId),
     staffBoard: id => directory.boardOf?.(id), canOpen: canOpenOwner, open: onOpenOwner,
     ...(directory.writeBoard ? { save: edit => directory.writeBoard!(botId, edit) } : {}) };
-  return <aside className="lab-workbench-ledger" aria-label={t('windows.workbench.ledger')}>{heading ? <h2>{t('windows.workbench.ledger')}</h2> : null}<BoardList choice={choice} /></aside>;
+  return <aside className="lab-workbench-ledger" aria-label={t('windows.workbench.ledger')}>{heading ? <h2>{t('windows.workbench.ledger')}</h2> : null}<BoardList key={botId} choice={choice} /></aside>;
 }

@@ -5,6 +5,17 @@ remains `agent-remote-controller`. It supports macOS, Linux and native Windows.
 The source workspace stays private. Always publish the generated tarball, never
 the repository root or the internal workspace package.
 
+## Operational acceptance
+
+Before maintenance, require the [independent owner control and recovery drill](owner-release.md).
+Keep rollout paused without a tested driver. Publication and Relay deployment
+are intermediate milestones. Advance one host at a time after existing Codex
+sessions and Team operations pass. Preserve queued work and original IDs.
+Pending delivery, acknowledgements or notification failures alone must never
+block upgrade or recovery. Isolate uncertain effects without replay. Stop
+expansion on failed business checks. Require final fleet verification for
+operational completion.
+
 ## A self-contained package
 
 `pnpm build:agent-remote-controller` (`scripts/build-agent-host.mjs`) installs the providers' SDK dependencies into the package with

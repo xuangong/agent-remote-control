@@ -2,6 +2,16 @@
 
 An account owner coordinates from outside the affected sessions and their Controller. The operator keeps an independent management connection and a record of full Host IDs, versions, scope, previous holds, queue IDs, receipts and balances. Treat multiple registrations, alternate consumers, replacement roles and shared native sessions as one ownership group until independently accounted for. Do not change roles, move bots or pair replacement Hosts during the window. A hold follows the specified Host ID only. Never infer drain from elapsed time, silence, a process count or a missing live snapshot.
 
+## Local owner approval
+
+Controllers with local owner approval require a signed request for `host team-status`, `host providers path` and `host note set` on the management channel. The installation ID and the full command including any destination are part of the signed message. Team status stays local. Other management reads keep their existing interface. Relay sign-in and the public Remote protocol are unchanged.
+
+1. Use a dedicated Ed25519 signing key on an independent trusted device. Keep its private key inaccessible to managed sessions and the Controller account. Pin the base64-encoded DER SubjectPublicKeyInfo public key as `AGENT_REMOTE_OWNER_PUBLIC_KEY` in the trusted daemon launch environment. Provision it before startup. Rotation takes effect on daemon restart. A missing or invalid key disables these commands.
+2. Run the matching CLI in the owner's interactive terminal. It displays a single JSON line on stderr. Check the domain `arc-local-host-v1`, installation ID, nonce and exact request on the trusted signing device. Approve only a request you initiated. The line can contain a private note or path, so keep it out of transcripts and logs.
+3. Sign the exact UTF-8 line without the trailing newline using Ed25519. Enter the base64 signature at the prompt within two minutes. A challenge is single-use. A timeout or restart requires a fresh request. Standard output remains the same JSON and can feed a local verifier.
+
+Update the CLI and daemon together. An older daemon lacks this protection. A newer daemon refuses unsigned requests from older clients. This check protects the management API. Use OS isolation to keep sessions from directly accessing the daemon's files, process or launch configuration. Protect the owner's terminal and signing channel separately.
+
 ## Before the first protected deployment
 
 The previous Relay has no maintenance endpoint and old Controllers have no local Team status command. A new Relay cannot attest to work that crossed its own first disconnect. Prepare the protected forward and recovery builds and compare their saved state round trip before starting.

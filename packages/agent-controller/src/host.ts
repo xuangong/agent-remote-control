@@ -120,7 +120,7 @@ export interface AgentHost {
   readonly sessionCatalog: SessionCallerCatalog;
   readonly sessionRefs?: SessionRefContext;
   /** Answers one resource command (session, group, host) from this Host's sockets; requests naming other Hosts go through the Relay. */
-  command(scope: string, request: unknown, caller: SessionCaller): Promise<SessionCallResult>;
+  command(scope: string, request: unknown, caller: SessionCaller & { localApproval?: boolean }): Promise<SessionCallResult>;
   readonly state: 'connecting' | 'registered' | 'disconnected' | 'rejected' | 'closed';
   replaceUplink(uplink: AgentHostOptions['uplink']): Promise<{ hostId: string }>;
   close(): Promise<void>;
@@ -246,7 +246,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
       if (scope !== 'host') return { error: { code: 'invalid_request', message: `Unknown command group: ${scope}.` } };
       const hostId = await registeredHostId();
       const parse = (result: AgentRemoteHttpResult) => { try { return { status: result.status, data: result.body ? JSON.parse(String(result.body)) : {} }; } catch { return { status: result.status, data: {} }; } };
-      return dispatchHostRequest(request, caller.kind, hostId, {
+      return dispatchHostRequest(request, caller, hostId, {
         teamStatus: runtime.teamStatus, forwardCommand: options.forwardCommand,
         id: async () => hostId,
         host: async (method, path, body) => parse(await hostControl({ requestId: randomUUID(), method, path: `/remote/${path}`, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })),

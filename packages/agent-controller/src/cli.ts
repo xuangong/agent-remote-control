@@ -46,6 +46,7 @@ import { sessionTerminal } from './session-terminal.js';
 import { runLoginCommand } from './login-command.js';
 import { readCredentials, relayRequest } from './relay-client.js';
 import { CliError } from './command-output.js';
+import { localOwner } from './local-owner.js';
 import { runHostCommand } from './host-command.js';
 import { runRoleCommand } from './role-command.js';
 import { runApiCommand } from './api-command.js';
@@ -287,13 +288,14 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
     ? `\\\\.\\pipe\\agent-host-${scope}-${process.pid}`
     : join(tmpdir(), `agent-host-${scope}-${process.pid}.sock`);
   if (process.platform !== 'win32') await rm(socket, { force: true });
+  const owner = localOwner(installationId, process.env.AGENT_REMOTE_OWNER_PUBLIC_KEY);
   const management = createServer({ allowHalfOpen: true }, (connection) => {
     let input = '';
     let handled = false;
     const handle = () => {
       if (handled || connection.destroyed) return;
       handled = true;
-      void handleManagement(input, token, host, configuration, diagnosticSecrets, connection, stopDaemon);
+      void handleManagement(input, token, owner, host, configuration, diagnosticSecrets, connection, stopDaemon);
     };
     connection.setEncoding('utf8');
     connection.setTimeout(30_000, () => connection.destroy());
@@ -397,13 +399,15 @@ async function enrollHost(configuration: HostConnection, installationId: string,
   }
 }
 
-async function handleManagement(input: string, token: string, host: AgentHost, configuration: HostConnection, diagnosticSecrets: Set<string>, connection: import('node:net').Socket, stopDaemon: () => void): Promise<void> {
+async function handleManagement(input: string, token: string, owner: ReturnType<typeof localOwner>, host: AgentHost, configuration: HostConnection, diagnosticSecrets: Set<string>, connection: import('node:net').Socket, stopDaemon: () => void): Promise<void> {
   try {
-    const request = JSON.parse(input) as { token?: string; action?: string; server?: string; key?: string; hostId?: string; providerId?: string; nativeSessionId?: string; cursor?: string; serverUrl?: string; version?: string; operationId?: string; clean?: boolean };
+    const request = JSON.parse(input) as { token?: string; action?: string; request?: unknown; nonce?: unknown; signature?: unknown; server?: string; key?: string; hostId?: string; providerId?: string; nativeSessionId?: string; cursor?: string; serverUrl?: string; version?: string; operationId?: string; clean?: boolean };
     if (request.token !== token) throw new Error('Unauthorized local management request.');
     if (request.action === 'status') connection.end(JSON.stringify({ running: true, uplink: host.state }));
-    // The local user is the Host owner: resource commands from an ordinary terminal.
-    else if (request.action === 'session' || request.action === 'role' || request.action === 'host') connection.end(JSON.stringify(await host.command(request.action, (request as { request?: unknown }).request, { kind: 'owner' })));
+    else if (request.action === 'owner-challenge') connection.end(JSON.stringify(owner.challenge()));
+    else if (request.action === 'session' || request.action === 'role' || request.action === 'host') {
+      connection.end(JSON.stringify(await host.command(request.action, request.request, owner.caller(request))));
+    }
     else if (request.action === 'controller-info') connection.end(JSON.stringify({ ...await host.controllerInfo(), cleanInstall: process.env.AGENT_HOST_CLEAN_INSTALL === '1' }));
     else if (request.action === 'controller-update') {
       if (typeof request.version !== 'string' || typeof request.operationId !== 'string' || (request.clean !== undefined && typeof request.clean !== 'boolean')) throw new Error('Invalid Controller update request.');

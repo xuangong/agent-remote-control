@@ -20,10 +20,14 @@ export function validApproval(value: unknown): value is UpdateApproval {
       && Number.isSafeInteger(operation.requestedAt) && operation.requestedAt > 0));
 }
 
+export function installationMatches(installationId: string | undefined, approval: UpdateApproval) {
+  return !!installationId && createHash('sha256').update(JSON.stringify([installationId])).digest('hex') === approval.installation;
+}
+
 export function selected(state: BrokerState, host: Host, approval: UpdateApproval) {
   return !!host.installationId && state.hosts.get(host.id) === host
     && state.teamRegistration?.(host.id, host.installationId) === 'selected'
-    && createHash('sha256').update(JSON.stringify([host.installationId])).digest('hex') === approval.installation;
+    && installationMatches(host.installationId, approval);
 }
 
 function save(state: BrokerState, draft: ReturnType<BrokerState['snapshot']>, next: TeamHold) {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { routeFixture } from './test-utils/route-fixture.js';
+import { createControllerRoutes } from './controller-routes.js';
 import { createTeamRoutes } from './team-routes.js';
 import { bindUpdate, createUpdateObserver } from './team-update.js';
 import { changeHold, inventory, validTeamHolds } from './team-maintenance.js';
@@ -91,6 +92,12 @@ it('requires the live registration and fresh matching successful evidence, then 
   expect(read).toHaveBeenCalledTimes(1);
   expect(f.view()).toMatchObject({ phase: 'open', generation: 4, fenced: false, revision: updated.revision,
     completedUpdate: { operation: { id: receipt.operationId } } });
+  f.host.controller = { ...updated, version: old.version };
+  expect(f.view().fenced).toBe(true);
+  f.host.controller = updated;
+  f.host.installationId = 'changed';
+  expect(f.view().fenced).toBe(true);
+  f.host.installationId = 'installation';
   await changeHold(f.state, 'h1', { action: 'drain', generation: 4 });
   await expect(f.authorize({ generation: 5 })).rejects.toMatchObject({ status: 409 });
   await observe(f.host);
@@ -108,4 +115,14 @@ it.each(['disconnect', 'replace', 'revoke', 'fence'])('discards a delayed succes
   });
   await observe(f.host);
   expect(f.view().phase).toBe(event === 'fence' ? 'fenced' : 'drain');
+});
+
+it('cannot assign an update that started before the approval to the new authorization', async () => {
+  const f = setup();
+  const route = createControllerRoutes({ brokerState: f.state, access: f.access, rpc: f.rpc, successionAction: {} as never,
+    options: { controllerReleases: { latest: async () => { await f.authorize(); return release; } } } });
+  await expect(f.call(route, 'POST', '/v1/remote/hosts/h1/controller-update',
+    { version: release.version, operationId: receipt.operationId })).rejects.toMatchObject({ status: 409 });
+  expect(f.calls).toEqual([]);
+  expect(f.view().approval?.operation).toBeUndefined();
 });

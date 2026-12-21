@@ -78,6 +78,8 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
       if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method is not allowed.' });
       let body: string | undefined;
       if (request.method === 'POST') {
+        const generation = host.generation;
+        const hold = brokerState.teamHolds.find(item => item.hostId === host.id);
         const input = await readBody(request);
         const release = await (options.controllerReleases ?? controllerReleases).latest();
         const bridgeVersion = release && controllerUpgradeBridgeVersion(release, host.controller);
@@ -86,6 +88,10 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
         if (!target || input.version !== target.version
           || typeof input.operationId !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(input.operationId)) return json(409, { error: 'Refresh the Controller release and Host list before confirming this update.' });
         requireOwner(principal(context));
+        if (requireHost(host.id) !== host || host.generation !== generation
+          || brokerState.teamHolds.find(item => item.hostId === host.id) !== hold) {
+          throw new BrokerError(409, 'maintenance_conflict', 'Refresh the Host and maintenance inventory before updating.');
+        }
         await bindUpdate(brokerState, host, target, input.operationId, options.now ?? Date.now);
         body = JSON.stringify({ version: target.version, operationId: input.operationId });
       }

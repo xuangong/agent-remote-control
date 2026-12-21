@@ -4,7 +4,7 @@ import { MISSING_MAIN_REPORT, routineRunChain } from '@orchardworks/agent-remote
 import { goalChainId } from './chains.js';
 import type { BrokerState } from './broker-state.js';
 import { BrokerError } from './broker-types.js';
-import { selected, validApproval, type UpdateApproval } from './team-update.js';
+import { installationMatches, selected, validApproval, type UpdateApproval } from './team-update.js';
 import { unresolvedTeamDelivery } from './team-delivery.js';
 
 export interface TeamHold {
@@ -34,13 +34,15 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
 type Seat = { hostId: string; providerId: string; nativeSessionId?: string };
 export const seatKey = (seat: Seat) => createHash('sha256').update(JSON.stringify([seat.hostId, seat.providerId, seat.nativeSessionId])).digest('hex');
 type Registry = Pick<BrokerState, 'teamHolds' | 'teams' | 'teamRegistration'> & {
-  hosts: ReadonlyMap<string, { installationId?: string; controller?: { revision?: string } }>;
+  hosts: ReadonlyMap<string, { installationId?: string; controller?: { revision?: string; version?: string } }>;
 };
 export function fenced(state: Registry, hostId: string): boolean {
   const hold = state.teamHolds.find(item => item.hostId === hostId);
   const host = state.hosts.get(hostId);
   const match = host?.installationId && state.teamRegistration?.(hostId, host.installationId);
   // A changed or returning registration must not inherit an unrelated release.
+  if (hold?.completedUpdate && (!installationMatches(host?.installationId, hold.completedUpdate)
+    || host?.controller?.version !== hold.completedUpdate.version)) return true;
   if (match === 'conflict' || match === 'selected' && (!hold || hold.seats || hold.phase === 'open' && !hold.revision)) return true;
   return hold?.phase === 'fenced' || !!hold?.revision && hold.revision !== host?.controller?.revision;
 }

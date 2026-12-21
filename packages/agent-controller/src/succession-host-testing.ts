@@ -26,6 +26,7 @@ import { SessionSuccessionCoordinator } from './session-succession.js';
 import { SessionSuccessionBoundary } from './session-succession-boundary.js';
 
 /** The Host's own succession classes, for a test that places a failure inside one of them. */
+export { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 export { SessionSuccessionStore, SessionSuccessionCoordinator, SessionSuccessionBoundary };
 export const ref=(nativeSessionId:string)=>({controllerId:'controller',providerId:'fixture',nativeSessionId});
 export class Native implements AgentSession {
@@ -77,7 +78,10 @@ export class PromptNative extends Native {
 }
 /** The role and context state of a Host, in memory. */
 export interface SuccessionHostFiles { roles: ReturnType<typeof memoryStateFiles>; contexts: ReturnType<typeof memoryStateFiles> }
-export async function successionHostFixture(enrollment=false,setup?:(root:string,files:SuccessionHostFiles)=>Promise<void>, snapshots=false,evidence=false,policy=false,prefix=false){
+export async function successionHostFixture(mode: boolean | { teamDirectory: string } = false,setup?:(root:string,files:SuccessionHostFiles)=>Promise<void>, snapshots=false,evidence=false,policy=false,prefix=false){
+ const enrollment = mode === true;
+ const team = typeof mode === 'object' ? { stateDirectory: mode.teamDirectory, tickMs: 1_000_000,
+  tasks: () => true, genericSuccession: () => true, request: async () => [] } : undefined;
  const root=await realpath(await mkdtemp(join(tmpdir(),'arc-succession-runtime-')));
  const stateFiles:SuccessionHostFiles={roles:memoryStateFiles(),contexts:memoryStateFiles()};
  const store=new SessionSuccessionStore(join(root,'roles'),stateFiles.roles);await store.ready;
@@ -90,7 +94,7 @@ export async function successionHostFixture(enrollment=false,setup?:(root:string
  const providerEvidence = evidence ? { availability:()=>({status:'configured' as const,version:2 as const}),async createEmpty(config:Pick<AgentSessionConfig,'sessionId'|'cwd'>):Promise<AgentEmptyCreationResult>{evidenceCreates++;assert.deepStrictEqual(config,{sessionId:directoryOperationId('handoff:create'),cwd:root,selectionSourceSessionId:'A'});await beforeIdleCreate();sessions.set('B',new EvidenceNative('B',root));return creationResult ?? {status:'created',handle:{providerId:'fixture',sessionId:'B',opaque:'original complete handle'}};} } : undefined;
  const otherSession = new Native('other-A', root, 'other');
  const additional = snapshots ? [{adapter:{descriptor:{providerId:'other',displayName:'Other'},createSession:async()=>{throw new Error('unexpected');},resumeSession:async()=>{throw new Error('unexpected');},readSessionHistory:async()=>({entries:[]})},directory:{providerId:'other',list:()=>[],workspaces:()=>[],create:async()=>{throw new Error('unexpected');},open:async(id:string)=>{if(id!=='other-A')throw new Error('missing source');return otherSession;},sessionWorkspace:async(id:string)=>{if(id!=='other-A')throw new Error('missing source');return root;},sourceReferences:async()=>[],setSourceBindingReader:()=>{},close:()=>otherSession.dispose()}}] : [];
- const createHost=()=>createAgentHostRuntime({...(evidence?{idleGraceMs:20}:{}),...(policy?{executionPolicy:{defaultWorkspace:root,allowedWorkspaceRoots:[root],lockPermissions:false}}:{}),succession:{controllerId:'controller',files:{roles:stateFiles.roles,contexts:stateFiles.contexts},...(enrollment?{enrollment:true as const}:{}),stateDirectory:root,native:{
+ const createHost=()=>createAgentHostRuntime({team,...(evidence?{idleGraceMs:20}:{}),...(policy?{executionPolicy:{defaultWorkspace:root,allowedWorkspaceRoots:[root],lockPermissions:false}}:{}),succession:{controllerId:'controller',files:{roles:stateFiles.roles,contexts:stateFiles.contexts},...(enrollment?{enrollment:true as const}:{}),stateDirectory:root,native:{
  supports:async()=>supported,supportsBoundedProjection:async()=>bounded,
  inspect:async source=>{await beforeNativeInspect(source.nativeSessionId);if(!coverage)throw new Error('Native queue and work coverage unavailable');return {cwd:root,idle:source.nativeSessionId!==busy,managed:true,pendingInputs:0,pendingInteractions:0,activeChildren:0};},
  createIdle:async()=>{creates++;await beforeIdleCreate();const id=String.fromCharCode(65+creates);sessions.set(id,new Native(id,root));return ref(id);},reconcileDelivery:async()=>undefined,

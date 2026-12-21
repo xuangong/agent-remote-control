@@ -498,6 +498,20 @@ it('clears an old approval without waking a released inbox and delivers new work
   } finally { await context.close(); }
 }, 5000);
 
+it('observes maintenance on a resident session and stops reporting idle when it leaves memory', async () => {
+  let resident = true;
+  const c = await fixture({ observe: true, resident: () => resident });
+  try {
+    expect(c.runtime.maintenanceStatus().seats[0]?.live).toMatchObject({ active: false, pending: 0 });
+    c.payload.pendingInteractions = [structuredClone(pendingApproval)];
+    expect(c.runtime.maintenanceStatus().seats[0]?.live).toMatchObject({ pending: 1 });
+    resident = false;
+    expect(c.runtime.maintenanceStatus().seats[0]?.live).toBeNull();
+    expect(c.acquired).toEqual([]);
+    expect(c.polls).toEqual([]);
+  } finally { await c.close(); }
+});
+
 it.each([true, false])('live observation binds an inbox without acquiring a runtime (resident %s)', async resident => {
   const context = await fixture({ observe: true, resident: () => resident, workspace: () => undefined });
   try {

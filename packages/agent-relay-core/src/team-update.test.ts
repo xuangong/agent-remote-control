@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { RESTORE_DELIVERY_HOLD } from '@orchardworks/agent-remote-protocol';
 import { expect, it, vi } from 'vitest';
 import { routeFixture } from './test-utils/route-fixture.js';
 import { createControllerRoutes } from './controller-routes.js';
@@ -25,6 +26,35 @@ function setup() {
   const bind = (target = release) => bindUpdate(state, host, target, receipt.operationId, () => 100);
   return { ...run, authorize, bind, view: () => inventory(state, host.id) };
 }
+
+it.each(['idle', 'waiting', 'unknown'] as const)('checks the restored inbox at the maintenance fence (%s)', async condition => {
+  const { state, host } = routeFixture();
+  host.controller = old;
+  const session = { hostId: host.id, providerId: 'codex', nativeSessionId: 'worker' };
+  const delivery = { id: 'original', from: 'bot', to: 'bot', text: 'Work', createdAt: 1 };
+  state.teams = [{
+    id: 'team', operationId: 'inbox', revision: 1, source: { ...session, title: 'Work' },
+    title: 'Worker', status: 'active', createdAt: 1, updatedAt: 1,
+    members: [{ ...session, id: 'bot', name: 'Worker', role: 'requester', responsibility: '',
+      creation: 'ready', activity: 'idle', summary: '', updatedAt: 1 }],
+    inbox: { botId: `b_${'0'.repeat(32)}`, ...(condition === 'waiting' ? { waiting: true as const } : {}) },
+    messages: [condition === 'unknown' ? { ...delivery, status: 'unknown' }
+      : { ...delivery, status: 'canceled', error: RESTORE_DELIVERY_HOLD }],
+  }];
+  const drained = await changeHold(state, host.id, { action: 'drain', generation: 0 });
+  expect(drained).toMatchObject({ phase: 'drain', generation: 1, seats: [{
+    memberId: 'bot', held: true, activity: 'idle', waiting: condition === 'waiting',
+    unresolved: condition === 'unknown' ? [delivery.id] : [],
+  }] });
+  const fence = changeHold(state, host.id, { action: 'fence', generation: drained.generation, localDrainConfirmed: true });
+  if (condition === 'idle') {
+    await expect(fence).resolves.toMatchObject({ phase: 'fenced', generation: 2, fenced: true });
+  } else {
+    await expect(fence).rejects.toMatchObject({ status: 409, code: 'maintenance_conflict' });
+    expect(inventory(state, host.id)).toMatchObject({ phase: 'drain', generation: 1, fenced: false });
+  }
+  expect(state.teams[0]!.messages).toMatchObject([{ id: delivery.id, status: condition === 'unknown' ? 'unknown' : 'canceled' }]);
+});
 
 async function pending() {
   const f = setup();

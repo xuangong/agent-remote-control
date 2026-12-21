@@ -24,8 +24,9 @@ const facts = (tiers: TierList) => [
   ...tiers.log.map(item => ({ ...item, tier: 'log' as const })),
   ...tiers.notes.map(item => ({ ...item, tier: 'note' as const })),
 ];
-const checkVersion = (library: AccountLibrary, version: number) => {
-  if ((library.aboutVersion ?? 0) !== version) fail('About you changed. Reload before saving.');
+const checkVersion = (library: AccountLibrary, version: number | undefined) => {
+  // An old page can have a complete unfiltered profile in its form. It cannot edit a protected snapshot.
+  if (version === undefined ? library.aboutVersion !== undefined : (library.aboutVersion ?? 0) !== version) fail('About you changed. Reload before saving.');
 };
 const assertDistinct = (tiers: TierList, text: string) => {
   // rememberIn treats an ID as a reference even on an add, and a matching text as a move.
@@ -99,6 +100,7 @@ export class Library {
         return { pending: true as const, proposal: duplicate.id };
       }
       if (pending.length >= ABOUT_FACTS) fail('The person must review pending suggestions first.');
+      library.aboutVersion ??= 0;
       pending.push(request);
       return { pending: true as const, proposal: request.id };
     });
@@ -141,7 +143,7 @@ export class Library {
     });
   }
 
-  async forget(ref: string, version = 0): Promise<void> {
+  async forget(ref: string, version?: number): Promise<void> {
     await this.store.change(library => {
       checkVersion(library, version);
       const now = this.now();
@@ -158,7 +160,7 @@ export class Library {
     await this.store.change(library => { if (text) library.style = text; else delete library.style; });
   }
   /** The person's whole list: a fact whose text is unchanged keeps its author and moment. */
-  async setAbout(list: ReadonlyArray<{ id?: string; text: string }>, version = 0): Promise<void> {
+  async setAbout(list: ReadonlyArray<{ id?: string; text: string }>, version?: number): Promise<void> {
     await this.store.change(library => {
       checkVersion(library, version);
       if (list.length > ABOUT_FACTS) fail(`At most ${ABOUT_FACTS} facts.`);

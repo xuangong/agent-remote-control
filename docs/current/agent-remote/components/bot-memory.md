@@ -60,6 +60,19 @@ A change to a target invalidates outstanding edits and removals even if the pers
 
 ## Compatibility and rollback
 
-- A missing version means zero for legacy state and legacy owner requests. Older clients must update after the first change. Update the Relay and owner UI together. Earlier Hosts can submit requests but must understand that the response now means pending.
-- Historical account facts marked `via: review` remain intact and hidden from assistants. The next broker snapshot carries an explicit version even when zero. A strict older reader rejects this extended library instead of distributing its contents. This is a downgrade boundary, not an instruction to strip fields. Use a rollback build retaining the library schema, proposal gate and delivery filters. An untouched pre-upgrade backup has no such protection.
+- A missing version means zero on legacy state. Unversioned owner mutations are accepted only on an unversioned library. Once protected, even a zero version must be sent explicitly. Update the Relay and owner UI together. Earlier Hosts can submit requests but must understand that the response now means pending.
+- Historical account facts marked `via: review` remain intact and hidden from assistants. Whole-state validation and broker loading mark the in-memory copy with an explicit version even when zero. The next persisted snapshot protects inactive accounts too. A strict older reader rejects this extended library instead of distributing its contents. Keep every field intact during recovery. Use a rollback build retaining the library schema, proposal gate and delivery filters. An untouched pre-upgrade backup has no such protection.
 - A historical direct write without the review mark cannot be distinguished reliably from a legitimate shared preference. Existing visibility is preserved. The owner should verify scope separately. Neither display names nor absent receipts prove consent.
+
+
+### Protected restore drill
+
+Use only synthetic snapshots for this drill. The in-memory Relay and two Codex seats in `team-service-library.test.ts` exercise the saved state reader, the owner decision route in the broker and Host delivery. Run `pnpm test:unit agent-relay-core team-service-library.test.ts`.
+
+1. Start with an existing shared preference and unverified review entries in the profile and log. Load a copy with the protected reader. Confirm inactive tenants receive the version marker and the source backup remains unchanged.
+2. Approve one addition, leave an edit and removal pending, and round-trip the complete snapshot through JSON. Compare the restored library including IDs, text, tiers, version, pending requests and approvals. Confirm neither the Host share nor another assistant's recall receives the suggestions or unverified entries.
+3. Reject missing and stale owner versions. Reject inconsistent receipts, including a receipt ahead of the saved version. Never retry an invalid load with an empty store or a projection of the original.
+4. If an earlier reader rejects the snapshot, stop the downgrade before serving clients. Keep the source unchanged and reopen the complete snapshot using a build that includes the protected reader, owner decisions and delivery filtering. Restore the latest complete snapshot, since a self-consistent older backup alone cannot reveal subsequent decisions.
+5. Approve the edit using the restored ID and version. Restart again. Check that the competing removal and a replay of the edit both fail and only the approved values are delivered.
+
+A cross-version check should first verify that the earlier reader accepts its own fixture. Then try the version-marked, pending, approved, replacement-pending and dismissed snapshots. The strict reader must reject all five. Its owner client must omit the unsupported library. Its standing instruction renderer must receive only approved facts from a protected Relay. This check concerns newly generated delivery. It cannot retract previously queued or already received text.

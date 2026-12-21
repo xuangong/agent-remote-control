@@ -1,5 +1,5 @@
 import { validTeamHolds, type TeamHold } from './team-maintenance.js';
-import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, needsAboutVersion, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
 import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState, type HostBrokerOptions } from './broker-types.js';
 import { HostSharing } from './host-sharing.js';
@@ -106,9 +106,7 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   const library = initialState?.library && structuredClone(initialState.library);
   if (library && !isAccountLibrary(library)) throw new Error('Invalid saved library.');
   // Mark snapshots with quarantined historical facts so older strict readers cannot redistribute them.
-  if (library && [...library.about, ...library.aboutShelf?.log ?? [], ...library.aboutShelf?.notes ?? []].some(item => item.via === 'review')) {
-    library.aboutVersion ??= 0;
-  }
+  if (library && needsAboutVersion(library)) library.aboutVersion = 0;
   const savedTeams: SavedTeam[] = structuredClone(initialState?.teams ?? []);
   // The work items of an earlier Relay are not carried over to boards.
   for (const team of savedTeams) if (team.inbox) delete (team.inbox as { work?: unknown }).work;

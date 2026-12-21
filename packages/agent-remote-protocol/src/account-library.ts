@@ -70,12 +70,26 @@ export const skillBytes = (skill: Pick<SkillRevision, 'description' | 'body' | '
   utf8Bytes(skill.description) + utf8Bytes(skill.body) + skill.files.reduce((sum, file) => sum + utf8Bytes(file.path) + utf8Bytes(file.content), 0);
 const uniqueNames = (values: ReadonlyArray<{ name: string }>) => new Set(values.map(item => item.name)).size === values.length;
 const uniquePaths = (files: readonly SkillFile[]) => new Set(files.map(file => file.path)).size === files.length && files.every(file => !file.path.split('/').some(part => part === '.' || part === '..') && file.path !== 'SKILL.md');
+// A saved zero version makes the account unreadable to strict readers that would share pending facts.
+export function needsAboutVersion(library: AccountLibrary): boolean {
+  if (library.aboutVersion !== undefined) return false;
+  return !!library.aboutProposals?.length || [library.about, library.aboutShelf?.log, library.aboutShelf?.notes].some(
+    entries => entries?.some(item => item.via === 'review'));
+}
+
 /** Whether the value is a library within every limit: sizes, names, paths and the total bytes. */
 export function isAccountLibrary(value: unknown): value is AccountLibrary {
   if (!Value.Check(AccountLibrary, value)) return false;
   const library = value as AccountLibrary;
-  return new Set(library.aboutProposals?.map(item => item.id)).size === (library.aboutProposals?.length ?? 0)
-    && uniqueNames(library.skills) && new Set(library.about.map(fact => fact.id)).size === library.about.length
+  const proposals = new Set(library.aboutProposals?.map(item => item.id));
+  if (proposals.size !== (library.aboutProposals?.length ?? 0)) return false;
+  let previous = 0;
+  for (const approval of library.aboutApprovals ?? []) {
+    if (approval.version <= previous || approval.version > (library.aboutVersion ?? 0) || proposals.has(approval.proposal)) return false;
+    previous = approval.version;
+    proposals.add(approval.proposal);
+  }
+  return uniqueNames(library.skills) && new Set(library.about.map(fact => fact.id)).size === library.about.length
     && library.skills.every(skill => uniquePaths(skill.files) && skill.files.length <= SKILL_FILES && skillBytes(skill) <= SKILL_BODY_BYTES + SKILL_FILES * SKILL_FILE_BYTES && !RESERVED_SKILL_NAMES.includes(skill.name))
     && library.skills.reduce((sum, skill) => sum + skillBytes(skill), 0) <= SKILL_LIBRARY_BYTES;
 }

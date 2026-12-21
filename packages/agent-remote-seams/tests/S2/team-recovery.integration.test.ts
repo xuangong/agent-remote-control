@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -95,7 +95,10 @@ async function prepareOnSavedSeat(teamDirectory: string) {
     expect(await f.host.teamStatus()).toMatchObject({ seats: [{ teamId: address.teamId, memberId: address.memberId }] });
     const result = await f.control('prepare', handoffRequest);
     expect(result.status).toBe(200);
-    expect(f.sessions.get(recipient.nativeSessionId)!.sent).toEqual([]);
+    expect(f.teamRequests.filter(call => call.action === 'poll' || call.action === 'claim')).toEqual([]);
+    expect(f.sessions.has(recipient.nativeSessionId)).toBe(true);
+    if (f.creates()) expect(f.sessions.has('B')).toBe(true);
+    for (const [id, session] of f.sessions) expect(session.sent, id).toEqual([]);
     return { ...result.payload, creates: f.creates() };
   } finally { await f.close(); }
 }
@@ -120,6 +123,15 @@ it.each([true, false])('only a persisted terminal receipt for the same recipient
     await polling.tick();
     expect(polling.hasUnsettledRecipient(recipient)).toBe(!matches);
     await polling.close();
+    // Restore can map dispatching to unknown in memory without rewriting the saved seat.
+    const saved = JSON.parse(await readFile(join(f.directory, 'seats.json'), 'utf8'));
+    expect(saved).toMatchObject([{
+      seat: { teamId: address.teamId, member: { id: address.memberId } },
+      receipts: { [address.messageId]: {
+        resolvedTarget: recipient,
+        ...(matches ? { status: 'accepted', acceptance: 'handled' } : { status: expect.stringMatching(/^(dispatching|unknown)$/) }),
+      } },
+    }]);
     expect(await prepareOnSavedSeat(f.directory)).toMatchObject(matches ? { phase: 'ready', creates: 1 } : blocked);
     const restarted = await f.reopen();
     expect(restarted.hasUnsettledRecipient(recipient)).toBe(!matches);

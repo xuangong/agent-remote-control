@@ -14,7 +14,7 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { memoryStateFiles } from './memory-state-files.js';
-import { PROTOCOL_VERSION, type ServerMessage } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, type ServerMessage, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
 import { createAgentRemoteHttpServer } from '@orchardworks/agent-session-runtime';
 import { memoryHttp, type MemoryHttp } from '@orchardworks/agent-session-runtime/testing';
 import type { AgentSession, AgentSessionConfig, AgentCapabilities, AgentInputAcceptance, ProviderStreamItem } from '@orchardworks/agent-provider-sdk';
@@ -80,8 +80,14 @@ export class PromptNative extends Native {
 export interface SuccessionHostFiles { roles: ReturnType<typeof memoryStateFiles>; contexts: ReturnType<typeof memoryStateFiles> }
 export async function successionHostFixture(mode: boolean | { teamDirectory: string } = false,setup?:(root:string,files:SuccessionHostFiles)=>Promise<void>, snapshots=false,evidence=false,policy=false,prefix=false){
  const enrollment = mode === true;
+ const teamRequests: TeamHostCall[] = [];
  const team = typeof mode === 'object' ? { stateDirectory: mode.teamDirectory, tickMs: 1_000_000,
-  tasks: () => true, genericSuccession: () => true, request: async () => [] } : undefined;
+  tasks: () => true, genericSuccession: () => true,
+  request: async (call: TeamHostCall) => {
+   teamRequests.push(call);
+   return call.action === 'bot_enablement' ? { bots: [] } : [];
+  },
+ } : undefined;
  const root=await realpath(await mkdtemp(join(tmpdir(),'arc-succession-runtime-')));
  const stateFiles:SuccessionHostFiles={roles:memoryStateFiles(),contexts:memoryStateFiles()};
  const store=new SessionSuccessionStore(join(root,'roles'),stateFiles.roles);await store.ready;
@@ -105,7 +111,7 @@ export async function successionHostFixture(mode: boolean | { teamDirectory: str
  const restart=async()=>{network.close();await server.close();await host.close();for(const [id,previous] of sessions){const next=prefix?new PromptNative(id,root):evidence?new EvidenceNative(id,root):new Native(id,root);next.sent.push(...previous.sent);sessions.set(id,next);}host=createHost();server=createServer();network=memoryHttp(server.server);};
  const control=async(action:string,body:unknown)=>{const result=await host.control({method:'POST',path:`/remote/succession/${action}`,sessionId:'owner',body:JSON.stringify(body)});return {status:result.status,payload:JSON.parse(result.body)};};
  const roleStore=async()=>{const opened=new SessionSuccessionStore(join(root,'roles'),stateFiles.roles);await opened.ready;return opened;};
- return {root,stateFiles,roleStore,sessions,providerEvidence,prefixHandles,prefixForks:()=>prefixForks,prefixVerifications:()=>prefixVerifications,onPrefixVerify:(hook:()=>Promise<void>)=>{onPrefixVerify=hook;},creationOptions,resumeOptions,workspaceReads,allowIdleRelease:()=>{allowIdleRelease=true;},evidenceCreates:()=>evidenceCreates,creationResult:(value:AgentEmptyCreationResult)=>{creationResult=value;},beforeNativeInspect:(hook:typeof beforeNativeInspect)=>{beforeNativeInspect=hook;},snapshotConfigurations,providerDescriptors:[{providerId:'fixture',displayName:'Fixture'},...(snapshots?[{providerId:'other',displayName:'Other'}]:[])],get host(){return host;},restart,loseSourceCreation:()=>{loseSourceCreation=true;},sourceCreates:()=>sourceCreates,beforeIdleCreate:(hook:()=>Promise<void>)=>{beforeIdleCreate=hook;},beforeSourceCreate:(hook:()=>Promise<void>)=>{beforeSourceCreate=hook;},grants,beforeGrants:(hook:()=>Promise<void>)=>{beforeGrants=hook;},control,attach:async(id:string)=>JSON.parse((await host.control({method:'POST',path:'/remote/attach',sessionId:id,body:JSON.stringify({providerId:'fixture',nativeSessionId:id})})).body),get url(){return network.url;},webSocket:(url:string|URL,options?:Parameters<MemoryHttp['webSocket']>[1])=>network.webSocket(url,options),creates:()=>creates,unsupported:()=>{supported=false;},unbounded:()=>{bounded=false;},unavailableCoverage:()=>{coverage=false;},busy:(id:string)=>{busy=id;},close:async()=>{network.close();await server.close();await host.close();await rm(root,{recursive:true,force:true});}};
+ return {root,stateFiles,roleStore,sessions,teamRequests,providerEvidence,prefixHandles,prefixForks:()=>prefixForks,prefixVerifications:()=>prefixVerifications,onPrefixVerify:(hook:()=>Promise<void>)=>{onPrefixVerify=hook;},creationOptions,resumeOptions,workspaceReads,allowIdleRelease:()=>{allowIdleRelease=true;},evidenceCreates:()=>evidenceCreates,creationResult:(value:AgentEmptyCreationResult)=>{creationResult=value;},beforeNativeInspect:(hook:typeof beforeNativeInspect)=>{beforeNativeInspect=hook;},snapshotConfigurations,providerDescriptors:[{providerId:'fixture',displayName:'Fixture'},...(snapshots?[{providerId:'other',displayName:'Other'}]:[])],get host(){return host;},restart,loseSourceCreation:()=>{loseSourceCreation=true;},sourceCreates:()=>sourceCreates,beforeIdleCreate:(hook:()=>Promise<void>)=>{beforeIdleCreate=hook;},beforeSourceCreate:(hook:()=>Promise<void>)=>{beforeSourceCreate=hook;},grants,beforeGrants:(hook:()=>Promise<void>)=>{beforeGrants=hook;},control,attach:async(id:string)=>JSON.parse((await host.control({method:'POST',path:'/remote/attach',sessionId:id,body:JSON.stringify({providerId:'fixture',nativeSessionId:id})})).body),get url(){return network.url;},webSocket:(url:string|URL,options?:Parameters<MemoryHttp['webSocket']>[1])=>network.webSocket(url,options),creates:()=>creates,unsupported:()=>{supported=false;},unbounded:()=>{bounded=false;},unavailableCoverage:()=>{coverage=false;},busy:(id:string)=>{busy=id;},close:async()=>{network.close();await server.close();await host.close();await rm(root,{recursive:true,force:true});}};
 }
 /** Each send uses a fresh authenticated connection and closes it before returning. */
 export async function sendOverWebSocket(host: { url: string; webSocket: MemoryHttp['webSocket'] }, agentId: string, text: string, operationId: string, subject = 'owner', content = false) {

@@ -16,7 +16,7 @@ import { botInstructions, executionInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { readTeamPollDelta, nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { RESTORE_DELIVERY_HOLD, readTeamPollDelta, nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -555,7 +555,7 @@ export class TeamRuntime implements SessionRole {
         const target = this.access.sessionRouting.resolve(this.anchor(record.seat)).target;
         const live = this.access.liveSnapshot?.(target.providerId, target.nativeSessionId);
         const key = createHash('sha256').update(JSON.stringify([target.providerId, target.nativeSessionId])).digest('hex');
-        return { ...status, key, unsettled: this.hasUnsettledRecipient(target), live: live ? {
+        return { ...status, key, unsettled: this.unsettledRecipient(target, true), live: live ? {
           active: !!live.activeTurn, pending: live.pendingInteractions.length, goal: live.runtimeInfo.goal?.status,
           background: live.runtimeInfo.backgroundTasks?.filter(task => task.status === 'running').length ?? 0, children: runningNativeChildren(live.runtimeInfo.childSessions).length,
         } : null };
@@ -563,7 +563,12 @@ export class TeamRuntime implements SessionRole {
     });
     return { seats, chains: this.chainReports.maintenanceStatus(), creating: this.creations.size, claiming: this.claiming.size };
   }
+  // A Relay-canceled historical effect still fences succession. It is not a live dispatch during maintenance.
+  private restoredEffects = new WeakSet<LocalSeat['receipts'][string]>();
   hasUnsettledRecipient(target: NativeSessionRef): boolean {
+    return this.unsettledRecipient(target, false);
+  }
+  private unsettledRecipient(target: NativeSessionRef, maintenance: boolean): boolean {
     if (this.claiming.has(nativeSessionRefKey(target))) return true;
     for (const record of this.records) {
       if (!record.claims || !Object.keys(record.claims).length) continue;
@@ -573,6 +578,7 @@ export class TeamRuntime implements SessionRole {
       } catch { return true; }
     }
     return this.records.some(record => Object.values(record.receipts).some(receipt => {
+      if (maintenance && receipt.status === 'unknown' && this.restoredEffects.has(receipt)) return false;
       if (!['dispatching', 'unknown'].includes(receipt.status) && !(receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? ''))) return false;
       if (receipt.resolvedTarget) return nativeSessionRefKey(receipt.resolvedTarget) === nativeSessionRefKey(target);
       if (target.controllerId !== this.access.controllerId) return false;
@@ -875,6 +881,7 @@ export class TeamRuntime implements SessionRole {
       await this.forgetFinishedTasks(value, unreadable);
       await this.stopOverrunning(value as Team[]);
       const retained = new Set<string>();
+      this.restoredEffects = new WeakSet();
       // A main session's task updates wait for it to be idle and then arrive together, as one input.
       const updates = new Map<string, { lease: RemoteHostSessionLease; target: NativeSessionRef; items: Delivery[] }>();
       for (const record of this.records.filter(item => item.creation === 'ready')) {
@@ -1063,6 +1070,24 @@ export class TeamRuntime implements SessionRole {
     await this.save();
   }
   private async reconcileReceipts(record: LocalSeat, team?: Team): Promise<void> {
+    // A restored Relay may cancel an old queue entry while this Host still holds its later receipt.
+    // Settlement needs no lease. A refusal on one ID must not stall other messages on this seat.
+    for (const message of team?.messages ?? []) {
+      if (message.status !== 'canceled' || message.error !== RESTORE_DELIVERY_HOLD || message.to !== record.seat.member.id) continue;
+      if (record.claims?.[message.id] !== undefined) {
+        delete record.claims[message.id];
+        if (!Object.keys(record.claims).length) delete record.claims;
+        await this.save();
+      }
+      const receipt = record.receipts[message.id];
+      if (receipt?.status === 'unknown' && receipt.resolvedTarget &&
+          (!message.resolvedTarget || nativeSessionRefKey(message.resolvedTarget) === nativeSessionRefKey(receipt.resolvedTarget))) {
+        this.restoredEffects.add(receipt);
+      }
+      if (!receipt?.resolvedTarget || !(receipt.status === 'rejected' ||
+          receipt.status === 'accepted' && ['started', 'handled'].includes(receipt.acceptance ?? ''))) continue;
+      await this.settle(record.seat.teamId, message.to, message.id, receipt).catch(() => undefined);
+    }
     const pending = Object.entries(record.receipts).filter(([id, receipt]) => !team?.messages.some(message => message.id === id)
       && (['dispatching', 'unknown'].includes(receipt.status) || receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? '')));
     if (!pending.length) return;
@@ -1125,7 +1150,6 @@ export class TeamRuntime implements SessionRole {
       }
       if (this.closed || !this.access.available() || !deliveryAllowed(lease, delivery)) throw new AgentOperationRejectedError('team_not_ready', 'Team session is not ready for this input delivery.');
     };
-    const textOf = ({ message }: Delivery) => message.text;
     const settleAll = () => Promise.all(receipts.map(({ item, receipt }) => this.settle(item.team.id, item.record.seat.member.id, item.message.id, receipt)));
     try {
       // Succession must not prepare between the claims and their durable receipts, which then take over as the fence.
@@ -1155,9 +1179,17 @@ export class TeamRuntime implements SessionRole {
             }
             if (items.length === 1) throw error; continue;
           }
-          if (!claim.resolvedTarget || nativeSessionRefKey(claim.resolvedTarget) !== nativeSessionRefKey(target)) throw new Error('Claim recipient could not be verified.');
+          if (!claim || !isNativeSessionRef(claim.resolvedTarget) || nativeSessionRefKey(claim.resolvedTarget) !== nativeSessionRefKey(target)) continue;
+          if (claim.status !== 'dispatching' || claim.id !== item.message.id || claim.to !== item.record.seat.member.id || claim.from !== item.message.from ||
+              claim.createdAt !== item.message.createdAt || claim.chain !== item.message.chain || claim.steer !== item.message.steer ||
+              typeof claim.text !== 'string' || !claim.text.length || claim.text.length > 16000) {
+            await this.settleUnsent(item.record, item.team.id, item.record.seat.member.id, { ...item.message, resolvedTarget: target },
+              'Claim evidence did not match this delivery.').catch(() => undefined);
+            continue;
+          }
+          // A poll can predate recovery. Both the durable receipt and the native operation use the claim.
           const routine = inputId && claim.routineInputId && item.message.chain ? { inputId: claim.routineInputId, chain: item.message.chain } : undefined;
-          const receipt = { ...(routine ? { routine } : {}), text: item.message.text, status: 'dispatching' as const, resolvedTarget: structuredClone(claim.resolvedTarget) };
+          const receipt = { ...(routine ? { routine } : {}), text: claim.text, status: 'dispatching' as const, resolvedTarget: structuredClone(claim.resolvedTarget) };
           item.record.receipts[item.message.id] = receipt; receipts.push({ item, receipt });
           if (item.record.claims) { delete item.record.claims[item.message.id]; if (!Object.keys(item.record.claims).length) delete item.record.claims; }
           await this.save();
@@ -1167,7 +1199,7 @@ export class TeamRuntime implements SessionRole {
         if (remaining > 0) this.claiming.set(recipient, remaining); else this.claiming.delete(recipient);
       }
       if (!receipts.length) return;
-      const text = receipts.length === 1 ? textOf(receipts[0]!.item) : joinTaskInputs(receipts.map(({ item }) => textOf(item)));
+      const text = receipts.length === 1 ? receipts[0]!.receipt.text : joinTaskInputs(receipts.map(({ receipt }) => receipt.text));
       const onAcceptance = (acceptance: AgentInputAcceptance) => {
         if (!receipts.length || !['started','queued','handled'].includes(acceptance.disposition) || this.closed) return;
         for (const { receipt } of receipts) {

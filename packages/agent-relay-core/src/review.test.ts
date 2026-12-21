@@ -231,7 +231,7 @@ describe('what a review writes', () => {
     expect(before.text).toContain('Only maps.');
     const queuedId = before.id;
     restoreSharedInputs(team, new Map([[shared.id, shared.text]]));
-    expect(team.messages[0]!.id).not.toBe(queuedId);
+    expect(team.messages[0]).toMatchObject({ id: queuedId, status: 'canceled' });
     for (const text of [team.task!.brief, team.messages[0]!.text]) {
       expect(text).not.toContain('Only maps.');
       expect(text).toContain(shared.text);

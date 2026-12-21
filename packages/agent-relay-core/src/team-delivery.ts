@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseTaskInputs, NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { RESTORE_DELIVERY_HOLD, parseTaskInputs, NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -51,6 +51,11 @@ export function pendingTeamMessage(message: TeamMessage): boolean {
   return message.status === 'queued' || unresolvedTeamDelivery(message);
 }
 
+// Cancellation fences even a stale claim from a Host that still dispatches the body it polled.
+// Keep the original ID available for late settlement without treating the input as active work.
+export const awaitingRestoreReceipt = (message: TeamMessage) => message.status === 'canceled' && message.error === RESTORE_DELIVERY_HOLD;
+const keepInline = (message: TeamMessage) => pendingTeamMessage(message) || awaitingRestoreReceipt(message);
+
 /**
  * An offline snapshot can already contain generated standing inputs or a self-review brief.
  * Restrict the account section to live shared rows before the first Host poll. Never search
@@ -84,7 +89,7 @@ export function restoreSharedInputs(team: SavedTeam, shared: ReadonlyMap<string,
     if (brief !== team.task.brief) { team.task.brief = brief; changed = true; }
   }
   for (const message of team.messages) {
-    if (!pendingTeamMessage(message)) continue;
+    if (!keepInline(message)) continue;
     let text: string;
     if (team.inbox) {
       // A moved inbox keeps queued frames but loses its standing hashes.
@@ -95,15 +100,16 @@ export function restoreSharedInputs(team: SavedTeam, shared: ReadonlyMap<string,
       if (frame?.kind !== 'standing') continue;
       text = filter(message.text, frame.update ? 'update' : 'standing');
     } else {
-      // The brief may already have a fresh ID from a previous restore.
       const frame = parseTaskInputs(message.text)?.[0];
       if (frame?.kind !== 'brief' || frame.taskId !== team.id) continue;
       text = filter(message.text, 'review');
     }
     if (text === message.text) continue;
-    // A Controller delivers its polled text. Fence a stale poll by retiring the unclaimed ID.
-    // A claim already in flight needs its original ID to reconcile the existing receipt.
-    if (message.status === 'queued') message.id = createHash('sha256').update(JSON.stringify(['restored-input', team.id, message.id, text])).digest('hex');
+    // Even an unclaimed backup can predate an actual dispatch. Never create a new operation for it.
+    if (message.status === 'queued' || message.status === 'dispatching' || message.status === 'unknown') {
+      message.status = 'canceled';
+      message.error = RESTORE_DELIVERY_HOLD;
+    }
     message.text = text;
     changed = true;
   }
@@ -120,7 +126,7 @@ export function compactTeamDeliveries(team: SavedTeam, now: number): void {
   const receipts = new Map((team.deliveryReceipts ?? []).filter(receipt => unresolvedTeamDelivery(receipt) || receipt.settledAt + receiptLifetimeMs > now).map(receipt => [receipt.id, receipt]));
   const pending: TeamMessage[] = [];
   for (const message of team.messages) {
-    if (pendingTeamMessage(message)) { pending.push(message); continue; }
+    if (keepInline(message)) { pending.push(message); continue; }
     // A receipt keeps what proves the delivery; the chain was recorded on the member that took the message, and an acknowledgement's
     // wait for the next input ended when it was claimed, and so did a message's priority and its steer.
     const { text, chain: _chain, ack: _ack, priority: _priority, steer: _steer, ...result } = message;
@@ -180,7 +186,7 @@ export function teamStateBytes(teams: readonly SavedTeam[]): number {
  * left as it is, so a change copies and measures only the Teams it touches.
  */
 export function teamNeedsCompaction(team: SavedTeam, now: number): boolean {
-  if (team.messages.some(message => !pendingTeamMessage(message))) return true;
+  if (team.messages.some(message => !keepInline(message))) return true;
   const receipts = team.deliveryReceipts;
   if (!receipts) return false;
   return !receipts.length || receipts.some(receipt => !unresolvedTeamDelivery(receipt) && receipt.settledAt + receiptLifetimeMs <= now)

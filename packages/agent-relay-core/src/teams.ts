@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
 import { quarantinedTeam } from './team-quarantine.js';
-import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
+import { awaitingRestoreReceipt, compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { freeze } from 'immer';
 import { randomUUID } from 'node:crypto';
 import { committed, plain } from './drafts.js';
@@ -832,6 +832,17 @@ export class TeamBroker {
           if (receipt!.status !== call.outcome) fail('Message is already settled.');
           const { fingerprint: _hash, settledAt: _time, ...result } = receipt!;
           return result;
+        }
+        if (awaitingRestoreReceipt(message)) {
+          if (call.action === 'claim') return fail('Restore canceled this delivery. Reconcile the original receipt.');
+          // A queued snapshot has no binding yet. Only the current recipient may prove a later effect.
+          const target = message.resolvedTarget ?? this.resolveRecipientFromAnchor(self);
+          if (!call.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(target)) fail('Team receipt recipient changed.');
+          if (call.outcome !== 'rejected' && !(call.outcome === 'accepted' && (call.acceptance === 'started' || call.acceptance === 'handled'))) {
+            return fail('Restore requires a final receipt.');
+          }
+          message.resolvedTarget ??= structuredClone(target);
+          message.status = 'unknown'; // Continue through normal settlement in this same transaction.
         }
         if (call.action === 'claim') {
           active(team);

@@ -117,30 +117,50 @@ describe('the account library through the Relay save path', () => {
     const update = { ...full, id: 'old-update', text: delta };
     const inFlight = { ...full, id: 'claimed', text: delta, status: 'dispatching' as const,
       resolvedTarget: { controllerId: 'mac', providerId: 'codex', nativeSessionId: 's0' } };
-    team.messages.push(peer, quote, update, inFlight);
+    const uncertain = { ...inFlight, id: 'uncertain', status: 'unknown' as const };
+    team.messages.push(peer, quote, update, inFlight, uncertain);
     const restored = relay(backup, true);
     const polled = (await restored.call({ action: 'poll' }) as Team[]).find(row => row.id === team.id)!;
-    const [first, ordinary, quoted, fresh, claimed] = polled.messages;
+    const [first, ordinary, quoted, fresh, claimed, held] = polled.messages;
     expect(ordinary).toEqual(peer);
     expect(quoted).toEqual(quote);
     expect(first!.text).toContain(shared.text);
     expect(first!.text).not.toContain(local.text);
-    expect(first!.id).not.toBe(full.id);
+    expect(first).toMatchObject({ id: full.id, status: 'canceled' });
     expect(fresh!.text).toContain('Private note.');
     expect(fresh!.text).toContain('- ' + local.id);
     expect(fresh!.text).toContain(shared.text);
     expect(fresh!.text).not.toContain(local.text);
-    expect(fresh!.id).not.toBe(update.id);
-    expect(claimed).toMatchObject({ id: inFlight.id, status: 'dispatching', resolvedTarget: inFlight.resolvedTarget, text: fresh!.text });
+    expect(fresh).toMatchObject({ id: update.id, status: 'canceled' });
+    expect(claimed).toMatchObject({ id: inFlight.id, status: 'canceled', resolvedTarget: inFlight.resolvedTarget, text: fresh!.text });
+    expect(held).toMatchObject({ id: uncertain.id, status: 'canceled', resolvedTarget: uncertain.resolvedTarget, text: fresh!.text });
     const claim = (messageId: string) => restored.call({ action: 'claim', teamId: team.id, memberId: full.to, messageId });
-    await expect(claim(full.id)).rejects.toThrow(/not addressed/);
-    await expect(claim(update.id)).rejects.toThrow(/not addressed/);
-    expect((await claim(inFlight.id)).text).toBe(fresh!.text);
-    expect((await claim(first!.id)).text).toBe(first!.text);
+    for (const id of [full.id, update.id, inFlight.id, uncertain.id]) await expect(claim(id)).rejects.toThrow(/restore/i);
+    expect((await claim(peer.id)).text).toBe(peer.text);
     expect(full.text).toContain(local.text);
     expect(update.text).toEqual(delta);
     const again = relay(roundTrip(restored.brokerState.snapshot()), true);
     expect(again.teams().find(row => row.id === team.id)!.messages).toEqual(restored.teams().find(row => row.id === team.id)!.messages);
+    const settle = (messageId: string, target = inFlight.resolvedTarget) => again.call({
+      action: 'settle', teamId: team.id, memberId: full.to, messageId,
+      outcome: 'accepted', acceptance: 'handled', resolvedTarget: target,
+    });
+    const late = { action: 'settle', teamId: team.id, memberId: full.to, messageId: uncertain.id, outcome: 'accepted', acceptance: 'queued' };
+    await expect(again.call(late)).rejects.toThrow(/recipient/);
+    await expect(again.call({ ...late, resolvedTarget: uncertain.resolvedTarget })).rejects.toThrow(/final receipt/);
+    await expect(again.call({ ...late, outcome: 'unknown', acceptance: undefined, resolvedTarget: uncertain.resolvedTarget })).rejects.toThrow(/final receipt/);
+    await expect(settle(full.id, { ...inFlight.resolvedTarget, nativeSessionId: 'wrong' })).rejects.toThrow(/recipient/);
+    for (const id of [full.id, inFlight.id]) {
+      await expect(settle(id)).resolves.toMatchObject({ id, status: 'accepted' });
+      await expect(settle(id)).resolves.toMatchObject({ id, status: 'accepted' });
+    }
+    const third = relay(roundTrip(again.brokerState.snapshot()), true);
+    const saved = third.teams().find(row => row.id === team.id)!;
+    expect(saved.messages.find(row => row.id === update.id)).toMatchObject({ status: 'canceled' });
+    for (const id of [full.id, inFlight.id]) {
+      expect(saved.deliveryReceipts?.filter(row => row.id === id)).toEqual([expect.objectContaining({ acceptance: 'handled' })]);
+      await expect(third.call({ action: 'claim', teamId: team.id, memberId: full.to, messageId: id })).rejects.toThrow(/settled/);
+    }
   });
 
   it('withholds a quarantined offline inbox without removing its ordinary messages or rewriting the backup', async () => {

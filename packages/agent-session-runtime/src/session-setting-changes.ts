@@ -74,7 +74,14 @@ export class SessionSettingChanges {
       if (intent.change.status !== 'pending') continue;
       if ((intent.phase === 'applying' || intent.phase === 'pending') && actual !== undefined && actual !== null && actual !== intent.change.targetValue) intent.observedDifferentValue = true;
       if (this.confirm(intent)) continue;
-      else if (intent.phase === 'deferred' && (nativeObservation || intent.deferredRuntime !== fingerprint)) {
+      if (intent.change.code === 'waiting_for_idle') {
+        if (this.turnBusy()) continue;
+        delete intent.change.code;
+        intent.change.deadlineAt = new Date(this.options.clock().getTime() + SETTING_DEADLINE_MS).toISOString();
+        intent.timer = setTimeout(() => this.expire(intent), SETTING_DEADLINE_MS);
+        intent.timer.unref?.();
+        intent.phase = 'queued';
+      } else if (intent.phase === 'deferred' && (nativeObservation || intent.deferredRuntime !== fingerprint)) {
         intent.phase = 'queued';
       }
     }
@@ -83,6 +90,10 @@ export class SessionSettingChanges {
   }
 
   hasUnsettledWork(): boolean { return this.applying || this.pending(); }
+
+  private turnBusy(): boolean {
+    return this.runtime.status === 'running' || this.runtime.status === 'waiting';
+  }
 
   private confirm(intent: Intent): boolean {
     // A native queued return to the original value needs an observed transition.
@@ -128,7 +139,13 @@ export class SessionSettingChanges {
         intent.applied = result === undefined;
         if (intent.phase === 'deferred') {
           intent.deferredRuntime = fingerprint;
-          if (nativeRevision !== this.nativeRevision) intent.phase = 'queued';
+          // Deferred means the provider submitted nothing. Only that state can wait
+          // for a turn boundary. In-flight calls and native queues keep their deadline.
+          if (intent.change.category === 'model' && this.turnBusy()) {
+            clearTimeout(intent.timer);
+            intent.change.code = 'waiting_for_idle';
+            this.publish();
+          } else if (nativeRevision !== this.nativeRevision || fingerprint !== JSON.stringify(this.runtime)) intent.phase = 'queued';
         }
       }
       if (this.confirm(intent)) this.publish();

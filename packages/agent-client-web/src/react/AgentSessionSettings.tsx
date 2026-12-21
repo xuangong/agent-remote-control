@@ -85,6 +85,8 @@ export function AgentSessionSettings({ state, sessionState, children, entries = 
       return { ...previous, ...Object.fromEntries(outcomes.map(change => [outcomeScope(change), outcomeKey(change)])) };
     });
   }, [agent.id, agent.settingChanges, agent.runtimeInfo.settings, view]);
+  const pendingMessage = (change: AgentSessionSettingChange, value: string) =>
+    t(change.code === 'waiting_for_idle' ? 'composer.settings.waitingForIdle' : 'composer.settings.pendingCurrent', { value });
   const categoryPending = (category: string) => changes.some(change => change.status === 'pending' && change.category === category);
   const categoryUnread = (category: string) => view !== category && changes.some(change => change.status !== 'pending' && readOutcomes[outcomeScope(change)] !== outcomeKey(change) && change.category === category);
   const categoryLabel = (category: 'model' | 'permissions') => `${t(category === 'model' ? 'composer.model' : 'composer.permissions')}${categoryPending(category) ? t('composer.changePending') : ''}${categoryUnread(category) ? t('composer.unreadError') : ''}`;
@@ -166,7 +168,7 @@ export function AgentSessionSettings({ state, sessionState, children, entries = 
                 {setting.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
               {settingChange ? <div id={noteId} className={`agent-composer-note${pending ? ' agent-setting-pending' : ''}`}>
-                {pending ? t('composer.settings.pendingCurrent', { value: actual }) : publicRecovery ?? message}
+                {pending ? pendingMessage(settingChange, actual) : publicRecovery ?? message}
               </div> : null}
               {setting.description ? <span className="agent-composer-note">{setting.description}</span> : null}
               {setting.options.find(({ value }) => value === setting.value)?.description ? <span className="agent-composer-note">{setting.options.find(({ value }) => value === setting.value)?.description}</span> : null}
@@ -182,7 +184,7 @@ export function AgentSessionSettings({ state, sessionState, children, entries = 
               <span>{change.label}</span>
               {pending ? <span className="agent-setting-pending">{change.targetValue}</span> : null}
               <div className={`agent-composer-note${pending ? ' agent-setting-pending' : ''}`}>
-                {pending ? t('composer.settings.pendingCurrent', { value: change.confirmedValue ?? unavailable }) : publicRecovery ?? message}
+                {pending ? pendingMessage(change, change.confirmedValue ?? unavailable) : publicRecovery ?? message}
               </div>
             </div>;
           })}

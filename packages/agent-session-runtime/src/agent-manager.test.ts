@@ -1657,17 +1657,17 @@ it.each(['identity', 'revision'] as const)('does not restore stale usage across 
 
 
 describe('setting intent settlement', () => {
-  async function setup(set: AgentSession['setSessionSetting']) {
+  async function setup(set: AgentSession['setSessionSetting'], status: AgentRuntimeInfo['status'] = 'idle') {
     const stream = new ManualProviderStream(); stream.push({ type: 'history_boundary' });
     let value: string | null = 'first'; let readFails = false; let readHangs = false;
-    const info = () => ({ providerId: 'codex', sessionId: 'session-1', status: 'idle' as const, settings: [{ id: 'model', category: 'model' as const, label: 'Model', value, options: ['first', 'second', 'third'].map(value => ({ value, label: value })), mutable: true, scope: 'session' as const }] });
+    const info = () => ({ providerId: 'codex', sessionId: 'session-1', status, settings: [{ id: 'model', category: 'model' as const, label: 'Model', value, options: ['first', 'second', 'third'].map(value => ({ value, label: value })), mutable: true, scope: 'session' as const }] });
     const manager = await AgentManager.attach({ agentId: 'settings', provider: { providerId: 'codex', displayName: 'Codex' }, epoch: 'epoch', session: sessionFor(stream, {
       capabilities: { ...capabilities, sessionSettings: true }, setSessionSetting: set,
       async runtimeInfo() { if (readHangs) return new Promise<AgentRuntimeInfo>(() => {}); if (readFails) throw new Error('offline'); return info(); },
     }) });
     await manager.ready;
     let revision = 0;
-    return { manager, failRead() { readFails = true; }, hangRead() { readHangs = true; }, update(next: string | null) { value = next; stream.push({ type: 'observation', sourceKey: `runtime-${++revision}`, occurredAt: Date.now(), delivery: 'live', event: { type: 'runtime_updated', provider: 'codex', runtimeInfo: info() } }); } };
+    return { manager, failRead() { readFails = true; }, hangRead() { readHangs = true; }, update(next: string | null, phase = status) { value = next; status = phase; stream.push({ type: 'observation', sourceKey: `runtime-${++revision}`, occurredAt: Date.now(), delivery: 'live', event: { type: 'runtime_updated', provider: 'codex', runtimeInfo: info() } }); } };
   }
 
   it('ends an unconfirmed native queue at its deadline, without resubmitting, and accepts late native truth', async () => {
@@ -1682,6 +1682,34 @@ describe('setting intent settlement', () => {
       update('second'); await vi.advanceTimersByTimeAsync(0);
       expect(manager.snapshot().payload.runtimeInfo.settings?.[0]?.value).toBe('second');
       expect(manager.snapshot().payload.settingChanges?.[0]?.status).toBe('timed_out');
+    } finally { await manager.close(); vi.useRealTimers(); }
+  });
+
+  it('waits out a long turn only for unsubmitted model changes and times out an unconfirmed submission', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const { manager, update } = await setup(async (_id, target) => {
+      calls.push(target);
+      return { status: calls.length < 3 ? 'deferred' : 'pending' };
+    }, 'running');
+    try {
+      await manager.setSessionSetting('model', 'second');
+      await vi.advanceTimersByTimeAsync(35_000);
+      expect(manager.snapshot().payload.settingChanges).toMatchObject([{ status: 'pending', code: 'waiting_for_idle', confirmedValue: 'first' }]);
+      await manager.setSessionSetting('model', 'third');
+      await vi.advanceTimersByTimeAsync(0);
+      update('first', 'waiting');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toEqual(['second', 'third']);
+      update('first', 'idle');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual(['second', 'third', 'third']);
+      const change = manager.snapshot().payload.settingChanges![0]!;
+      expect(change.status).toBe('pending');
+      expect(change.code).toBeUndefined();
+      expect(Date.parse(change.deadlineAt)).toBe(Date.now() + 30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(manager.snapshot().payload.settingChanges).toMatchObject([{ status: 'timed_out', confirmedValue: 'first' }]);
     } finally { await manager.close(); vi.useRealTimers(); }
   });
 

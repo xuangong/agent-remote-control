@@ -265,6 +265,8 @@ export const conversation: AreaMessages<typeof english> = {
   'details.subagent.parent': '上级',
   'details.subagent.openParent': '打开上级对话',
   'details.subagent.state': '状态',
+  'details.workSession.agent': 'Harness / Agent',
+  'details.workSession.modelTiming': '模型和推理强度仅影响此会话，不会中断当前轮。Codex 确认后，支持轮内切换时从下一步生效，否则从下一轮生效。',
   'details.workSession.goal': '目标',
   'details.subagents': '子代理会话',
   'details.subSessions': '子会话',

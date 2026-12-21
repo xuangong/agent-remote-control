@@ -129,7 +129,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
     sessions: { ...details?.sessions, ...(lastTurn ? { time: lastTurn } : {}), ...(state?.agent?.cwd ? { directory: state.agent.cwd } : {}), ...(reportedSession ? { sessionId: reportedSession } : {}),
       subagents: reportedSession ? childrenFor?.(reportedSession) ?? [] : [], ...(onOpenChildSession ? { openSubagent: onOpenChildSession } : {}),
       tools: <>{details?.sessions?.tools}{workspaceLink}</> },
-    ...(state?.agent && !draftOnly ? { settings: <ModelSettings state={state} sessionState={session} readOnly={readOnly || mutationBlocked}
+    ...(state?.agent && !draftOnly ? { settings: <ModelSettings key={state.agent.id} state={state} sessionState={session} readOnly={readOnly || mutationBlocked || host?.subagent?.state === 'ended'}
       {...(actions.setSessionSetting ? { onSelect: (id: string, value: string) => actions.setSessionSetting!(id, value) } : {})} {...(renderSessionSettingError ? { renderError: renderSessionSettingError } : {})}
       planning={<PlanningControl sessionState={session} key={state.agent.id} state={state} sessionStatus={sessionStatus} onSetPlanning={actions.setPlanning} />} /> } : {}),
     files, ...(filePreview && state ? { openFile: (file, trigger) => {
@@ -141,6 +141,7 @@ export function ConversationDetails({ host, visible, state, details, assistant, 
   // A native subagent is not an assistant: its details are its own small view, from the same files and live state.
   const liveState = state?.agent ? subagentState(state.agent.status) : undefined;
   const subagentPanel = detailsShown && host?.subagent ? <LazySubagentDetails hostId={host.subagent.hostId} kind={host.subagent.kind ?? 'subagent'} title={host.subagent.title} parent={host.subagent.parent} goal={host.subagent.goal} state={host.subagent.state && host.subagent.state !== 'unknown' ? host.subagent.state : liveState} files={files}
+    providerId={state?.agent?.providerId ?? providerId} providerName={where?.provider} settings={assistantRef?.settings}
     openFile={assistantRef?.openFile} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
   const panel = host?.subagent ? subagentPanel : assistantRef && host ? <AssistantDetails assistant={assistantRef} surface={host.surface} onClose={() => host.setOpen(false)} /> : null;
   return panel && host?.surface === 'panel' && host.slot ? createPortal(panel, host.slot) : panel;

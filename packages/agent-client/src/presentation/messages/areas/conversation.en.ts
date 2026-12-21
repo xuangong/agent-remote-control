@@ -275,6 +275,8 @@ export const conversation = {
   'details.subagent.parent': 'Parent',
   'details.subagent.openParent': 'Open parent conversation',
   'details.subagent.state': 'State',
+  'details.workSession.agent': 'Harness / Agent',
+  'details.workSession.modelTiming': 'Model and effort changes affect only this session and do not interrupt it. Once Codex confirms, they apply from the next step if supported, otherwise from the next turn.',
   'details.workSession.goal': 'Goal',
   'details.subagents': 'Subagent sessions',
   'details.subSessions': 'Sub-sessions',

@@ -731,7 +731,10 @@ function workTeam(title: string, session: string, task: Partial<TeamTask> = {}):
 it('opens a bot\'s sub-session from its details as that bot\'s work session: nested under it, never a bot, with its own details', async () => {
   const scope = 'http://localhost/bot-work-session/'; seedGroup(scope, botGroup('B')); history.replaceState(null, '', '/?mode=bot&section=B&bot=B1');
   writeStoredTasks(scope, [workTeam('Build the board', 'B1-build', { goal: { objective: 'Ship the board', mechanism: 'loop', status: 'active', want: 'active', iterations: 0, tokensUsed: 0, usdUsed: 0, quietTurns: 0, blockedTurns: 0, startedAt: 1, updatedAt: 1 } })]);
-  const app = await mountBotApp(scope);
+  const choices = (values: string[]) => values.map(value => ({ value, label: value }));
+  const app = await mountBotApp(scope, { settings: [
+    { id: 'model', category: 'model', label: 'Model', value: 'first', mutable: true, scope: 'session', options: choices(['first', 'second']) },
+    { id: 'effort', category: 'model', label: 'Effort', value: 'low', mutable: true, scope: 'session', options: choices(['low', 'high']) }] });
   try {
     await until(() => expect(app.container.querySelector('.lab-assistant-tasks .lab-detail-row-main')).not.toBeNull());
     await act(async () => app.container.querySelector<HTMLButtonElement>('.lab-assistant-tasks .lab-detail-row-main')!.click());
@@ -748,6 +751,18 @@ it('opens a bot\'s sub-session from its details as that bot\'s work session: nes
     await until(() => expect(app.container.querySelector('.lab-assistant-details .lab-subagent-details')).not.toBeNull());
     const panel = app.container.querySelector('.lab-assistant-details')!;
     expect(panel.querySelector('.lab-subagent-tag')?.textContent).toBe('Work session');
+    expect(panel.textContent).toContain('Harness / Agent');
+    const settings = panel.querySelector<HTMLButtonElement>('[data-testid="session-model-button"]');
+    expect(settings?.textContent).toContain('first');
+    await act(async () => settings!.click());
+    for (const [id, target] of [['model', 'second'], ['effort', 'high']] as const) {
+      const select = panel.querySelector<HTMLSelectElement>(`[data-testid="session-setting-${id}"]`)!;
+      await until(() => expect(select.disabled).toBe(false));
+      await act(async () => { select.value = target; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    }
+    await until(() => expect(app.settingChanges).toEqual([
+      { agentId: 'agent-B1-build', settingId: 'model', value: 'second' },
+      { agentId: 'agent-B1-build', settingId: 'effort', value: 'high' }]));
     expect(panel.querySelector('[data-work-session-goal]')?.textContent).toBe('Ship the board');
     expect(panel.querySelector('[data-subagent-state]')?.textContent).toBe('Working');
     expect(panel.textContent).not.toMatch(/Your assistant|Setup|Mission|Routines/);

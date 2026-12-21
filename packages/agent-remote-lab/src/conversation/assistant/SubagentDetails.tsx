@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { SessionFile } from '@orchardworks/agent-client';
 import { Sheet } from '@orchardworks/agent-client-web/primitives';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
@@ -16,10 +16,11 @@ export interface SubagentParentRef { readonly name: string; open(): void }
 /**
  * The details of a native subagent or of a bot's work session (a sub-session): what it is (a Subagent or Work session tag on its own
  * title), the bot it belongs to with a way back to that bot's conversation, what it is doing, its goal when its bot set one, and the
- * files it changed or shared. Neither is a bot, so none of a bot's parts (role, mission, setup, routines, pause) appear. A panel beside
+ * files it changed or shared. Neither is a bot, so none of a bot's parts (role, mission, routines, pause) appear. A panel beside
  * the conversation, or a sheet on a phone.
  */
-export function SubagentDetails({ kind = 'subagent', title, parent, state, goal, files, openFile, surface, onClose, hostId }: {
+export function SubagentDetails({ kind = 'subagent', title, parent, state, goal, files, openFile, surface, onClose, hostId, providerId, providerName, settings }: {
+  providerId?: string | undefined; providerName?: string | undefined; settings?: ReactNode;
   /** The computer it runs on. */ hostId?: string | undefined;
   kind?: 'subagent' | 'work'; title: string; parent?: SubagentParentRef | undefined; state?: SubagentState | undefined; goal?: string | undefined; files?: readonly SessionFile[] | undefined;
   openFile?: ((file: SessionFile, trigger: HTMLElement) => void) | undefined; surface: 'panel' | 'sheet'; onClose(): void;
@@ -41,6 +42,13 @@ export function SubagentDetails({ kind = 'subagent', title, parent, state, goal,
       {parent ? <DetailsSection title={t('details.subagent.parent')}><DetailsRows><DetailRow title={parent.name} attrs={{ 'data-subagent-parent': 'true' }} /></DetailsRows>
         <DetailsBody><Button size="small" onClick={parent.open}>{t('details.subagent.openParent')}</Button></DetailsBody></DetailsSection> : null}
       {hostId ? <DetailsSection title={t('hosts.runsOn')}><DetailsBody><span data-runs-on="true"><RunsOnValue hostId={hostId} /></span></DetailsBody></DetailsSection> : null}
+      {kind === 'work' && providerId ? <DetailsSection title={t('details.workSession.agent')}>
+        <DetailsRows><DetailRow title={providerName && providerName !== providerId ? `${providerName} (${providerId})` : providerId} /></DetailsRows>
+      </DetailsSection> : null}
+      {kind === 'work' && settings ? <DetailsSection title={t('details.model')}>
+        <DetailsBody className="lab-assistant-settings">{settings}</DetailsBody>
+        {providerId === 'codex' ? <p className="lab-setting-note">{t('details.workSession.modelTiming')}</p> : null}
+      </DetailsSection> : null}
       {word ? <DetailsSection title={t('details.subagent.state')}><DetailsRows><DetailRow title={word} attrs={{ 'data-subagent-state': state! }} /></DetailsRows></DetailsSection> : null}
       {goal ? <DetailsSection title={t('details.workSession.goal')}><DetailsRows><DetailRow title={goal} attrs={{ 'data-work-session-goal': 'true' }} /></DetailsRows></DetailsSection> : null}
       {files ? <DetailsSection title={t('details.files')}><FilesList files={files} {...(openFile ? { onOpen: openFile } : {})} /></DetailsSection> : null}

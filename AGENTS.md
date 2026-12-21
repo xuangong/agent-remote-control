@@ -19,7 +19,12 @@ Write code, comments, and documentation in English. Respond to the user in Chine
 
 ## Mandatory release and recovery workflow
 
-Follow [independent release control](docs/owner-release.md) for every Controller release and Relay deployment. For a rehearsal, run only its isolated acceptance drill. Keep live rollout paused without the reviewed driver and independent recovery authority. No production driver ships here.
+Follow [independent release control](docs/owner-release.md#start-here) for every Controller release and Relay deployment. **Full isolated acceptance requires both drills to pass.** Use only synthetic data in rehearsals. For a focused rehearsal run just the requested drill and report partial coverage.
+
+- [Offline drill](docs/owner-release.md#isolated-acceptance-drill) — With Node 24 and a POSIX shell, test the release journal and simulated decisions. Stop after recording the test results.
+- [Joint process drill](docs/joint-release-drill.md) — With the integrated build, Codex and the pinned 0.3.64 provider, exercise recovery over loopback. Stop after recording both forward and reverse results. Only the Codex adapter reverts. The protected Controller and Relay stay current.
+
+End rehearsals before any live action. For a live rollout, verify the full Host and installation identifiers independently of display names. Require separate evidence from a reviewed driver and independent recovery authority on the intended infrastructure. No production driver ships here.
 
 1. Before the first live change, record the exact source, artifacts, deployed Worker, installations and work in progress. Prove a compatible protected fallback and exercise authorized control and recovery across restart from outside Team and the affected Controllers.
 2. Admit one canary. After each installation verify the live version and full revision, registration, installation, operation, generation, pins, locks, queues and accounting. Resume an existing Codex session, check effective permissions and history, exchange messages both ways and finish a Team task. Require fresh evidence before each explicit one-Host advance and again across the entire fleet.

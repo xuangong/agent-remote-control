@@ -13,10 +13,29 @@ cannot close a release.
 
 ## Start here
 
-For an offline walkthrough go directly to the [isolated acceptance drill](#isolated-acceptance-drill).
-Use only synthetic data. Stop after recording the test results and the live
-blockers. No login, network, installation, release command, deployment, tag
-or real Host is needed. Even the default gate planner fetches remote tags.
+**Full isolated acceptance requires both drills to pass.** Use synthetic data
+only. For a focused check, run the requested drill and report partial coverage.
+If prerequisites are missing or a check fails, record the blocker and leave
+acceptance open.
+
+1. [Offline drill](#isolated-acceptance-drill) — Use a POSIX shell and Node 24
+   to test the release journal, simulated failures and reversal decisions.
+   No network, login or dependency installation is needed. Stop this drill
+   after recording the release, state, review and process test results.
+2. [Joint process drill](joint-release-drill.md) — Use the integrated checkout
+   with frozen dependencies, Node 24, OpenSSL, Codex 0.179.0 and a clean,
+   independently built 0.3.64 tree. Follow the linked build and temporary
+   home instructions. Stop after recording both loopback scenarios, forward
+   recovery and compatible reversal. Only the Codex adapter reverts to 0.3.64
+   with a retained read-only handle. The protected Controller and Relay stay
+   current. Worker reversal and prior write access remain unverified.
+
+End the rehearsal with the results and outstanding live blockers. Skip live
+commands, publication, deployment and tagging. Even the default gate planner
+fetches remote tags. Live rollout requires separate authorization and evidence
+from the intended infrastructure. Match the full Host and installation
+identifiers against the approved inventory. Display names and machine names
+cannot establish either identity.
 
 ### Before any live change
 
@@ -161,12 +180,11 @@ Use the [joint process drill](joint-release-drill.md) to exercise the owner
 journal together with the [persistent owner key](owner-key.md), maintenance,
 authenticated business observation and a compatible provider rollback.
 
-The offline drill below tests the journal and simulated decisions. For a
-separately scoped joint rehearsal, use the integrated checkout containing
-both companion documents. Follow [Loopback acceptance](maintenance-rollout.md#loopback-acceptance) for two installations
-and [Isolated reproduction](codex-business-gate.md#isolated-reproduction) for native continuity and rollback. Preserve the
-builds and prerequisites in those documents. Record the two results separately.
-No live approval follows from either result.
+For additional diagnostics, use [Loopback acceptance](maintenance-rollout.md#loopback-acceptance)
+for two installations and [Isolated reproduction](codex-business-gate.md#isolated-reproduction)
+for historical three-tree continuity and rollback. These optional exercises
+have their own prerequisites. Record their results separately. Neither can
+replace the joint process drill or authorize live changes.
 
 - The two-Controller loopback drill in `docs/maintenance-rollout.md`
   (bde1c8432) exercises HTTP, WebSocket and reconnect. A failed business

@@ -807,6 +807,8 @@ describe('owner follow-up after a handoff', () => {
     const brief = f.triages()[0]!.task!.brief;
     expect(brief.length).toBeLessThanOrEqual(TASK_BRIEF_LIMIT);
     expect(JSON.parse(brief.split('\n').at(-1)!).board).toHaveLength(50);
+    expect(await f.wake('Verify the last item.')).toEqual({ woke: true });
+    expect(f.queued().at(-1)!.text).toContain('item 50 v1');
   });
   it('waits a full interval after a later result and rechecks it even after a quiet run', async () => {
     const f = fixture();
@@ -822,6 +824,38 @@ describe('owner follow-up after a handoff', () => {
     expect(f.triages()).toHaveLength(2);
     expect(await f.wake('Review candidate.')).toEqual({ woke: true });
   });
+  it.each(['hold', 'done'])('allows only the observed owner to stop one reminder with %s and keeps its neighbour due', async stop => {
+    const f = fixture();
+    const target = { title: 'Merge review', status: 'waiting' as const };
+    await f.board([target, { title: 'Independent review', status: 'waiting' }]);
+    await f.broker.hostCall('mac', { action: 'update_board', owner: f.as('tracker'), items: [target] });
+    const observe = (owner: string) => f.broker.hostCall('mac', { action: 'board', owner: f.as(owner), item: 1 }) as Promise<{ ifCurrent: string }>;
+    const edit = (ifCurrent: string) => f.board([{ key: 1, version: 1, ifCurrent, ...(stop === 'hold' ? { followUp: 'hold' } : { status: 'done' }) }]);
+    await f.tick(30 * MIN);
+    expect(f.triages()[0]!.task!.brief).toContain('Merge review');
+    await expect(edit((await observe('tracker')).ifCurrent)).rejects.toThrow('Board or item changed');
+    const current = await observe('chief');
+    await edit(current.ifCurrent);
+    await expect(edit(current.ifCurrent)).rejects.toThrow('Board or item changed');
+    expect(await f.wake('Merge review')).toEqual({ woke: false });
+    await f.endTriage();
+    await f.tick(30 * MIN);
+    const next = f.triages().at(-1)!.task!.brief;
+    expect(next).toContain('Independent review');
+    expect(next).not.toContain('Merge review');
+    expect(await f.wake('Independent review')).toEqual({ woke: true });
+    expect(f.queued().at(-1)!.text).toContain('item 2 v1');
+    expect(f.state().find(t => t.inbox?.botId === ids.tracker)!.inbox!.board!.items[0]).toMatchObject({ ...target, version: 1 });
+  });
+  it('keeps parked and future checks out of unrelated stale-item triage', async () => {
+    const f = fixture();
+    await f.legacyBoard(working);
+    await f.board([{ title: 'Parked merge', followUp: 'hold' }, { title: 'Later merge', followUp: f.now() + 90 * MIN }]);
+    await f.tick(5 * MIN);
+    const prompt = f.triages()[0]!.task!.brief;
+    expect(prompt).toContain('Release notes');
+    expect(prompt).not.toMatch(/Parked merge|Later merge/);
+  });
   it('checks only due owner work, without leaking another board or starting a model for notices or holds', async () => {
     const f = fixture();
     await f.board([{ title: 'Wait for decision', status: 'waiting', result: 'Review', followUp: f.now() + 60 * MIN },
@@ -834,6 +868,10 @@ describe('owner follow-up after a handoff', () => {
     expect(text).toContain('Wait for decision');
     expect(text).not.toMatch(/Other board|Parked|FYI|Cancelled/);
     expect(await f.wake('Review the decision deadline.')).toEqual({ woke: true });
+    const wake = f.queued().at(-1)!.text;
+    expect(wake).toContain(`Board owner ${ids.chief}, inbox ${f.inbox().id}`);
+    expect(wake).toContain('item 1 v1');
+    expect(wake).not.toMatch(/item [234] v|Other board/);
     expect(f.state().find(t => t.inbox?.botId === ids.tracker)!.messages.some(m => m.text.includes('deadline'))).toBe(false);
   });
 });

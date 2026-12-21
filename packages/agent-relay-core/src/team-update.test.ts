@@ -126,3 +126,27 @@ it('cannot assign an update that started before the approval to the new authoriz
   expect(f.calls).toEqual([]);
   expect(f.view().approval?.operation).toBeUndefined();
 });
+
+it('keeps a pending approval intact against ordinary maintenance writes until explicitly withdrawn', async () => {
+  const f = await pending();
+  const before = f.view();
+  for (const action of ['resume_updated', 'cancel']) {
+    await expect(changeHold(f.state, 'h1', { action, generation: 3, acceptInterruption: true, targetRevision: updated.revision }))
+      .rejects.toMatchObject({ status: 409 });
+    expect(f.view()).toEqual(before);
+  }
+  await changeHold(f.state, 'h1', { action: 'revoke_update', generation: 3 });
+  await expect(changeHold(f.state, 'h1', { action: 'resume_updated', generation: 3, acceptInterruption: true, targetRevision: updated.revision }))
+    .rejects.toMatchObject({ status: 409 });
+  expect(f.view().phase).toBe('drain');
+});
+
+it('retains the completed installation and version pin after cancelling subsequent maintenance', async () => {
+  const f = await pending();
+  await createUpdateObserver(f.state, async () => response(receipt))(f.host);
+  await changeHold(f.state, 'h1', { action: 'drain', generation: 4 });
+  await changeHold(f.state, 'h1', { action: 'cancel', generation: 5 });
+  expect(f.view()).toMatchObject({ phase: 'open', generation: 6, fenced: false, completedUpdate: { operation: { id: receipt.operationId } } });
+  f.host.controller = { ...updated, version: old.version };
+  expect(f.view().fenced).toBe(true);
+});

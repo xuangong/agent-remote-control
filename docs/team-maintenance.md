@@ -42,7 +42,9 @@ Before requesting the update, the owner may authorize a specific release for eac
 3. On registration and heartbeat the Relay checks the same installation and live full version and reads the Controller status. Only success for the recorded operation and version with an update timestamp later than the request qualifies. Missing evidence, a clock behind the Relay, or a local update outside the owner route leaves the drain in place. No update or disputed work is retried.
 4. Read back generation 4, `open`, the approved revision, `fenced: false`, no held seats and the matching `completedUpdate.operation.id`. Ordinary queued work can resume. Preserve disputed receipts and accounting evidence separately.
 
-To withdraw a pending authorization, POST `{"action":"revoke_update","generation":3}` with the observed generation (2 or 3). This advances the generation and keeps the whole Host drained. It cannot stop an update already requested. Verify the resulting inventory before any manual recovery. Later maintenance does not inherit this authorization.
+To withdraw a pending authorization, POST `{"action":"revoke_update","generation":3}` with the observed generation (2 or 3). This advances the generation and keeps the whole Host drained. It cannot stop an update already requested. Verify the resulting inventory before any manual recovery. While approval is pending, ordinary cancel and manual resume are refused. Fencing after an independently verified local drain invalidates the approval. Later maintenance cannot reuse the authorization. Cancelling a later drain retains the installation, version and revision checks until a fenced release replaces the pin.
+
+Use a recovery Relay with these same checks. An older reader may retain the extra fields on unrelated writes while ignoring their meaning. Isolate writers before any switch and test the pending, revoked and completed states through the actual recovery build. Never let a legacy maintenance action replace a pending approval.
 
 ## Delivery recovery across upgrades and rollback
 

@@ -27,7 +27,7 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
     && (item.approval === undefined || (validApproval(item.approval) && item.phase === 'drain' && !item.seats && !item.revision
       && item.generation === (item.approval.operation ? 3 : 2)))
     && (item.completedUpdate === undefined || (validApproval(item.completedUpdate) && item.completedUpdate.operation
-      && item.phase === 'open' && item.generation === 4 && item.revision === item.completedUpdate.revision))
+      && item.generation >= 4 && (item.generation > 4 || item.phase === 'open') && item.revision === item.completedUpdate.revision))
     && (item.seats === undefined || item.phase === 'drain' && Array.isArray(item.seats) && item.seats.length > 0 && item.seats.length <= 128 && item.seats.every(hash)))
     && new Set(value.map(item => item.hostId)).size === value.length;
 }
@@ -110,6 +110,7 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
     const host = state.hosts.get(hostId), current = inventory(state, hostId);
     const conflict = () => new BrokerError(409, 'maintenance_conflict', 'Refresh the writer inventory and verify its drain and revision.');
     if (!host || generation !== current.generation) throw conflict();
+    if (current.approval && action !== 'revoke_update' && action !== 'fence') throw conflict();
     const next: TeamHold = { hostId, generation: current.generation + 1, phase: 'drain', revision: current.revision };
     if (action === 'authorize_update') {
       const { installation, version } = input as Record<string, unknown>;
@@ -143,6 +144,8 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
       next.revision = targetRevision;
     } else if (action === 'cancel' && current.phase === 'drain') next.phase = 'open';
     else throw conflict();
+    // Withdrawing later maintenance must not weaken a completed admission. A fenced release installs its own pin.
+    if (current.completedUpdate && action !== 'release') next.completedUpdate = current.completedUpdate;
     const holds = [...state.teamHolds.filter(item => item.hostId !== hostId), next];
     if (!validTeamHolds(holds)) throw conflict();
     draft.teamHolds = holds;

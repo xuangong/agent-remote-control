@@ -63,9 +63,8 @@ export class BotReviews {
     for (const op of call.about ?? []) {
       try {
         if (op.verified !== true) fail('the quote was not found in anything the person wrote in what this review read');
-        assertWritable('about', op.text);
-        const done = await this.library.remember(reviewed.name, op.text, op.replace, 'review');
-        entries.push({ at: now(), run, kind: 'about', op: op.replace === undefined ? 'add' : 'replace', id: done.fact.id, ...(done.before !== undefined ? { before: done.before } : {}), after: done.fact.text });
+        const { proposal } = await this.library.propose(reviewed, { text: op.text, tier: 'profile', replace: op.replace, via: 'review' });
+        entries.push({ at: now(), run, kind: 'about', op: 'add', id: proposal, after: op.text.replace(/\s+/g, ' ').trim() });
         outcome.saved++;
       } catch (error) { reject(op.text, error); }
     }
@@ -96,8 +95,7 @@ export class BotReviews {
         await setMemory(bot.groupId, bot.viewId, next); undone = true;
       }
     } else if (entry.kind === 'about') {
-      const current = this.library.view().about.find(fact => fact.id === entry.id);
-      if (same(current?.text)) { if (entry.op === 'add') await this.library.forget(entry.id!); else await this.library.remember(undefined, entry.before!, entry.id); undone = true; }
+      if (entry.op === 'add' && entry.id) undone = await this.library.withdrawReview(botId, entry.id, entry.after);
     } else {
       const current = this.library.get(entry.id!);
       if (current && `v${current.version}` === entry.after) {
@@ -106,7 +104,7 @@ export class BotReviews {
       }
     }
     if (undone) {
-      await this.broker.change(teams => { const own = this.inbox(teams, botId)?.inbox?.reviewLog?.[index]; if (own) own.undone = true; });
+      await this.broker.change(teams => { const own = this.inbox(teams, botId)?.inbox?.reviewLog?.[index]; if (own && own.id === entry.id && own.at === entry.at && own.after === entry.after) own.undone = true; });
       await this.review.libraryChanged();
     }
     return { undone };

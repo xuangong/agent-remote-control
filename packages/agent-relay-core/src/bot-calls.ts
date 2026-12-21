@@ -72,9 +72,9 @@ export class BotCalls {
     try { return nativeSessionRefKey(this.broker.ports.resolveSession(hostId, providerId, nativeSessionId)); } catch { return undefined; }
   }
   /** The standing bot a call comes from, for what it writes to the account's shared records: its name is the author. */
-  standingCaller(hostId: string, owner: Owner): { name: string } {
+  standingCaller(hostId: string, owner: Owner): { key: string; name: string } {
     const standing = this.caller(hostId, owner).standing ?? fail('Only a standing bot writes the account\'s shared records.');
-    return { name: standing.name };
+    return { key: standing.key, name: standing.name };
   }
   /** The review a caller is: the bot it reviews and the sub-session, or undefined when the caller is no review. */
   reviewCaller(hostId: string, owner: Owner): { bot: Assistant; team: SavedTeam } | undefined {

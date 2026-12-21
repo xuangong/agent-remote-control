@@ -25,7 +25,7 @@ import { hostedAuthStateConfig, hostedAuthNamespace, validAllowedEmail, type Hos
 import type { RemoteHostBrokerState } from './broker.js';
 import { joinBoardArchives, splitBoardArchives, type StoredBoardArchives } from './board-archive-storage.js';
 import { validChains, validChainReceipts } from './broker-state.js';
-import { isAccountLibrary, isChainThresholds, isUnattendedState } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, needsAboutVersion, isChainThresholds, isUnattendedState } from '@orchardworks/agent-remote-protocol';
 import type { HostPreviewState } from './host-previews.js';
 import { validPreviewNames } from './preview-names.js';
 import { assertSuccessionCapacity, isSuccessionCapacityError, requireSuccessionEncodingCosts, type SuccessionEncodingCosts } from './succession-capacity.js';
@@ -356,6 +356,8 @@ function migrateRelayState(value: HostedRelayState): HostedRelayState {
   for (const tenant of migrated.tenants) {
     const broker = tenant.broker as (RemoteHostBrokerState & { callForSupport?: unknown }) | undefined;
     if (!broker) continue;
+    // Protect inactive accounts too. Their broker might never open before this state is saved again.
+    if (broker.library && needsAboutVersion(broker.library)) broker.library.aboutVersion = 0;
     delete broker.callForSupport;
     if (broker.teams) broker.teams = broker.teams.filter(team => !legacySupportTeam(team) && !legacyTaskTeam(team)).map(withoutLegacyTeamResources);
   }
@@ -388,6 +390,7 @@ export function checkedRelayState(value: unknown, auth: HostedAuthOptions): Host
     }
     return result;
   };
+  if (value.tenants.some(({ broker }) => broker.library && needsAboutVersion(broker.library))) return migrateRelayState(value);
   if (Object.hasOwn(value, 'sessionSuccessions') || hasLegacySupport(value) || value.tenants.some(tenant => hasTpmParticipants(tenant.broker?.associations)) || hasLegacyTeams(value.tenants, value.workspaceWindows) || hasLegacyTeamResources(value.tenants) || value.workspaceWindows?.some(row => !normalized(row)) || (value.workspaceWindows !== undefined && needsBotMigration(value.workspaceWindows))) return migrateRelayState(value);
   return value;
 }

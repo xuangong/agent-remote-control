@@ -29,7 +29,8 @@ function fixture(missions = true, check: (provider: string) => void = () => {}) 
   const act = (action: Record<string, unknown>) => broker.chainAction(action as never) as Promise<any>;
   // A note of what changed rides with the next input of a bot: this sends each of the others one message.
   const touch = async (...names: string[]) => { for (const name of names) await call({ action: 'bot_message', owner: as(name === 'Chief' ? 'Reviewer' : 'Chief'), operationId: `touch-${name}-${++now}`, to: name, text: 'Hello.' }); };
-  return { state: () => state, broker, members, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
+  const approve = ({ proposal }: { proposal: string }) => act({ action: 'about_decide', proposal, decision: 'approve', version: broker.chainView().library?.aboutVersion ?? 0 });
+  return { approve, state: () => state, broker, members, as, standing, call, act, touch, enable: () => call({ action: 'bot_enablement' }), view: () => broker.chainView() as ChainView };
 }
 
 describe('facts about the person, shared by the bots of an account', () => {
@@ -37,11 +38,15 @@ describe('facts about the person, shared by the bots of an account', () => {
     const f = fixture();
     await f.enable();
     expect(f.standing('Reviewer')).toHaveLength(1);
-    await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Prefers short answers.', tier: 'profile' });
-    // The writer holds it already; the others are told by a note with their next input, not by the whole text.
+    const change = await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Prefers short answers.', tier: 'profile' });
+    expect(change).toMatchObject({ pending: true });
     await f.touch('Chief', 'Reviewer', 'Scribe');
-    expect(f.standing('Chief')).toHaveLength(1);
-    for (const name of ['Reviewer', 'Scribe']) {
+    expect(f.standing('Reviewer')).toHaveLength(1);
+    expect((await f.enable()).library.about).toEqual([]);
+    expect(await f.call({ action: 'recall', owner: f.as('Reviewer'), about: 'both', query: '' })).toEqual({ entries: [] });
+    await f.approve(change);
+    await f.touch('Chief', 'Reviewer', 'Scribe');
+    for (const name of ['Chief', 'Reviewer', 'Scribe']) {
       expect(f.standing(name), name).toHaveLength(2);
       expect(f.standing(name)[1]).toMatch(/^\[Your standing instructions · v\d+ · update\]/);
       expect(f.standing(name)[1]).toMatch(/About the person:\n\+ f[0-9a-f]{8} · Prefers short answers\./);
@@ -61,7 +66,9 @@ describe('facts about the person, shared by the bots of an account', () => {
     await f.touch('Reviewer');
     expect(f.standing('Reviewer').at(-1)).toContain('+ timezone · Time zone: Europe/Berlin');
     const fact = f.view().library!.about[0]!;
-    await f.call({ action: 'forget_about_person', owner: f.as('Scribe'), fact: fact.id });
+    const removal = await f.call({ action: 'forget_about_person', owner: f.as('Scribe'), fact: fact.id });
+    expect(f.view().library!.about).toEqual([fact]);
+    await f.approve(removal);
     await f.touch('Reviewer');
     expect(f.standing('Reviewer').at(-1)).toContain('- ' + fact.id);
   });
@@ -69,12 +76,14 @@ describe('facts about the person, shared by the bots of an account', () => {
   it('keeps a bot\'s note about the person out of every bot\'s instructions, shows it to the person, who removes it', async () => {
     const f = fixture();
     await f.enable();
-    const note = await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Travels this week.', days: 3 }) as { fact: { id: string; tier: string } };
-    expect(note.fact.tier).toBe('note');
+    const note = await f.call({ action: 'remember_about_person', owner: f.as('Chief'), text: 'Travels this week.', days: 3 });
+    expect(f.view().library!.aboutShelf).toBeUndefined();
+    expect(f.view().library!.aboutProposals).toMatchObject([{ tier: 'note', days: 3 }]);
+    await f.approve(note);
     await f.touch('Reviewer');
     expect(f.standing('Reviewer').join('\n')).not.toContain('Travels this week.');
     expect(f.view().library!.aboutShelf!.notes).toMatchObject([{ text: 'Travels this week.', by: 'Chief' }]);
-    await f.act({ action: 'about_forget', fact: note.fact.id });
+    await f.act({ action: 'about_forget', fact: f.view().library!.aboutShelf!.notes[0]!.id, version: 1 });
     expect(f.view().library!.aboutShelf).toBeUndefined();
   });
 
@@ -86,6 +95,29 @@ describe('facts about the person, shared by the bots of an account', () => {
     await f.act({ action: 'about_set', about: [{ text: 'Name: Xian.' }] });
     expect(f.standing('Reviewer')).toHaveLength(1);
     expect(f.standing('Reviewer').at(-1)).toContain('Name: Xian.');
+  });
+
+  it('leaves a live fact untouched for paraphrases, rewrites and deletes until an owner decision', async () => {
+    const f = fixture(), owner = f.as('Chief');
+    await f.act({ action: 'about_set', about: [{ text: 'Use metric units.' }] });
+    const [original] = f.view().library!.about;
+    const replacement = await f.call({ action: 'remember_about_person', owner, text: 'Use miles.', tier: 'profile', replace: original!.id });
+    const deletion = await f.call({ action: 'forget_about_person', owner, fact: original!.text });
+    const paraphrase = await f.call({ action: 'remember_about_person', owner, text: 'Prefer imperial units.', tier: 'profile' });
+    expect((await f.enable()).library.about).toEqual([{ id: original!.id, text: original!.text }]);
+    expect(await f.call({ action: 'recall', owner: f.as('Reviewer'), about: 'person', query: '' })).toMatchObject({ entries: [{ text: original!.text }] });
+    await f.act({ action: 'about_decide', proposal: paraphrase.proposal, decision: 'dismiss', version: 1 });
+    await f.approve(replacement);
+    await expect(f.approve(deletion)).rejects.toThrow();
+    expect((await f.enable()).library.about).toEqual([{ id: original!.id, text: 'Use miles.' }]);
+    expect(f.view().library!.aboutProposals).toBeUndefined();
+    const finalRemoval = await f.call({ action: 'forget_about_person', owner, fact: original!.id });
+    await f.approve(finalRemoval);
+    expect(f.view().library!.aboutApprovals).toMatchObject([
+      { proposal: replacement.proposal, op: 'replace', fact: original!.id, version: 2 },
+      { proposal: finalRemoval.proposal, op: 'remove', fact: original!.id, version: 3 },
+    ]);
+    expect(JSON.stringify(f.view().library!.aboutApprovals)).not.toContain('Use miles.');
   });
 
   it('is written by standing bots only', async () => {
@@ -205,7 +237,8 @@ describe('shared provider selection', () => {
 it('never treats a writable profile marker as provider authorization or lets a bot remove the account rule', async () => {
   const f = fixture(false);
   const owner = f.as('Chief');
-  const { fact } = await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: '[codex-only] Default provider.' });
+  await f.approve(await f.call({ action: 'remember_about_person', owner, tier: 'profile', text: '[codex-only] Default provider.' }));
+  const fact = f.view().library!.about[0]!;
   expect(f.view().library?.launchPolicy).toBeUndefined();
   await f.act({ action: 'launch_policy_set', policy: 'codex' });
   await f.call({ action: 'forget_about_person', owner, fact: fact.id });

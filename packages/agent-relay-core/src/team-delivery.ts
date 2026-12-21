@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
+import { RESTORE_DELIVERY_HOLD, parseTaskInputs, NORMAL_HOLD_MS, TEAM_DELIVERY_RECEIPT_LIMIT, isNativeSessionRef, type NativeSessionRef, isTeam, teamProblem, type Team, type TeamMessage } from '@orchardworks/agent-remote-protocol';
 import { plain } from './drafts.js';
 import { validSubSessionApprovals, type SubSessionApproval } from './sub-session-approvals.js';
 
@@ -36,7 +36,9 @@ const receiptCount = TEAM_DELIVERY_RECEIPT_LIMIT;
 const receiptBytes = 32 * 1024;
 // Input capacity stays stable while delivery evidence grows. Recipients,
 // and settlement metadata remain bounded by their schemas and the full state limit.
-export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
+const queueLimit = 200;
+const activeMessages = (messages: TeamMessage[]) => messages.filter(row => !awaitingRestoreReceipt(row));
+export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(activeMessages(team.messages).map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
   const { routineInputs: _inputs, deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, turnReports: _reports, ...value } = team;
@@ -51,6 +53,80 @@ export function pendingTeamMessage(message: TeamMessage): boolean {
   return message.status === 'queued' || unresolvedTeamDelivery(message);
 }
 
+// Cancellation fences even a stale claim from a Host that still dispatches the body it polled.
+// Keep the original ID available for late settlement without treating the input as active work.
+export const awaitingRestoreReceipt = (message: TeamMessage) => message.status === 'canceled' && message.error === RESTORE_DELIVERY_HOLD;
+// Old Hosts reject a Team with more than 200 messages. Every active input wins a slot.
+// The read endpoint carries remaining restore evidence separately, without a message body.
+export function deliveryView(messages: TeamMessage[]): TeamMessage[] {
+  if (messages.length <= queueLimit) return messages;
+  const spare = queueLimit - activeMessages(messages).length;
+  let held = 0;
+  return messages.filter(row => !awaitingRestoreReceipt(row) || ++held <= spare);
+}
+
+const keepInline = (message: TeamMessage) => pendingTeamMessage(message) || awaitingRestoreReceipt(message);
+
+/**
+ * An offline snapshot can already contain generated standing inputs or a self-review brief.
+ * Restrict the account section to live shared rows before the first Host poll. Never search
+ * ordinary messages for facts, and never change a private memory row with the same text.
+ */
+export function restoreSharedInputs(team: SavedTeam, shared: ReadonlyMap<string, string>): void {
+  if (!team.inbox && !team.task?.review) return;
+  const filter = (text: string, kind: 'standing' | 'update' | 'review') => {
+    let about = false, pastBase = false, mission = false;
+    return text.split('\n').flatMap(line => {
+      // User-authored style precedes the base instructions. Mission and private memory follow the shared list.
+      if (kind === 'standing' && line.startsWith('You are an assistant of Agent Remote Control.')) pastBase = true;
+      if (pastBase && line === 'Your mission:') mission = true;
+      if (mission) return [line];
+      if (kind === 'standing' ? line.startsWith('About the person you work for (shared by all your bots;') : line === 'About the person:') {
+        about = true;
+        return [line];
+      }
+      if (!about || line.startsWith('Time zone: ') || /^[+~] timezone · /.test(line)) return [line];
+      if (kind === 'update' && /^- (?:timezone|f[0-9a-f]{8})$/.test(line)) return [line];
+      const row = (kind === 'update' ? /^[+~] (f[0-9a-f]{8}) · (.*)$/ : /^- (f[0-9a-f]{8}) · (.*)$/).exec(line);
+      if (!row) { about = false; return [line]; }
+      if (shared.get(row[1]!) === row[2]) return [line];
+      // Preserve the update's withdrawal semantics without echoing the old value.
+      return kind === 'update' ? ['- ' + row[1]] : [];
+    }).join('\n');
+  };
+  let changed = false;
+  if (team.task?.review && team.status === 'active') {
+    const brief = filter(team.task.brief, 'review');
+    if (brief !== team.task.brief) { team.task.brief = brief; changed = true; }
+  }
+  for (const message of team.messages) {
+    if (!keepInline(message)) continue;
+    let text: string;
+    if (team.inbox) {
+      // A moved inbox keeps queued frames but loses its standing hashes.
+      if (!team.inbox.instructions && !team.inbox.told && !/^[0-9a-f]{64}$/.test(message.id)) continue;
+      if (message.from !== team.members[0]!.id || message.to !== message.from || message.priority || message.chain || message.ack) continue;
+      if (!message.text.startsWith('[Your standing instructions · ')) continue;
+      const frame = parseTaskInputs(message.text)?.[0];
+      if (frame?.kind !== 'standing') continue;
+      text = filter(message.text, frame.update ? 'update' : 'standing');
+    } else {
+      const frame = parseTaskInputs(message.text)?.[0];
+      if (frame?.kind !== 'brief' || frame.taskId !== team.id) continue;
+      text = filter(message.text, 'review');
+    }
+    if (text === message.text) continue;
+    // Even an unclaimed backup can predate an actual dispatch. Never create a new operation for it.
+    if (message.status === 'queued' || message.status === 'dispatching' || message.status === 'unknown') {
+      message.status = 'canceled';
+      message.error = RESTORE_DELIVERY_HOLD;
+    }
+    message.text = text;
+    changed = true;
+  }
+  if (changed) team.revision++;
+}
+
 /** The third element is the attachment list receipts of earlier builds hashed; it stays so their stored fingerprints still match. */
 export function deliveryFingerprint(input: { to: string; text: string }): string {
   return createHash('sha256').update(JSON.stringify([input.to, input.text, []])).digest('hex');
@@ -61,7 +137,7 @@ export function compactTeamDeliveries(team: SavedTeam, now: number): void {
   const receipts = new Map((team.deliveryReceipts ?? []).filter(receipt => unresolvedTeamDelivery(receipt) || receipt.settledAt + receiptLifetimeMs > now).map(receipt => [receipt.id, receipt]));
   const pending: TeamMessage[] = [];
   for (const message of team.messages) {
-    if (pendingTeamMessage(message)) { pending.push(message); continue; }
+    if (keepInline(message)) { pending.push(message); continue; }
     // A receipt keeps what proves the delivery; the chain was recorded on the member that took the message, and an acknowledgement's
     // wait for the next input ended when it was claimed, and so did a message's priority and its steer.
     const { text, chain: _chain, ack: _ack, priority: _priority, steer: _steer, ...result } = message;
@@ -121,7 +197,7 @@ export function teamStateBytes(teams: readonly SavedTeam[]): number {
  * left as it is, so a change copies and measures only the Teams it touches.
  */
 export function teamNeedsCompaction(team: SavedTeam, now: number): boolean {
-  if (team.messages.some(message => !pendingTeamMessage(message))) return true;
+  if (team.messages.some(message => !keepInline(message))) return true;
   const receipts = team.deliveryReceipts;
   if (!receipts) return false;
   return !receipts.length || receipts.some(receipt => !unresolvedTeamDelivery(receipt) && receipt.settledAt + receiptLifetimeMs <= now)
@@ -135,7 +211,17 @@ export function savedTeamProblem(value: unknown): string | undefined {
   const team = value as SavedTeam, visible = stripPrivateTeamEvidence(team);
   if (team.unresolvedReceipts !== undefined) return '/unresolvedReceipts: a saved Team keeps its receipts as deliveryReceipts';
   // The explanation is read only for a Team that fails the check, so a valid one is checked once.
-  if (!isTeam(visible)) return teamProblem(visible) ?? 'it is not a Team';
+  if (Array.isArray(visible.messages) && visible.messages.length > queueLimit) {
+    // Validate every stored row, including evidence outside the current Host view.
+    const rows = visible.messages;
+    if (rows.some(row => !row) || activeMessages(rows).length > queueLimit ||
+        new Set(rows.map(row => row.id)).size !== rows.length || teamBytes(team) > TEAM_RECORD_BYTES)
+      return '/messages: invalid delivery count, duplicate ID or oversized recovery record';
+    for (let i = 0; i < rows.length; i += queueLimit) {
+      const page = { ...visible, messages: rows.slice(i, i + queueLimit) };
+      if (!isTeam(page)) return teamProblem(page) ?? 'invalid recovery delivery';
+    }
+  } else if (!isTeam(visible)) return teamProblem(visible) ?? 'it is not a Team';
   const unnamed = visible.members.findIndex(member => member.creation === 'ready' && !member.nativeSessionId);
   if (unnamed >= 0) return `/members/${unnamed}: a ready member names its native session`;
   if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return '/subSessionApprovals: only a task keeps them, each valid';
@@ -179,7 +265,7 @@ export function invalidTeamError(value: unknown): Error {
 }
 
 export function assertTeamQueueCapacity(team: Team, message: TeamMessage): void {
-  if (team.messages.length >= 200 || teamMessageBudgetBytes({ ...team, messages: [...team.messages, message] }) > 128 * 1024) {
+  if (activeMessages(team.messages).length >= queueLimit || teamMessageBudgetBytes({ ...team, messages: [...team.messages, message] }) > 128 * 1024) {
     throw new Error('Team communication capacity reached. Wait for pending deliveries to settle.');
   }
 }

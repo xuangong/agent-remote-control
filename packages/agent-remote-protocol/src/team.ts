@@ -61,6 +61,8 @@ export const BotStop = Type.Object({ at: Type.Number(), by: Type.String({ minLen
   requested: Type.Object({ turns: stopCount, subSessions: stopCount, messages: stopCount, runs: stopCount, seats: stopCount }, object),
   confirmed: Type.Object({ seats: stopCount, turns: stopCount, tasks: stopCount }, object) }, object);
 export type BotStop = Static<typeof BotStop>;
+/** A canceled delivery with this error is retained for receipt reconciliation after backup recovery. */
+export const RESTORE_DELIVERY_HOLD = 'Restore canceled delivery pending receipt verification.';
 export const TeamMessage = Type.Object({ id, from: id, to: id, text,
   status: enumOf('queued', 'dispatching', 'accepted', 'rejected', 'unknown', 'canceled'),
   resolvedTarget: Type.Optional(NativeSessionRef), acceptance: Type.Optional(withFallback(enumOf('started', 'queued', 'handled'), 'queued')), createdAt: Type.Number(), error: Type.Optional(short),

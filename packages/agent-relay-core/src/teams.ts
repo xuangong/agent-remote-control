@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
-import { compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
+import { quarantinedTeam } from './team-quarantine.js';
+import { awaitingRestoreReceipt, deliveryView, compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { freeze } from 'immer';
 import { randomUUID } from 'node:crypto';
 import { committed, plain } from './drafts.js';
@@ -158,7 +159,7 @@ export class TeamBroker {
           settings: () => this.unattended.settings(),
           prompt: (inbox, lastAt) => {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
-            return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
+            return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: this.library.sharedTiers().profile, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() || routine.id === 'communication' || routine.id === 'delegations' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
@@ -220,7 +221,8 @@ export class TeamBroker {
     const saved = plain(source);
     let base = Object.isFrozen(saved) ? this.projections.get(saved) : undefined;
     if (!base) {
-      const team: Team = structuredClone(stripPrivateTeamEvidence(saved));
+      const visible = stripPrivateTeamEvidence(saved);
+      const team: Team = structuredClone({ ...visible, messages: deliveryView(visible.messages) });
       if (team.task) team.task.subSessionId = subSessionId(team.id);
       const unresolved = (saved.deliveryReceipts ?? []).flatMap(receipt => {
         if (receipt.status !== 'accepted' || receipt.acceptance !== undefined) return [];
@@ -432,8 +434,13 @@ export class TeamBroker {
     }
     if (action.action === 'style_set') { await this.library.setStyle(action.style); await this.libraryChanged(); return { style: this.library.view().style ?? '' }; }
     if (action.action === 'review_undo') return (this.reviews ?? fail(unavailableAssistants)).undo(action.botId, action.entry);
-    if (action.action === 'about_forget') { await this.library.forget(action.fact); await this.libraryChanged(); return { about: this.library.view().about }; }
-    if (action.action === 'about_set') { await this.library.setAbout(action.about); await this.libraryChanged(); return { about: this.library.view().about }; }
+    if (action.action === 'about_decide') {
+      await this.library.decide(action.proposal, action.decision, action.version);
+      if (action.decision === 'approve') await this.libraryChanged();
+      return { decision: action.decision };
+    }
+    if (action.action === 'about_forget') { await this.library.forget(action.fact, action.version); await this.libraryChanged(); return { about: this.library.view().about }; }
+    if (action.action === 'about_set') { await this.library.setAbout(action.about, action.version); await this.libraryChanged(); return { about: this.library.view().about }; }
     if (action.action === 'skill_save') { const result = await this.library.saveSkill(undefined, action, undefined, true); await this.libraryChanged(); return result; }
     if (action.action === 'skill_delete') { await this.library.deleteSkill(action.name); await this.libraryChanged(); return { name: action.name }; }
     if (action.action === 'skill_restore') { const result = await this.library.restoreSkill(action.name, action.version); await this.libraryChanged(); return result; }
@@ -667,7 +674,9 @@ export class TeamBroker {
   private async hostCallOnce(hostId: string, call: TeamHostCall, assertCurrent: () => void): Promise<unknown> {
     assertCurrent();
     // A Controller that does not run tasks never sees them.
-    const visible = (team: SavedTeam) => (!team.task || this.ports.tasks?.capable(hostId) === true)
+    // Quarantined records retain their exact bytes. They could not pass the restore filter.
+    const visible = (team: SavedTeam) => !((call.action === 'poll' || call.action === 'claim') && (team.inbox || team.task?.review) && quarantinedTeam(team))
+      && (!team.task || this.ports.tasks?.capable(hostId) === true)
       && (!team.link && !team.room && !team.inbox && !team.ask || this.ports.assistants?.capable(hostId) === true);
     // Every Host polls every few seconds; ending retired bots' sub-sessions is account-wide work, so it runs at most once a minute.
     if (call.action === 'poll' && this.ports.now() - this.retiredCheckedAt >= RETIRED_CHECK_MS) {
@@ -775,9 +784,12 @@ export class TeamBroker {
     if (call.action === 'read_page') return (this.bots ?? fail(unavailableAssistants)).readPage(hostId, call);
     if (call.action === 'remember') return (this.bots ?? fail(unavailableAssistants)).remember(hostId, call);
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
-    if (call.action === 'recall') return (this.bots ?? fail(unavailableAssistants)).recall(hostId, call, this.library.tiers());
-    if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace, undefined, call.tier ?? 'note', call.days); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
-    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
+    if (call.action === 'recall') return (this.bots ?? fail(unavailableAssistants)).recall(hostId, call, this.library.sharedTiers());
+    if (call.action === 'remember_about_person' || call.action === 'forget_about_person') {
+      const bot = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner);
+      return this.library.propose(bot, call.action === 'forget_about_person' ? { fact: call.fact }
+        : { text: call.text, tier: call.tier ?? 'note', replace: call.replace, days: call.days });
+    }
     if (call.action === 'list_skills') { const bots = this.bots ?? fail(unavailableAssistants); if (!bots.reviewCaller(hostId, call.owner)) bots.standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
     if (call.action === 'wake_main') { const caller = (this.bots ?? fail(unavailableAssistants)).triageCaller(hostId, call.owner) ?? fail('Only a work triage or an event run wakes the main session.'); return this.work!.wake(caller.bot, routineRunChain(caller.team)!, call.reason, call.text); }
     if (call.action === 'record_review') return (this.reviews ?? fail(unavailableAssistants)).record(hostId, call);
@@ -805,7 +817,18 @@ export class TeamBroker {
       const team = find(teams, call.teamId), self = member(team, call.memberId), now = this.ports.now();
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
       if (!visible(team)) fail(tasksUpgrade);
-      if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
+      if (call.action === 'read') {
+        const saved = plain(team), view = this.project(hostView(saved));
+        const receipts = saved.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [];
+        if (view.messages.length < saved.messages.length) {
+          const shown = new Set(view.messages.map(row => row.id));
+          for (const message of saved.messages) if (!shown.has(message.id) && awaitingRestoreReceipt(message)) {
+            const { text: _body, ...row } = message;
+            receipts.push(row);
+          }
+        }
+        return { ...view, receipts };
+      }
       if (call.action === 'presence') {
         const status = applyPresence(team, self, call, now);
         if (team.inbox && call.activity === 'idle') recordPausedRefusals(team, teams, now);
@@ -821,6 +844,17 @@ export class TeamBroker {
           if (receipt!.status !== call.outcome) fail('Message is already settled.');
           const { fingerprint: _hash, settledAt: _time, ...result } = receipt!;
           return result;
+        }
+        if (awaitingRestoreReceipt(message)) {
+          if (call.action === 'claim') return fail('Restore canceled this delivery. Reconcile the original receipt.');
+          // A queued snapshot has no binding yet. Only the current recipient may prove a later effect.
+          const target = message.resolvedTarget ?? this.resolveRecipientFromAnchor(self);
+          if (!call.resolvedTarget || nativeSessionRefKey(call.resolvedTarget) !== nativeSessionRefKey(target)) fail('Team receipt recipient changed.');
+          if (call.outcome !== 'rejected' && !(call.outcome === 'accepted' && (call.acceptance === 'started' || call.acceptance === 'handled'))) {
+            return fail('Restore requires a final receipt.');
+          }
+          message.resolvedTarget ??= structuredClone(target);
+          message.status = 'unknown'; // Continue through normal settlement in this same transaction.
         }
         if (call.action === 'claim') {
           active(team);

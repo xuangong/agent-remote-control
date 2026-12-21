@@ -5,6 +5,13 @@ const bot = 'b_' + '1'.repeat(32);
 const reply = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
 
 describe('the person\'s board edit through the audit route', () => {
+  it('reads pending suggestions in a library view that also carries the account time zone', async () => {
+    const library = { timeZone: 'Europe/Berlin', about: [], skills: [], aboutVersion: 3,
+      aboutProposals: [{ op: 'add', id: 'p' + 'a'.repeat(32), at: 1, botId: bot, by: 'Map', text: 'Use miles.', tier: 'profile' }] };
+    const client = new RemoteChainClient('https://relay.test/', reply({ chains: [], names: {}, paused: [], thresholds: {}, library }) as never);
+    expect((await client.list()).library).toEqual(library);
+  });
+
   it('posts the edit as an update_board action for the bot and returns what a stale edit overwrote', async () => {
     let sent: { url: string; body: unknown } | undefined;
     const client = new RemoteChainClient('https://relay.test/', (async (url: URL, init: RequestInit) => {

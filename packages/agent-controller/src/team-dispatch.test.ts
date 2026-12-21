@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
 
-async function fixture(options: { observe?: boolean; resident?: () => boolean; workspace?: (directory: string) => string | undefined; poll?: (teams: unknown[]) => unknown[]; teamDeltas?: true } = {}) {
+async function fixture(options: { observe?: boolean; resident?: () => boolean; workspace?: (directory: string) => string | undefined; claim?: (message: TeamMessage) => unknown; poll?: (teams: unknown[]) => unknown[]; teamDeltas?: true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'team-dispatch-')), cache = createOperationCache();
   const ref = (nativeSessionId: string): NativeSessionRef => ({ controllerId: 'controller', providerId: 'fixture', nativeSessionId });
   const payload: AgentSnapshotPayload = {
@@ -60,6 +60,7 @@ async function fixture(options: { observe?: boolean; resident?: () => boolean; w
     if (call.action === 'claim' && refusal && state.some(team => team.messages.some(item => item.id === call.messageId && item.status === 'dispatching'))) throw new TeamRequestRefused(409, refusal);
     const value = await broker.hostCall('host', call);
     if (call.action === 'claim' && lostClaimAnswers > 0) { lostClaimAnswers--; throw new Error('Team request timed out; query its operation before retrying.'); }
+    if (call.action === 'claim' && options.claim) return options.claim(value as TeamMessage);
     if (call.action === 'poll') polls.push({ ...(call.cursor !== undefined ? { cursor: call.cursor } : {}), answer: value });
     return call.action === 'poll' && options.poll ? options.poll(value as unknown[]) : value;
   };
@@ -208,6 +209,141 @@ it('polls with the cursor of the Relay\'s last answer and delivers from the Team
     expect(context.deliveries).toHaveLength(1);
   } finally { await context.close(); }
 }, 5000);
+
+it.each([{ id: 'other' }, { text: undefined }, { to: 'other' }, { status: 'canceled' }])('holds a mixed-version claim with inconsistent evidence %o without losing its neighbor', async patch => {
+  const c = await fixture({ claim: row => row.id === 'task' ? { ...row, ...patch } : row });
+  try {
+    c.teams()[0]!.messages.push({ ...c.message, id: 'ordinary', text: 'Ordinary.' });
+    await c.runtime.tick();
+    expect(c.deliveries.map(row => row.text)).toEqual(['Ordinary.']);
+    expect((await c.read()).receipts.find(row => row.id === c.message.id)).toMatchObject({ status: 'rejected' });
+  } finally { await c.close(); }
+});
+
+it('clears a lost claim for a restored delivery on an idle seat without starting the session', async () => {
+  const c = await fixture({ observe: true });
+  try {
+    c.loseClaimAnswers(1);
+    await c.runtime.tick();
+    expect(c.runtime.hasUnsettledRecipient(c.recipient)).toBe(true);
+    const team = c.teams()[0]!;
+    team.members[0]!.activity = 'idle';
+    Object.assign(team.messages[0]!, { status: 'canceled', error: 'Restore canceled delivery pending receipt verification.' });
+    c.acquired.length = 0;
+    const runtime = await c.restart();
+    await runtime.tick();
+    expect(runtime.hasUnsettledRecipient(c.recipient)).toBe(false);
+    expect(c.acquired).toEqual([]);
+    expect(c.deliveries).toEqual([]);
+  } finally { await c.close(); }
+});
+
+it('isolates a restored delivery with an unknown local effect without blocking maintenance or clearing the succession fence', async () => {
+  const c = await fixture();
+  try {
+    c.blockSettlements(true);
+    await c.runtime.tick();
+    await c.runtime.close();
+    const path = join(c.directory, 'seats.json');
+    const seats = JSON.parse(await readFile(path, 'utf8'));
+    seats[0].receipts[c.message.id].status = 'dispatching';
+    delete seats[0].receipts[c.message.id].acceptance;
+    await writeFile(path, JSON.stringify(seats));
+    const team = c.teams()[0]!;
+    Object.assign(team.messages[0]!, { status: 'canceled', error: 'Restore canceled delivery pending receipt verification.' });
+    team.messages.push({ ...c.message, id: 'ordinary', text: 'Ordinary.' });
+    c.blockSettlements(false);
+    const runtime = await c.restart();
+    await runtime.tick();
+    expect(c.deliveries.map(row => row.text)).toEqual([c.message.text, 'Ordinary.']);
+    expect(runtime.hasUnsettledRecipient(c.recipient)).toBe(true);
+    expect(runtime.maintenanceStatus().seats[0]?.unsettled).toBe(false);
+    expect((await c.read()).messages.find(row => row.id === c.message.id)?.status).toBe('canceled');
+    const restored = await c.restart();
+    await restored.tick();
+    expect(restored.maintenanceStatus().seats[0]?.unsettled).toBe(false);
+    expect(c.deliveries).toHaveLength(2);
+  } finally { await c.close(); }
+});
+
+it('reconciles restore overflow when all 200 poll entries belong to active messages', async () => {
+  const c = await fixture();
+  try {
+    c.blockSettlements(true);
+    await c.runtime.tick();
+    c.blockSettlements(false);
+    const team = c.teams()[0]!;
+    Object.assign(team.messages[0]!, { status: 'canceled', error: 'Restore canceled delivery pending receipt verification.' });
+    for (let i = 0; i < 200; i++) team.messages.push({ ...c.message, id: 'active-' + i });
+    c.payload.status = 'waiting';
+    c.payload.pendingInteractions = [structuredClone(pendingApproval)];
+    const runtime = await c.restart();
+    await runtime.tick();
+    const result = await c.read();
+    expect(result.messages).toHaveLength(200);
+    expect(result.messages.every(item => item.status === 'queued')).toBe(true);
+    expect(result.receipts.find(item => item.id === c.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
+    expect(c.deliveries).toHaveLength(1);
+  } finally { await c.close(); }
+});
+
+it('fences a mixed-version Host reclaiming a stale poll after recovery and still delivers ordinary input', async () => {
+  const c = await fixture({ poll: teams => {
+    const copy = structuredClone(teams) as Team[];
+    const row = copy[0]!.messages.find(item => item.id === 'task');
+    if (row?.status === 'canceled') Object.assign(row, { status: 'dispatching', text: 'Stale poll.' });
+    return copy;
+  } });
+  try {
+    c.loseClaimAnswers(1);
+    await c.runtime.tick();
+    const team = c.teams()[0]!;
+    Object.assign(team.messages[0]!, { status: 'canceled', error: 'Restore canceled delivery pending receipt verification.' });
+    team.messages.push({ ...c.message, id: 'ordinary', text: 'Ordinary.' });
+    const runtime = await c.restart();
+    await runtime.tick();
+    await runtime.tick();
+    expect(c.deliveries.map(row => row.text)).toEqual(['Ordinary.']);
+    expect((await c.read()).messages.find(row => row.id === c.message.id)?.status).toBe('canceled');
+  } finally { await c.close(); }
+});
+
+it('uses the verified claim body after a lost answer and restart with a stale poll', async () => {
+  const c = await fixture({ poll: teams => {
+    const copy = structuredClone(teams) as Team[];
+    for (const row of copy[0]!.messages) row.text = 'Stale poll.';
+    return copy;
+  } });
+  try {
+    c.loseClaimAnswers(1);
+    await c.runtime.tick();
+    const runtime = await c.restart();
+    await runtime.tick();
+    await runtime.tick();
+    expect(c.deliveries.map(row => row.text)).toEqual([c.message.text]);
+    const seats = JSON.parse(await readFile(join(c.directory, 'seats.json'), 'utf8'));
+    expect(seats[0].receipts[c.message.id].text).toBe(c.message.text);
+  } finally { await c.close(); }
+});
+
+it('settles a post-backup receipt across repeated restores without replay or blocking ordinary input', async () => {
+  const c = await fixture();
+  try {
+    const backup = { ...c.message, status: 'canceled' as const, text: 'Filtered input.', error: 'Restore canceled delivery pending receipt verification.' };
+    c.blockSettlements(true);
+    await c.runtime.tick();
+    c.blockSettlements(false);
+    for (let i = 0; i < 2; i++) {
+      const team = c.teams()[0]!;
+      delete team.deliveryReceipts;
+      team.messages = [{ ...backup }, { ...c.message, id: 'ordinary' + i, text: 'Ordinary ' + i }];
+      const runtime = await c.restart();
+      await runtime.tick();
+      expect((await c.read()).receipts.find(row => row.id === backup.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
+    }
+    expect(c.deliveries.map(row => row.text)).toEqual([c.message.text, 'Ordinary 0', 'Ordinary 1']);
+  } finally { await c.close(); }
+});
 
 it('claims a message again when the answer to its claim was lost, and delivers it once (item 128)', async () => {
   const context = await fixture();
@@ -438,7 +574,7 @@ it.each([false, true])('retries the same native receipt after restart only with 
     const reports: TeamHostCall[] = [];
     const start = () => new TeamRuntime(c.directory, access, async call => {
       if (call.action === 'poll') return [{ ...team, ...(supported ? { routineReports: true } : {}), messages: delivered ? [] : [message] }];
-      if (call.action === 'claim') return { ...message, routineInputId: call.routineInputId, resolvedTarget: target };
+      if (call.action === 'claim') return { ...message, status: 'dispatching', routineInputId: call.routineInputId, resolvedTarget: target };
       if (call.action === 'settle') delivered = true;
       if (call.action === 'routine_ack') {
         if (++cleanups === 1) throw new Error('lost cleanup reply');

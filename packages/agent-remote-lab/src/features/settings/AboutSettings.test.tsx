@@ -25,6 +25,41 @@ describe('Settings > About you', () => {
     expect(container.textContent).toContain('Time zone: Europe/Berlin');
   });
 
+  it('shares only the selected review proposal as a new person-authored fact', async () => {
+    const initial = view([{ id: 'f00000001', text: 'Use a map.', by: 'Map' }, { id: 'f00000002', text: 'Use metric.', by: 'Map' }]);
+    for (const fact of initial.library!.about) fact.via = 'review';
+    const s = setup(initial);
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(container.textContent).toContain('Map · Older entry · Verify scope before sharing');
+    expect(container.querySelectorAll('li input[readonly]')).toHaveLength(2);
+    await click([...container.querySelectorAll('li button')].filter(button => button.textContent === 'Share with all assistants')[1]);
+    expect(s.acted).toEqual([{ action: 'about_set', version: 0, about: [{ id: 'f00000001', text: 'Use a map.' }, { text: 'Use metric.' }] }]);
+  });
+
+  it('shows the before and after, and sends only an explicit decision, the proposal ID and the displayed version', async () => {
+    const initial = view([{ id: 'f00000001', text: 'Use metric.' }]);
+    const base = { id: 'p' + '1'.repeat(32), botId: 'b_' + '1'.repeat(32), by: 'Map', at: 2 };
+    const target = { id: 'f00000001', text: 'Use metric.', tier: 'profile' as const };
+    initial.library!.aboutVersion = 7;
+    initial.library!.aboutProposals = [
+      { ...base, op: 'replace', target, tier: 'note', days: 3, text: 'Use miles.' },
+      { ...base, op: 'remove', id: 'p' + '2'.repeat(32), target },
+    ];
+    const s = setup(initial);
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(container.textContent).toContain('Standing instructions · Use metric.');
+    expect(container.textContent).toContain('Note for 3 days · Use miles.');
+    expect(s.acted).toEqual([]);
+    await click([...container.querySelectorAll('li button')].find(button => button.textContent === 'Replace for all assistants'));
+    await click([...container.querySelectorAll('li button')].filter(button => button.textContent === 'Dismiss')[1]);
+    expect(s.acted).toEqual([
+      { action: 'about_decide', proposal: base.id, decision: 'approve', version: 7 },
+      { action: 'about_decide', proposal: 'p' + '2'.repeat(32), decision: 'dismiss', version: 7 },
+    ]);
+  });
+
   it('adds, edits and removes a fact by sending the whole list, keeping the ids of the others', async () => {
     const s = setup(view([{ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief' }]));
     const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
@@ -35,9 +70,9 @@ describe('Settings > About you', () => {
     await blur(container.querySelector('li input') as HTMLInputElement);
     await click([...container.querySelectorAll('li button')].find(button => button.textContent === 'Remove'));
     expect(s.acted).toEqual([
-      { action: 'about_set', about: [{ id: 'f00000001', text: 'Prefers short answers.' }, { text: 'Replies in Chinese.' }] },
-      { action: 'about_set', about: [{ id: 'f00000001', text: 'Prefers one-line answers.' }] },
-      { action: 'about_set', about: [] },
+      { action: 'about_set', version: 0, about: [{ id: 'f00000001', text: 'Prefers short answers.' }, { text: 'Replies in Chinese.' }] },
+      { action: 'about_set', version: 0, about: [{ id: 'f00000001', text: 'Prefers one-line answers.' }] },
+      { action: 'about_set', version: 0, about: [] },
     ]);
   });
 
@@ -54,7 +89,7 @@ describe('Settings > About you', () => {
     expect(rows.map(row => row.textContent)).toEqual([expect.stringContaining('Travels this week.'), expect.stringContaining('Moved to Berlin in 2025.')]);
     expect(rows[0]!.textContent).toContain('Added by Chief');
     await click([...rows[1]!.querySelectorAll('button')].find(button => button.textContent === 'Remove'));
-    expect(s.acted).toEqual([{ action: 'about_forget', fact: 'f00000003' }]);
+    expect(s.acted).toEqual([{ action: 'about_forget', version: 0, fact: 'f00000003' }]);
   });
 
   it('says when the time zone is not set, and when nothing is known yet', async () => {

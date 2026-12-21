@@ -80,6 +80,7 @@ export function ReviewCard({ review }: { review: ReviewChoice }) {
             {entry.before && entry.kind !== 'skill' ? <small>{t('library.review.was', { text: entry.before })}</small> : null}
             <small>{t('library.review.ran', { when: when(entry.at) })}</small></span>
           {entry.undone ? <small>{t('library.review.undone')}</small>
+            : entry.kind === 'about' && !entry.id?.startsWith('p') ? <small>{t('library.about.legacy')}</small>
             : <Button size="small" disabled={busy} onClick={() => void run(async () => { if (!await review.undo(index)) setNote(t('library.review.changedSince')); })}>{t(entry.kind === 'skill' && entry.op === 'replace' ? 'library.review.restore' : 'library.review.undo')}</Button>}
         </li>)}</DetailsRows>
     </> : null}

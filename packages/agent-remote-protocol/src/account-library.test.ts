@@ -21,6 +21,27 @@ describe('the account library', () => {
     for (const action of fixture.actions.invalid) expect(isChainAction(action)).toBe(false);
   });
 
+  it('accepts historical state and rejects ambiguous pending requests and forged owner actions', () => {
+    const pending = { op: 'add', id: 'p' + '1'.repeat(32), at: 1, botId: 'b_' + '1'.repeat(32), by: 'Map', text: 'Use miles.', tier: 'profile' };
+    expect(isAccountLibrary({ about: fixture.about.valid, skills: [] })).toBe(true);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [pending] })).toBe(true);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [pending, pending] })).toBe(false);
+    expect(isAccountLibrary({ about: [], skills: [], aboutProposals: [{ ...pending, op: 'replace' }] })).toBe(false);
+    expect(isChainAction({ action: 'about_decide', proposal: pending.id, decision: 'approve', version: 0, text: 'Unseen text' })).toBe(false);
+    expect(isTeamHostCall({ ...fixture.calls.valid[0], approved: true })).toBe(false);
+  });
+
+  it('refuses receipts ahead of the snapshot, out of order, replayed or still pending', () => {
+    const receipt = { op: 'add', proposal: 'p' + '1'.repeat(32), botId: 'b_' + '1'.repeat(32), fact: 'f00000001', version: 1, at: 2 };
+    const later = { ...receipt, proposal: 'p' + '2'.repeat(32), version: 3 };
+    const library = { ...emptyLibrary(), aboutVersion: 3, aboutApprovals: [receipt, later] };
+    expect(isAccountLibrary(library)).toBe(true);
+    expect(isAccountLibrary({ ...library, aboutVersion: 2 })).toBe(false);
+    expect(isAccountLibrary({ ...library, aboutApprovals: [later, receipt] })).toBe(false);
+    expect(isAccountLibrary({ ...library, aboutApprovals: [receipt, { ...receipt, version: 2 }] })).toBe(false);
+    expect(isAccountLibrary({ ...library, aboutProposals: [{ id: receipt.proposal, at: 1, by: 'Map', botId: receipt.botId, op: 'add', text: 'Earlier.', tier: 'profile' }] })).toBe(false);
+  });
+
   it('holds at most 30 facts, unique skill names, safe file paths and 1 MB of skills, and never the Controller\'s own name', () => {
     expect(isAccountLibrary(emptyLibrary())).toBe(true);
     const facts = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `f${index.toString(16).padStart(8, '0')}`, text: 'x', at: 1 }));

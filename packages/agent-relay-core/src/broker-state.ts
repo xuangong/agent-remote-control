@@ -1,5 +1,5 @@
 import { validTeamHolds, type TeamHold } from './team-maintenance.js';
-import { isAccountLibrary, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
+import { isAccountLibrary, needsAboutVersion, type AccountLibrary, isBotChain, isChainThresholds, isUnattendedState, CHAIN_LIMIT, type BotChain, type ChainThresholds, type UnattendedState } from '@orchardworks/agent-remote-protocol';
 import { freeze } from 'immer';
 import { BrokerError, type Binding, type DeviceCredential, type Host, type RemoteHostBrokerState, type HostBrokerOptions } from './broker-types.js';
 import { HostSharing } from './host-sharing.js';
@@ -8,7 +8,7 @@ import type { HostPreviewState } from './host-previews.js';
 import type { SavedPairingKey } from './pairing-keys.js';
 import { migrateBrokerAssociations, type BrokerAssociationState } from './succession-associations.js';
 import { isSuccessionCapacityError } from './succession-capacity.js';
-import { compactTeamDeliveries, savedTeamProblem, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
+import { compactTeamDeliveries, restoreSharedInputs, savedTeamProblem, TEAM_RECORD_BYTES, trimTeamDeliveryReceipts, validSavedTeam, type SavedTeam } from './team-delivery.js';
 import { quarantineTeam } from './team-quarantine.js';
 
 /**
@@ -105,6 +105,8 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   if (unattended && !isUnattendedState(unattended)) throw new Error('Invalid saved unattended state.');
   const library = initialState?.library && structuredClone(initialState.library);
   if (library && !isAccountLibrary(library)) throw new Error('Invalid saved library.');
+  // Mark snapshots with quarantined historical facts so older strict readers cannot redistribute them.
+  if (library && needsAboutVersion(library)) library.aboutVersion = 0;
   const savedTeams: SavedTeam[] = structuredClone(initialState?.teams ?? []);
   // The work items of an earlier Relay are not carried over to boards.
   for (const team of savedTeams) if (team.inbox) delete (team.inbox as { work?: unknown }).work;
@@ -113,7 +115,12 @@ export function createBrokerState(options: BrokerStateOptions): BrokerState {
   // A Team this Relay holds invalid is kept as stored (`team-quarantine.ts`): it blocks only writes to itself, not the account's state.
   const kept = new Set<SavedTeam>();
   for (const team of savedTeams) if (!validSavedTeam(team)) { if (!quarantineTeam(team, savedTeamProblem(team))) throw new Error('Invalid saved Teams.'); kept.add(team); }
-  for (const team of savedTeams) if (!kept.has(team)) { compactTeamDeliveries(team, now()); trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES); }
+  const shared = new Map(library?.about.filter(item => !item.via).map(item => [item.id, item.text.replace(/\s+/g, ' ')]));
+  for (const team of savedTeams) if (!kept.has(team)) {
+    compactTeamDeliveries(team, now());
+    restoreSharedInputs(team, shared);
+    trimTeamDeliveryReceipts(team, TEAM_RECORD_BYTES);
+  }
 
   let committedState = initialState;
   let unavailable = false;

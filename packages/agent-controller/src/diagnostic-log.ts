@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
@@ -32,6 +33,7 @@ export interface DiagnosticLogOptions {
   maxLineBytes?: number;
   cleanupIntervalMs?: number;
   sink?: (line: string) => void;
+  restrictPrivateFile?: (path: string) => void;
 }
 
 export function boundedDiagnosticLine(
@@ -59,22 +61,73 @@ export function boundedDiagnosticLine(
   return `${retained.join('')}${marker}\n`;
 }
 
+// Single standard Windows security API commit (SetAccessControl -> Win32 SetNamedSecurityInfoW with
+// DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION) followed by RawSecurityDescriptor
+// post-verification. Never calls icacls /reset or multi-command mutations.
+const ATOMIC_WINDOWS_ACL_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  '$p = $env:ARC_PRIVATE_FILE',
+  '$u = [Security.Principal.WindowsIdentity]::GetCurrent().User',
+  '$sys = New-Object Security.Principal.SecurityIdentifier("S-1-5-18")',
+  '$adm = New-Object Security.Principal.SecurityIdentifier("S-1-5-32-544")',
+  '$acl = New-Object Security.AccessControl.FileSecurity',
+  '$acl.SetAccessRuleProtection($true, $false)',
+  '$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($u, "FullControl", "Allow")))',
+  '$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sys, "FullControl", "Allow")))',
+  '$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($adm, "FullControl", "Allow")))',
+  '[IO.File]::SetAccessControl($p, $acl)',
+  '$cur = [IO.File]::GetAccessControl($p)',
+  '$raw = New-Object Security.AccessControl.RawSecurityDescriptor($cur.GetSecurityDescriptorBinaryForm(), 0)',
+  '$flags = [int]$raw.ControlFlags',
+  '$hasDacl = ($null -ne $raw.DiscretionaryAcl) -and (($flags -band [int][Security.AccessControl.ControlFlags]::DiscretionaryAclPresent) -ne 0)',
+  '$protected = (($flags -band [int][Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -ne 0)',
+  'if (-not $hasDacl -or -not $protected -or -not $cur.AreAccessRulesCanonical -or $raw.DiscretionaryAcl.Count -eq 0) { throw "DACL verification failed." }',
+  '$allowed = @($u.Value, "S-1-5-18", "S-1-5-32-544")',
+  'foreach ($ace in $raw.DiscretionaryAcl) {',
+  '  if (-not ($ace -is [Security.AccessControl.CommonAce]) -or $ace.IsCallback -or $ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or ($allowed -notcontains $ace.SecurityIdentifier.Value)) { throw "Unexpected ACE after SetAccessControl." }',
+  '}',
+  'Write-Output "OK"',
+].join('\n');
+
+/**
+ * Replaces a Windows file's DACL in a single Win32 SetNamedSecurityInfoW commit via .NET FileSecurity
+ * (protected DACL granting Full Control only to SYSTEM, Administrators, and the current user) and
+ * post-verifies the resulting RawSecurityDescriptor.
+ */
+export function restrictWindowsPrivateFile(path: string): void {
+  if (process.platform !== 'win32') return;
+  const systemRoot = process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows';
+  const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const encoded = Buffer.from(ATOMIC_WINDOWS_ACL_SCRIPT, 'utf16le').toString('base64');
+  const stdout = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+    timeout: 10000,
+    env: { SystemRoot: systemRoot, SYSTEMROOT: systemRoot, ARC_PRIVATE_FILE: path },
+  });
+  if (stdout.trim() !== 'OK') {
+    throw new Error('Failed to verify protected Windows NTFS ACL.');
+  }
+}
+
 export function createDiagnosticLog(options: DiagnosticLogOptions): DiagnosticLog {
   const maxBytes = positiveInteger(options.maxBytes ?? DEFAULT_DIAGNOSTIC_LOG_MAX_BYTES, 'Diagnostic log byte limit');
   const archiveCount = nonNegativeInteger(options.archiveCount ?? DEFAULT_DIAGNOSTIC_LOG_ARCHIVES, 'Diagnostic archive count');
   const maxLineBytes = Math.min(maxBytes, positiveInteger(options.maxLineBytes ?? DEFAULT_DIAGNOSTIC_LINE_MAX_BYTES, 'Diagnostic line byte limit'));
   const cleanupIntervalMs = positiveInteger(options.cleanupIntervalMs ?? DEFAULT_CLEANUP_INTERVAL_MS, 'Diagnostic cleanup interval');
   const sink = options.sink ?? ((line: string) => { process.stderr.write(line); });
+  const restrict = options.restrictPrivateFile ?? restrictWindowsPrivateFile;
+  const hardenedArchives = new Set<string>();
   let disposed = false;
-
-  ensurePrivateFile(options.path);
+  let protectedFile = regularFile(options.path) ? ensurePrivateFile(options.path, restrict) : false;
 
   const cleanupNow = (): void => {
     if (disposed) return;
-    boundArchives(options.path, archiveCount, maxBytes);
+    boundArchives(options.path, archiveCount, maxBytes, restrict, hardenedArchives);
     try {
       chmodSync(options.path, 0o600);
-      if (statSync(options.path).size > maxBytes) rotateActive(options.path, archiveCount, maxBytes);
+      if (statSync(options.path).size > maxBytes) rotateActive(options.path, archiveCount, maxBytes, restrict, hardenedArchives);
     } catch {
       // Diagnostic cleanup cannot safely report to the file it is trying to bound.
     }
@@ -88,11 +141,16 @@ export function createDiagnosticLog(options: DiagnosticLogOptions): DiagnosticLo
     write(line, secrets = []) {
       if (disposed) return;
       const output = boundedDiagnosticLine(line, secrets, maxLineBytes);
+      let exists = true;
       try {
         if (statSync(options.path).size > maxBytes) cleanupNow();
       } catch {
-        ensurePrivateFile(options.path);
+        exists = false;
       }
+      if (!exists || !protectedFile) {
+        protectedFile = ensurePrivateFile(options.path, restrict);
+      }
+      if (!protectedFile) return;
       try { sink(output); } catch { /* A diagnostic sink failure must not destabilize the daemon. */ }
     },
     cleanupNow,
@@ -104,19 +162,27 @@ export function createDiagnosticLog(options: DiagnosticLogOptions): DiagnosticLo
   };
 }
 
-function ensurePrivateFile(path: string): void {
+function ensurePrivateFile(path: string, restrict: (path: string) => void): boolean {
   let descriptor: number | undefined;
   try {
     descriptor = openSync(path, 'a', 0o600);
     chmodSync(path, 0o600);
+    restrict(path);
+    return true;
   } catch {
-    // Startup will report the original failure through its inherited descriptor.
+    return false;
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
   }
 }
 
-function boundArchives(path: string, archiveCount: number, maxBytes: number): void {
+function boundArchives(
+  path: string,
+  archiveCount: number,
+  maxBytes: number,
+  restrict: (path: string) => void,
+  hardenedArchives: Set<string>,
+): void {
   const directory = dirname(path);
   const prefix = `${basename(path)}.`;
   let entries: string[];
@@ -130,25 +196,37 @@ function boundArchives(path: string, archiveCount: number, maxBytes: number): vo
     if (!regularFile(archive)) continue;
     if (index < 1 || index > archiveCount) {
       try { unlinkSync(archive); } catch { /* Cleanup retries on the next interval. */ }
+      hardenedArchives.delete(archive);
       continue;
     }
-    boundFileTail(archive, maxBytes);
+    boundFileTail(archive, maxBytes, restrict, hardenedArchives);
   }
 }
 
-function rotateActive(path: string, archiveCount: number, maxBytes: number): void {
+function rotateActive(
+  path: string,
+  archiveCount: number,
+  maxBytes: number,
+  restrict: (path: string) => void,
+  hardenedArchives: Set<string>,
+): void {
   let tail: Buffer | undefined;
   try { tail = readTail(path, maxBytes); } catch { /* Active truncation may still succeed. */ }
 
   if (tail && archiveCount > 0) {
-    shiftArchives(path, archiveCount);
+    shiftArchives(path, archiveCount, hardenedArchives);
+    const archive = `${path}.1`;
     let descriptor: number | undefined;
     try {
-      descriptor = openSync(`${path}.1`, 'w', 0o600);
+      descriptor = openSync(archive, 'w', 0o600);
+      chmodSync(archive, 0o600);
+      restrict(archive);
       writeAll(descriptor, tail);
-      chmodSync(`${path}.1`, 0o600);
+      hardenedArchives.add(archive);
     } catch {
-      // Losing an archive is preferable to allowing the active inode to grow forever.
+      // Never retain an unprotected archive if permission hardening failed.
+      if (descriptor !== undefined) { closeSync(descriptor); descriptor = undefined; }
+      try { unlinkSync(archive); } catch { /* Best-effort cleanup. */ }
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
     }
@@ -166,7 +244,7 @@ function rotateActive(path: string, archiveCount: number, maxBytes: number): voi
   }
 }
 
-function shiftArchives(path: string, archiveCount: number): void {
+function shiftArchives(path: string, archiveCount: number, hardenedArchives: Set<string>): void {
   for (let index = archiveCount - 1; index >= 1; index -= 1) {
     const source = `${path}.${index}`;
     const destination = `${path}.${index + 1}`;
@@ -175,26 +253,41 @@ function shiftArchives(path: string, archiveCount: number): void {
       if (regularFile(destination)) unlinkSync(destination);
       renameSync(source, destination);
       chmodSync(destination, 0o600);
+      if (hardenedArchives.has(source)) {
+        hardenedArchives.delete(source);
+        hardenedArchives.add(destination);
+      }
     } catch {
       // Other archive slots can still be retained and the active file still bounded.
     }
   }
 }
 
-function boundFileTail(path: string, maxBytes: number): void {
+function boundFileTail(
+  path: string,
+  maxBytes: number,
+  restrict: (path: string) => void,
+  hardenedArchives: Set<string>,
+): void {
   let metadata;
   try {
     metadata = statSync(path);
     chmodSync(path, 0o600);
+    if (!hardenedArchives.has(path)) {
+      restrict(path);
+      hardenedArchives.add(path);
+    }
   } catch { return; }
   if (metadata.size <= maxBytes) return;
+
   let tail: Buffer;
   try { tail = readTail(path, maxBytes); } catch { return; }
+
   let descriptor: number | undefined;
   try {
     descriptor = openSync(path, 'r+');
-    ftruncateSync(descriptor, 0);
     writeAll(descriptor, tail);
+    ftruncateSync(descriptor, tail.length);
     chmodSync(path, 0o600);
   } catch {
     // Cleanup retries on the next interval.
@@ -208,22 +301,22 @@ function readTail(path: string, maxBytes: number): Buffer {
   try {
     const size = fstatSync(descriptor).size;
     const length = Math.min(size, maxBytes);
-    const output = Buffer.allocUnsafe(length);
-    let read = 0;
-    while (read < length) {
-      const count = readSync(descriptor, output, read, length - read, size - length + read);
-      if (count === 0) break;
-      read += count;
+    const buffer = Buffer.allocUnsafe(length);
+    let offset = 0;
+    while (offset < length) {
+      const read = readSync(descriptor, buffer, offset, length - offset, size - length + offset);
+      if (read <= 0) return buffer.subarray(0, offset);
+      offset += read;
     }
-    return output.subarray(0, read);
+    return buffer;
   } finally {
     closeSync(descriptor);
   }
 }
 
-function writeAll(descriptor: number, content: Buffer): void {
-  let written = 0;
-  while (written < content.length) written += writeSync(descriptor, content, written, content.length - written, written);
+function writeAll(descriptor: number, buffer: Buffer): void {
+  let offset = 0;
+  while (offset < buffer.length) offset += writeSync(descriptor, buffer, offset, buffer.length - offset);
 }
 
 function regularFile(path: string): boolean {
@@ -231,7 +324,7 @@ function regularFile(path: string): boolean {
 }
 
 function positiveInteger(value: number, label: string): number {
-  if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(`${label} must be a positive integer.`);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new RangeError(`${label} must be a positive integer.`);
   return value;
 }
 

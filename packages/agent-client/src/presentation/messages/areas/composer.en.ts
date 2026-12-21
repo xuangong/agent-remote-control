@@ -160,6 +160,7 @@ export const composer = {
   'composer.settings.lastKnown': '{value} (last known)',
   'composer.settings.notConfirmed': 'Change was not confirmed in time.',
   'composer.settings.notApplied': 'Change could not be applied.',
+  'composer.settings.waitingForIdle': 'Queued until this turn ends. Current: {value}. The change applies to the next turn once confirmed.',
   'composer.settings.pendingCurrent': 'Pending. Current: {value}.',
   'composer.settings.alsoDefault': 'Also changes the default for future sessions.',
   'composer.settings.readOnly': 'Read only. Take control to change session settings.',

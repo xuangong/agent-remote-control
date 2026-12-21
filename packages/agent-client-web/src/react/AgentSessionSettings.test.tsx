@@ -193,6 +193,14 @@ function Settings({ replica, onSelect = async () => {}, onPendingChange = () => 
   return <AgentSessionSettings state={replica} disabled={false} busy={false} view={view} onView={setView} onSelect={onSelect} onPendingChange={onPendingChange} />;
 }
 
+it('shows a queued model separately from the confirmed model when reopening during a turn', async () => {
+  const replica = settingsState([{ ...modelChange, code: 'waiting_for_idle' }]);
+  const container = await render(<Settings replica={replica} />);
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="session-model-button"]')!.click());
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="Model"]')!.value).toBe('model-b');
+  expect(container.textContent).toContain('Queued until this turn ends. Current: Model A.');
+});
+
 it('shows shared pending targets in every settings surface and allows selecting the confirmed value again', async () => {
   const replica = settingsState([modelChange]);
   const onSelect = vi.fn(async () => {}); const onPendingChange = vi.fn();

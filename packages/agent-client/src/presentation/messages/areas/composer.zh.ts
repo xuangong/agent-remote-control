@@ -153,6 +153,7 @@ export const composer: AreaMessages<typeof english> = {
   'composer.settings.lastKnown': '{value}（上次的）',
   'composer.settings.notConfirmed': '修改没有及时得到确认。',
   'composer.settings.notApplied': '修改没能生效。',
+  'composer.settings.waitingForIdle': '当前轮仍使用 {value}。已排队，等本轮结束后提交，确认后从下一轮生效。',
   'composer.settings.pendingCurrent': '正在修改。现在是：{value}。',
   'composer.settings.alsoDefault': '以后的新会话也会用这个设置。',
   'composer.settings.readOnly': '只读。接管之后才能改会话设置。',

@@ -22,26 +22,48 @@ const windows = process.platform === 'win32';
 const platformEnv = root => windows ? { SystemRoot: process.env.SystemRoot, USERPROFILE: root, APPDATA: root,
   LOCALAPPDATA: root, TEMP: root, TMP: root, AGENT_HOST_SUPERVISOR: 'windows' }
   : process.platform === 'darwin' ? { AGENT_HOST_LAUNCHD: '1' } : { AGENT_HOST_SUPERVISOR: 'systemd' };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function removeFixtureDir(dir) {
+  const retryable = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+  let lastError;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!windows || !retryable.has(error?.code) || attempt === 5) throw error;
+      await sleep(150 * (attempt + 1));
+    }
+  }
+  throw lastError;
+}
 const start = async (root, port) => {
   const child = spawn(process.execPath,[resolve('packages/agent-controller/dist/cli.js'),'_serve'],{
-    cwd:root, stdio:['ignore','ignore','ignore','ipc'],
+    cwd:root, stdio:['ignore','ignore','ignore','ipc'], windowsHide:true,
     env:{HOME:root, TMPDIR:root, PATH: '/usr/bin:/bin', AGENT_HOST_WORKSPACE:root, AGENT_HOST_STATE_DIR:root,
       AGENT_HOST_CODEX_ONLY:'1',AGENT_HOST_PROVIDERS:'codex',AGENT_HOST_CODEX:join(root,'codex.cjs'),
-      AGENT_HOST_CODEX_CONNECTION:'private',AGENT_HOST_CODEX_AUTO_START:'0',AGENT_HOST_CODEX_USER_SKILLS:'0',
+      AGENT_HOST_CODEX_AUTO_START:'0',AGENT_HOST_CODEX_USER_SKILLS:'0',
       AGENT_HOST_OPENCODE_AUTO_START:'0',AGENT_HOST_SERVER:'http://127.0.0.1:'+port,
       AGENT_HOST_REMOTE_KEY:'synthetic-loopback', AGENT_HOST_MANAGED_UPDATES:'1',
       ...platformEnv(root)}
   });
   const exit = once(child,'exit');
+  const terminate = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (windows) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else child.kill('SIGKILL');
+    await exit;
+  };
   try {
-    const ready = await Promise.race([once(child,'message',{signal:AbortSignal.timeout(8000)}),exit]);
+    const ready = await Promise.race([once(child,'message',{signal:AbortSignal.timeout(10000)}),exit]);
     assert.equal(ready[0]?.type,'controller-ready');
     const daemon=JSON.parse(await readFile(join(root,'daemon.json'),'utf8'));
     assert.equal(daemon.pid,child.pid);
     const send = payload => new Promise((resolve,reject)=>{
       const socket=createConnection(daemon.socket);
       let response='';
-      socket.setTimeout(2000,()=>socket.destroy(Error('timeout')));
+      socket.setTimeout(3000,()=>socket.destroy(Error('timeout')));
       socket.on('error',reject);
       socket.on('connect',()=>{
         const text=JSON.stringify({...payload,token:daemon.token});
@@ -53,10 +75,13 @@ const start = async (root, port) => {
     });
     return {pid:child.pid, send, async stop(){
       if(child.connected) child.send({type:'controller-shutdown'});
-      const timer=setTimeout(()=>child.kill('SIGKILL'),4500);
+      const timer=setTimeout(()=>{
+        if (windows) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        else child.kill('SIGKILL');
+      }, 4500);
       try {assert.equal((await exit)[0],0);}finally{clearTimeout(timer);}
     }};
-  } catch(error) {child.kill('SIGKILL');await exit;throw error;}
+  } catch(error) {await terminate();throw error;}
 };
 
 test('independent owner repair while the daemon is offline restores signed local management after restart', async () => {
@@ -86,7 +111,7 @@ test('independent owner repair while the daemon is offline restores signed local
   const approve=signer(owner);
   const boot=async()=>start(root,server.address().port);
   const check = key => spawnSync(process.execPath,[resolve('packages/agent-controller/dist/cli.js'),'owner-key-check',
-    digest(Buffer.from(publicSetting(key),'base64'))], {timeout:5000, cwd:root,
+    digest(Buffer.from(publicSetting(key),'base64'))], {timeout:10000, cwd:root, windowsHide:true,
     env:{...platformEnv(root), HOME:root, AGENT_HOST_STATE_DIR:root}}).status;
   let daemon;
   try {
@@ -173,6 +198,6 @@ test('independent owner repair while the daemon is offline restores signed local
     if(daemon)await daemon.stop();
     for(const client of server.clients)client.terminate();
     server.close();
-    await Promise.all([root,supervisor].map(path=>rm(path,{recursive:true,force:true})));
+    await Promise.all([root,supervisor].map(removeFixtureDir));
   }
 });

@@ -14,14 +14,20 @@ Treat Windows and WSL as distinct installations.
    signing environment. No extra physical device is required. Never put a private key on the Controller.
 2. Provision **only** the canonical base64 Ed25519 DER SubjectPublicKeyInfo as a single ASCII line
    in the file above. LF and CRLF are supported. Use an atomic replacement with a regular file.
-   Use mode 0600 on Unix and restrict Windows ACLs to the trusted owner and required service identity.
-   Unix group or world writable files, links, malformed values and other key types are refused.
+   Use mode 0600 on Unix and restrict Windows NTFS ACLs so the file owner is the service account
+   (or `SYSTEM` / `Administrators`) and no other account has effective write, modify, delete,
+   change-permissions or take-ownership rights. Unix group or world writable files, Windows files
+   owned by untrusted principals or writable by untrusted SIDs (or whose NTFS ACL cannot be
+   determined), links, malformed values and other key types are refused across startup,
+   `owner-key-check` and update admission. Ordinary read commands and offline recovery remain
+   available when the key file is rejected.
    Setup deliberately never imports authority from a session or writes a key through the management API.
 3. Verify the lowercase SHA-256 of the DER bytes from the approved owner inventory using the matching
    candidate CLI in the service's state directory environment. For an older installation use the
    independently staged candidate CLI with the correct state directory before the first update.
    `node packages/agent-controller/dist/cli.js owner-key-check EXPECTED_SHA256` runs offline and prints
-   a fingerprint only. This compares the file to the expected value. It cannot verify a running daemon.
+   a fingerprint only. This compares the file to the expected value and validates the same file
+   permissions and Windows NTFS ACL checks as startup. It cannot verify a running daemon.
 4. Prove restart and [independent recovery](owner-restart-evidence.md) in isolation first. For rotation,
    keep external control, replace the public file and restart the service under the approved maintenance
    procedure. The previous signer remains active in the existing process until restart. A new challenge
@@ -31,9 +37,10 @@ Treat Windows and WSL as distinct installations.
 The previous foreground environment setting `AGENT_REMOTE_OWNER_PUBLIC_KEY` still supports transient
 foreground signing when the file is absent. It cannot enable managed signing or replace a conflicting
 file. Managed launches ignore the variable, including after Windows relaunch. No private key or signature
-is persisted. The daemon checks its pinned public key against disk on update checks, before accepting
-a new install and again before activation. A changed or missing file blocks activation. Inspect the
-original operation after any interrupted install. Existing operation receipts remain readable.
+is persisted. The daemon checks its pinned public key and file permissions against disk on update checks,
+before accepting a new install and again before activation. A changed, missing or permission-violating
+file blocks activation. Inspect the original operation after any interrupted install. Existing operation
+receipts remain readable.
 
 Older Controllers lack this guard. Require independent owner admission before dispatching a first
 upgrade. A key file alone cannot authorize recovery, demonstrate a working service manager or close
@@ -53,5 +60,6 @@ The rehearsal runs the service configuration fixtures with temporary homes and s
 then four successive real Controller processes using the local platform's managed startup mode, an
 ephemeral loopback port, temporary public files and transient signing identities. It checks rotation,
 loss of configuration, ordinary reads, offline repair and restored signed management. No startup job
-is installed in the user's actual profile. This does not test a real login, reboot or OS ACL policy.
-Keep native job registration and login checks in a disposable OS environment before production use.
+is installed in the user's actual profile. This does not test a real login, reboot or real OS account
+separation; keep native job registration and login checks in a disposable OS environment before
+production use.

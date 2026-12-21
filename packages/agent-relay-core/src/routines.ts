@@ -730,7 +730,8 @@ export class BotRoutines {
       if (run.outcome !== 'triage') return workWakeText({ signal, facts: this.wakeFacts(inbox, teams, routine, run, now) });
       // The check builds on the last one: the items its signals name and those changed since the last check are listed, the others counted.
       const since = routine.beat?.checkedAt, named = (routine.beat?.judged ?? []).filter(entry => entry.run === run.n).map(entry => entry.key);
-      return triagePrompt({ bot: inbox.title, signal, now, ...(since !== undefined ? { since, named } : {}), items: this.itemsAtWork(inbox, teams).map(item => ({ key: item.key, title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}), updatedAt: item.updatedAt, ...('activity' in item && item.activity ? { activity: item.activity } : {}) })) });
+      return triagePrompt({ bot: inbox.title, signal, now, ...(since !== undefined ? { since, named } : {}), items: this.itemsAtWork(inbox, teams)
+        .filter(item => item.followUp !== 'hold' && (typeof item.followUp !== 'number' || item.followUp <= now)) });
     }
     const seat = inbox.members[0]!, zone = this.zone(routine), quiet = routine.schedule.kind === 'quiet';
     const open = (inbox.inbox!.board?.items ?? []).filter(item => boardItemOpen(item.status)).map(item => ({ title: item.title, status: item.status, ...(item.report ? { report: item.report } : {}) }));
@@ -998,6 +999,7 @@ export class BotRoutines {
       const box = inbox.inbox!, routine = box.routines?.find(item => (item.work || delegationCheck(item) || item.schedule.kind === 'event') && item.runs.some(run => run.chain === chain)), run = routine?.runs.find(item => item.chain === chain);
       if (!routine || !run || run.outcome === 'woke') return { woke: false };
       const id = digest(['wake', inbox.id, chain]);
+      let source = '';
       if (delegationCheck(routine)) {
         const pending = this.pending(inbox, teams, chain);
         if (run.state !== 'running' || this.checkSignal(pending) !== run.signal) return { woke: false };
@@ -1014,9 +1016,13 @@ export class BotRoutines {
         });
         if (!fresh.length && !pending.board.length && !pending.reviews.length) return { woke: false };
         for (const team of fresh) team.delegationWake = id;
+        // The model's free text cannot identify the source. Carry the checked candidates, including result reviews.
+        const candidates = new Map([...pending.board, ...pending.reviews.flatMap(review => review.items)].map(item => [item.key, item.version]));
+        const refs = [...candidates].map(([key, version]) => `item ${key} v${version}`);
+        source = `Board owner ${box.botId}, inbox ${inbox.id}. ${refs.length ? `Checked: ${refs.join(', ')}. ` : ''}Recheck the live item before acting. `;
       }
       // A work check wakes the bot with its signal; an event run with its reason and finding, read first (urgent).
-      const text = delegationCheck(routine) ? workWakeText({ signal: 'Verify the latest worker result and delivery against the board, including unchanged items. Update the board with evidence. Never repeat a release with uncertain status. Start the next authorized action this turn. A plan or board edit alone is insufficient. Pause only what requires permission or a decision, continue independent work and record the outcome.', reason, facts: [] })
+      const text = delegationCheck(routine) ? workWakeText({ signal: source + 'Verify the latest worker result and delivery against the board, including unchanged items. Update the board with evidence. Never repeat a release with uncertain status. Start the next authorized action this turn. A plan or board edit alone is insufficient. Pause only what requires permission or a decision, continue independent work and record the outcome.', reason, facts: [] })
         : routine.work ? workWakeText({ signal: run.signal ?? 'a check', reason, facts: this.wakeFacts(inbox, this.broker.ports.read(), routine, run, now) }) : eventWakeText({ name: routine.name, run: run.n, reason, ...(finding ? { text: finding } : {}) });
       const seat = inbox.members[0]!, message = { id, from: seat.id, to: seat.id, text, status: 'queued' as const, createdAt: now, chain, priority: 'urgent' as const };
       assertTeamQueueCapacity(inbox, message);

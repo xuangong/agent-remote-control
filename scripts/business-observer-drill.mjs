@@ -1,32 +1,15 @@
 // Throwaway transport identities and in-memory report storage. No output is a release receipt.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { codexBusinessSource } from './lib/codex-business-source.mjs';
 import { authenticatedBusinessProbe, businessObserver } from './lib/business-observer.mjs';
 
-function identity(root, name) {
-  const key = join(root, name + '.key'), cert = join(root, name + '.crt'), config = join(root, name + '.cnf');
-  writeFileSync(config, `[req]
-distinguished_name=subject
-prompt=no
-x509_extensions=extensions
-[subject]
-CN=${name}
-[extensions]
-subjectAltName=IP:127.0.0.1
-basicConstraints=critical,CA:FALSE
-extendedKeyUsage=serverAuth,clientAuth
-`);
-  execFileSync('openssl', ['req', '-new', '-x509', '-nodes', '-days', '1', '-config', config,
-    '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-keyout', key, '-out', cert], { timeout: 5000, stdio: 'pipe' });
-  return { cert: readFileSync(cert), key: readFileSync(key) };
-}
+import { identity } from './local/observer-identity.mjs';
 
 test('mutually authenticated business channel, durable attempt reservation and fail-closed observations', { timeout: 20000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'business-observer-'));

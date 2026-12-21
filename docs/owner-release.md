@@ -6,7 +6,7 @@ driver and authorized recovery materials available through a target restart.
 Never start it as a Team task or from the Controller being updated. The CLI
 uses no workspace dependencies, Relay session, account, network or notification
 service. The owner driver is the trust boundary for executing and verifying
-target operations. This contract ships with a synthetic drill only. Keep rollout
+target operations. The supplied drivers are for isolated rehearsals only. Keep rollout
 paused until a reviewed driver and independent recovery path pass the drill
 against the intended infrastructure. Publication or Worker deployment alone
 cannot close a release.
@@ -157,10 +157,14 @@ explicitly. A reversal closes the attempted change as rolled back.
 
 ### Joint rehearsals and live evidence
 
+Use the [joint process drill](joint-release-drill.md) to exercise the owner
+journal together with the [persistent owner key](owner-key.md), maintenance,
+authenticated business observation and a compatible provider rollback.
+
 The offline drill below tests the journal and simulated decisions. For a
 separately scoped joint rehearsal, use the integrated checkout containing
-both companion documents. Follow “Loopback acceptance” for two installations
-and “Isolated reproduction” for native continuity and rollback. Preserve the
+both companion documents. Follow [Loopback acceptance](maintenance-rollout.md#loopback-acceptance) for two installations
+and [Isolated reproduction](codex-business-gate.md#isolated-reproduction) for native continuity and rollback. Preserve the
 builds and prerequisites in those documents. Record the two results separately.
 No live approval follows from either result.
 
@@ -235,7 +239,20 @@ missing events after restart. Only forward reviewed, redacted summaries.
 
 ## Isolated acceptance drill
 
-Run from the checkout root in a POSIX shell with Node 24. Check the actual
+Run from the checkout root in a POSIX shell with Node 24. When Node 26
+is the default, select an installed Node 24 in this shell first. With nvm
+use the following commands. If installed elsewhere, prepend the directory
+containing that Node 24 executable to PATH instead. Keep the same shell
+for builds and drills, including subprocesses launched through env.
+
+```sh
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+. "$NVM_DIR/nvm.sh" --no-use
+nvm use 24
+node --version
+```
+
+Check the actual
 arguments first. On macOS use the system `timeout` when available. It may
 lack `--version`. If only `gtimeout` is installed, substitute it for
 `timeout` throughout. Stop if either check fails. Keep both deadlines.

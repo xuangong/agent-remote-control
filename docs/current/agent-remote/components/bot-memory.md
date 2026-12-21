@@ -38,7 +38,20 @@ Module: `agent-remote-protocol/src/memory-tiers.ts` (tiers, caps, `fitProfile`, 
 | M9 | `memory-tiers.test.ts`, `bot-memory.test.ts` |
 | M10 | `AboutSettings.test.tsx` |
 
+## Historical scope and recovery
 
-## Correcting a misplaced project preference
+`via: review` identifies an automatic writer. It carries no approval decision or project scope. The filter applies to every assistant, including the originating one. It leaves stored entries intact. A preference held solely in the account therefore stops reaching its own project as well. Existing private copies continue to work.
 
-Check the originating assistant and review journal with the owner. Display names may change or collide. Copy the scoped wording to that assistant's private profile first and verify it there. If the profile is full, resolve capacity before removing anything. For an unchanged addition, remove the matching proposal in Settings or undo that addition. For a historical replacement, check the previous text and its scope before restoring it, since the journal stores text without prior authorship. Verify the other assistant's next standing update and recall. This does not erase old session transcripts. Share only independently confirmed account-wide preferences.
+Older reviews could replace a shared fact in place. The ID survives, but the previous value and metadata are overwritten. The new value stays private under the filter and the original shared preference remains unavailable. A review journal keeps only the last 30 writes per assistant. Its optional `before` stores text alone, without the prior author, scope, tier, expiry or review mark. Older deduplication could also record an existing fact as an addition. Neither a matching name nor an add record proves ownership. Lossless automatic classification or rollback is impossible from these records alone.
+
+1. Before rollout, have the owner identify affected facts by ID and verify the originating assistant against the journal and independent evidence. Check any earlier global preference separately. Retain ambiguous proposals for inspection. Never bulk-share or bulk-undo them.
+2. Copy project wording to the confirmed assistant's private profile first. Verify its presence and available capacity before removing the account copy. Confirm the private memory survives a fresh start and recall. If capacity or attribution is uncertain, pause that item's migration.
+3. Share a confirmed global proposal through Settings. For a historical replacement, recreate the independently confirmed global wording as a separate entry in its intended tier. Legacy Undo can publish the previous text as a shared profile fact even if it was another proposal or an expiring note. Undo of a duplicate addition can delete the original. Avoid both shortcuts.
+4. After verifying the intended copies, remove only the matching misplaced entry. Check another assistant's next standing update, fresh start and recall. Earlier transcripts and already queued text can still contain old instructions.
+5. A rollback to a Relay that distributes every account fact exposes retained proposals again. Keep the filtering guard during rollback or resolve and segregate every proposal first. Reverting code cannot reconstruct overwritten facts.
+
+## Direct tool boundary
+
+A standing assistant can call `remember_about_person` without an owner approval field. The tool description directs project material to private memory. The Relay protects pending proposals against exact ID or normalized text changes and removal, but accepts fresh wording and changes to ordinary shared facts. A direct profile write reaches all assistants and direct notes and logs are searchable by all. The write scan cannot establish intent.
+
+For an enforceable owner-only sharing policy, require an explicit owner action for new assistant-originated account writes, replacements and deletions. Keep proposed changes separate from live facts until approval and check the expected ID and version at that point. Preserve existing shared facts while awaiting that decision. This would change direct tool behavior and needs separate compatibility and migration coverage.

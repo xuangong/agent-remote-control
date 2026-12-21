@@ -191,6 +191,31 @@ describe('what a review writes', () => {
     expect(f.view().library!.about).toMatchObject([{ text: 'Lives in Berlin.', by: 'Chief', via: 'review' }]);
   });
 
+  it('isolates a project preference across two assistants and only distributes the confirmed suggestion', async () => {
+    const f = fixture({ codex: { hostId: 'mac', models: [] } });
+    await f.startReview();
+    const project = 'Use the map template.', suggestion = 'Prefer metric units.';
+    const other = { providerId: 'codex', nativeSessionId: 'codex-seat' };
+    const recall = (owner: typeof other, about: 'person' | 'both') => f.broker.hostCall('mac', { action: 'recall', owner, about, query: '' });
+    const enable = () => f.broker.hostCall('mac', { action: 'bot_enablement' });
+    expect(await f.record({ memory: [{ text: project }], about: [project, suggestion].map(text => ({ text, quote: text, verified: true })) })).toMatchObject({ saved: 3 });
+    const [pending, proposed] = f.view().library!.about;
+    expect(await enable()).toMatchObject({ library: { about: [] } });
+    expect(await recall(f.as('chief'), 'both')).toMatchObject({ entries: [{ text: project }] });
+    expect(await recall(other, 'both')).toEqual({ entries: [] });
+    expect(await recall(other, 'person')).toEqual({ entries: [] });
+    await f.act({ action: 'about_set', about: [{ id: pending!.id, text: project }, { text: suggestion }] });
+    const shared = f.view().library!.about[1]!;
+    expect(shared.id).not.toBe(proposed!.id);
+    expect(await enable()).toMatchObject({ library: { about: [{ text: suggestion }] } });
+    for (const owner of [f.as('chief'), other]) expect(await recall(owner, 'person')).toMatchObject({ entries: [{ text: suggestion }] });
+    expect(await f.act({ action: 'review_undo', botId: chief, entry: 2 })).toEqual({ undone: false });
+    expect(await f.act({ action: 'review_undo', botId: chief, entry: 1 })).toEqual({ undone: true });
+    await f.act({ action: 'about_forget', fact: shared.id });
+    expect(await recall(other, 'both')).toEqual({ entries: [] });
+    expect(await recall(f.as('chief'), 'both')).toMatchObject({ entries: [{ text: project }] });
+  });
+
   it('saves one skill with the bot as author, marked on review, and updates one only with the version it read', async () => {
     const f = fixture(); await f.startReview();
     expect((await f.record({ skill: { name: 'release-notes', description: 'Write release notes.', body: 'Steps.' } })).saved).toBe(1);

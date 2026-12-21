@@ -41,7 +41,7 @@ export type SkillRevision = Static<typeof SkillRevision>;
 export const Skill = Type.Object({ name: SkillName, ...SkillRevision.properties, history: Type.Array(SkillRevision, { maxItems: SKILL_HISTORY }) }, strict);
 export type Skill = Static<typeof Skill>;
 
-/** `about`: the profile of the facts about the person (all bots see it); `aboutShelf`: their log and notes, found with recall. */
+/** `about`: the profile of facts about the person. Review proposals in any tier stay private until shared by the person. */
 export const AccountLibrary = Type.Object({ launchPolicy: Type.Optional(LaunchPolicy), style: Type.Optional(Type.String({ minLength: 1, maxLength: STYLE_LIMIT })), about: Type.Array(AboutFact, { maxItems: ABOUT_FACTS }),
   aboutShelf: Type.Optional(MemoryShelf), skills: Type.Array(Skill, { maxItems: SKILL_LIMIT }) }, strict);
 export type AccountLibrary = Static<typeof AccountLibrary>;
@@ -95,6 +95,8 @@ export interface AccountShare { launchPolicy?: LaunchPolicy; style?: string; abo
 /** What a bot of this provider is told: the facts and the time zone always, the skills only when its CLI cannot load them itself. */
 export function accountContext(share: AccountShare | undefined, providerId: string): AccountContext {
   if (!share) return {};
-  return { ...(share.launchPolicy ? { launchPolicy: share.launchPolicy } : {}), ...(share.style ? { style: share.style } : {}), ...(share.about.length ? { about: share.about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })) } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
+  // A cached share from an older Relay can still include unconfirmed review proposals.
+  const about = share.about.filter(item => !item.via).map(({ id, text }) => ({ id, text }));
+  return { ...(share.launchPolicy ? { launchPolicy: share.launchPolicy } : {}), ...(share.style ? { style: share.style } : {}), ...(about.length ? { about } : {}), ...(share.timeZone ? { timeZone: share.timeZone } : {}),
     ...(!NATIVE_SKILL_PROVIDERS.includes(providerId) && share.skills.length ? { skills: share.skills.map(({ name, description }) => ({ name, description })) } : {}) };
 }

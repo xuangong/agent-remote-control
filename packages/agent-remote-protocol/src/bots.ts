@@ -318,7 +318,7 @@ const newToolParametersText = () => NEW_TOOL_PARAMETERS.length ? `Tool parameter
 /** The instructions of a bot with this mission and memory, or of a bot with neither, with what the account shares: Style, Personality, the base instructions, then the rest. */
 /** The profile of the bot's memory and of the facts about the person: what does not fit is log, found with recall and never injected. */
 function profiled(memory: readonly BotFact[] | undefined, account: AccountContext): { memory: readonly BotFact[] | undefined; account: AccountContext } {
-  return { memory: memory && fitProfile(memory).profile, account: account.about ? { ...account, about: fitProfile(account.about).profile } : account };
+  return { memory: memory && fitProfile(memory).profile, account: account.about ? { ...account, about: fitProfile(account.about.filter(item => !item.via)).profile } : account };
 }
 export function botInstructions(mission: string | undefined, allMemory?: readonly BotFact[], role?: { primary?: boolean; personality?: string }, allAccount: AccountContext = {}): string {
   const { memory, account } = profiled(allMemory, allAccount);
@@ -375,7 +375,7 @@ export function standingDelta(told: StandingTold, allMemory: readonly BotFact[] 
   };
   const lines = [
     ...section('Memory:', told.memory, now.memory, new Map((memory ?? []).map(fact => [fact.id, fact.text])), new Set((memory ?? []).filter(fact => fact.via === 'review').map(fact => fact.id))),
-    ...section('About the person:', told.about, now.about, new Map(aboutLines(account)), new Set((account.about ?? []).filter(fact => fact.via === 'review').map(fact => fact.id))),
+    ...section('About the person:', told.about, now.about, new Map(aboutLines(account))),
     ...section('Skills:', told.skills, now.skills, new Map((account.skills ?? []).map(skill => [skill.name, skill.description]))),
   ];
   if (!lines.length) return { kind: 'none' };

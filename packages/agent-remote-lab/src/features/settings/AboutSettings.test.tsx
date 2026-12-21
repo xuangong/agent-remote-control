@@ -25,6 +25,18 @@ describe('Settings > About you', () => {
     expect(container.textContent).toContain('Time zone: Europe/Berlin');
   });
 
+  it('shares only the selected review proposal as a new person-authored fact', async () => {
+    const initial = view([{ id: 'f00000001', text: 'Use a map.', by: 'Map' }, { id: 'f00000002', text: 'Use metric.', by: 'Map' }]);
+    for (const fact of initial.library!.about) fact.via = 'review';
+    const s = setup(initial);
+    const container = await render(<AboutSettings baseUrl="/" client={s.client} />);
+    await flush();
+    expect(container.textContent).toContain('Suggested by Map during self-review · Not shared');
+    expect(container.querySelectorAll('li input[readonly]')).toHaveLength(2);
+    await click([...container.querySelectorAll('li button')].filter(button => button.textContent === 'Share with all assistants')[1]);
+    expect(s.acted).toEqual([{ action: 'about_set', about: [{ id: 'f00000001', text: 'Use a map.' }, { text: 'Use metric.' }] }]);
+  });
+
   it('adds, edits and removes a fact by sending the whole list, keeping the ids of the others', async () => {
     const s = setup(view([{ id: 'f00000001', text: 'Prefers short answers.', by: 'Chief' }]));
     const container = await render(<AboutSettings baseUrl="/" client={s.client} />);

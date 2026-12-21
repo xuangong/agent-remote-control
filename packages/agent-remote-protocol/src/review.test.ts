@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Value } from '@sinclair/typebox/value';
-import { AboutFact, isAccountLibrary, Skill } from './account-library.js';
-import { BotFact, standingDelta, toldOf } from './bots.js';
+import { accountContext, AboutFact, isAccountLibrary, Skill } from './account-library.js';
+import { botInstructions, BotFact, standingDelta, toldOf } from './bots.js';
 import { isChainAction } from './chains.js';
 import { isRoutine, RoutineRun } from './routines.js';
 import { isRecordReview, ReviewLogEntry, reviewReason, REVIEW_LOG_KEPT, REVIEW_MIN_GAP_MS, REVIEW_MIN_TURNS, REVIEW_QUIET_MINUTES, REVIEW_READ_CHARS, REVIEW_RUNS_PER_DAY, REVIEW_WRITES } from './review.js';
@@ -53,12 +53,24 @@ describe('what a review leaves in the records', () => {
   it('keeps the thresholds of the schedule', () => {
     expect(REVIEW_MIN_TURNS).toBe(6); expect(REVIEW_QUIET_MINUTES).toBe(10); expect(REVIEW_MIN_GAP_MS).toBe(4 * 3_600_000); expect(REVIEW_RUNS_PER_DAY).toBe(3); expect(REVIEW_READ_CHARS).toBe(60_000);
   });
-  it('is told to the bot with the mark "on review" after the id', () => {
+  it('marks private memory but excludes proposed account facts from a delta', () => {
     const delta = standingDelta(toldOf([], {}), [fixture.fact], { about: [{ id: 'f0000000a', text: 'Lives in Berlin.', via: 'review' }] });
     expect(delta).toMatchObject({ kind: 'note' });
     const text = (delta as { text: string }).text;
     expect(text).toContain('+ f0a1b2c3d · on review · The repo uses pnpm workspaces.');
-    expect(text).toContain('+ f0000000a · on review · Lives in Berlin.');
+    expect(text).not.toContain('Lives in Berlin.');
+  });
+  it('withdraws a previously delivered proposal by id and filters old cached shares even on first input', () => {
+    const old = { id: 'f0000000a', text: 'Use the map template.' };
+    const global = { id: 'f0000000b', text: 'Reply in Chinese.' };
+    const share = { about: [{ ...old, via: 'review' as const }, global], skills: [] };
+    expect(accountContext(share, 'codex')).toEqual({ about: [global] });
+    expect(botInstructions(undefined, [], {}, share)).not.toContain(old.text);
+    expect(botInstructions(undefined, [], {}, share)).toContain(global.text);
+    const delta = standingDelta(toldOf([], { about: [old, global] }), [], share);
+    expect(delta).toMatchObject({ kind: 'note', text: expect.stringContaining('- f0000000a') });
+    expect(JSON.stringify(delta)).not.toContain(old.text);
+    expect(standingDelta(toldOf([], share), [], share)).toEqual({ kind: 'none' });
   });
 });
 

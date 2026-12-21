@@ -10,6 +10,26 @@ function setup() {
 const input = (over: Record<string, unknown> = {}) => ({ name: 'release-notes', description: 'Write release notes.', body: 'Steps.', ...over });
 
 describe('facts about the person', () => {
+  it('keeps legacy proposals private in every tier and prevents automatic moves, replacement and duplicate undo rights', async () => {
+    const store = memoryLibrary(), library = new Library(store, () => 10);
+    const pending = { id: 'f00000001', text: 'Use a map.', via: 'review' as const, at: 1 };
+    await store.change(state => {
+      state.about = [pending, { id: 'f00000002', text: 'Use metric.', at: 2 }];
+      state.aboutShelf = { log: [{ ...pending, id: 'f00000003', text: 'Log.' }], notes: [{ ...pending, id: 'f00000004', text: 'Note.', expiresAt: 20 }] };
+    });
+    await expect(library.remember('Map', 'Use metric.', undefined, 'review')).rejects.toThrow();
+    await expect(library.remember('Map', 'Change units.', 'f00000002', 'review')).rejects.toThrow();
+    await expect(library.remember('Other', 'New entry.', pending.id)).rejects.toThrow();
+    await expect(library.remember('Other', 'Use  a MAP.', undefined, undefined, 'log')).rejects.toThrow();
+    await expect(library.forget(pending.id, 'bot')).rejects.toThrow();
+    expect(library.sharedTiers()).toMatchObject({ profile: [{ text: 'Use metric.' }], log: [], notes: [] });
+    expect(library.view().about[0]).toEqual(pending);
+    await expect(library.setAbout([{ id: pending.id, text: 'Publish me.' }])).rejects.toThrow(/Reload/);
+    await library.forget(pending.id);
+    await expect(library.setAbout([pending])).rejects.toThrow(/Reload/);
+    expect(library.view().about).toMatchObject([{ text: 'Use metric.' }]);
+  });
+
   it('adds a fact with its author and moment, keeps the same text once, and replaces by id or exact text', async () => {
     const { library, view } = setup();
     const first = await library.remember('Chief', 'Prefers short answers.');

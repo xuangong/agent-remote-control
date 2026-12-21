@@ -16,15 +16,22 @@ export function memoryLibrary(): LibraryStore {
 const fail = (message: string): never => { throw new Error(message); };
 const SECRET = /sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:password|passwd|secret|token|api[_ -]?key)\s*[:=]\s*\S{6,}/i;
 const fold = (text: string) => text.toLocaleLowerCase('en');
+const normalizeFact = (text: string) => fold(text.replace(/\s+/g, ' ').trim());
 export interface SkillInput { name: string; description: string; body: string; files?: readonly SkillFile[] }
 
 export class Library {
   constructor(private readonly store: LibraryStore, private readonly now: () => number, private readonly newId: () => string = newFactId) {}
   view(): AccountLibrary { return this.store.read(); }
 
-  /** The facts about the person by tier: the profile all bots see, and the log and the notes found with recall. */
+  /** The facts about the person by tier: the stored profile, and the log and the notes found with recall. */
   tiers(library: AccountLibrary = this.store.read()): TierList {
     return { profile: [...library.about], log: [...library.aboutShelf?.log ?? []], notes: [...library.aboutShelf?.notes ?? []] };
+  }
+  /** The owner's view retains review proposals, including older ones that have moved to the log. */
+  sharedTiers(): TierList {
+    const { profile, log, notes } = this.tiers();
+    const shared = (fact: { via?: 'review' }) => fact.via !== 'review';
+    return { profile: profile.filter(shared), log: log.filter(shared), notes: notes.filter(shared) };
   }
   private keep(library: AccountLibrary, tiers: TierList, now: number): void {
     library.about = tiers.profile.map(({ id, text, at, by, via }) => ({ id, text, at: at ?? now, ...(by ? { by } : {}), ...(via ? { via } : {}) }));
@@ -39,15 +46,20 @@ export class Library {
     if (SECRET.test(text)) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
     return this.store.change(library => {
       const all = this.tiers(library), was = [...all.profile, ...all.log, ...all.notes], now = this.now();
-      const before = replace === undefined ? undefined : was.find(item => item.id === replace || fold(item.text) === fold(replace))?.text;
+      // A quote verifies authorship only. A proposal must never move, replace or acquire undo rights over an existing fact.
+      const matches = (ref: string, item: typeof was[number]) => item.id === ref || normalizeFact(item.text) === normalizeFact(ref);
+      if (via && (replace !== undefined || was.some(item => matches(text, item)))) fail('Self-review can only propose new facts.');
+      if (by && was.some(item => item.via && (matches(text, item) || (replace !== undefined && matches(replace, item))))) fail('Only the person can change a review proposal.');
+      const before = replace === undefined ? undefined : was.find(item => matches(replace, item))?.text;
       const { tiers, entry } = rememberIn(all, { text, tier, ...(days !== undefined ? { days } : {}), ...(replace !== undefined ? { replace } : {}) }, now, MEMORY_KEEP.person, this.newId, { ...(by ? { by } : {}), ...(via ? { via } : {}) });
       this.keep(library, tiers, now);
       return { fact: entry, count: library.about.length, ...(before !== undefined ? { before } : {}) };
     });
   }
-  async forget(ref: string): Promise<{ fact: RecalledEntry; count: number }> {
+  async forget(ref: string, actor: 'person' | 'bot' = 'person'): Promise<{ fact: RecalledEntry; count: number }> {
     return this.store.change(library => {
-      const now = this.now(), { tiers, entry } = forgetIn(this.tiers(library), ref, now, MEMORY_KEEP.person);
+      const now = this.now(), all = this.tiers(library), { tiers, entry } = forgetIn(all, ref, now, MEMORY_KEEP.person);
+      if (actor === 'bot' && [...all.profile, ...all.log, ...all.notes].some(item => item.id === entry.id && item.via)) fail('Only the person can remove a review proposal.');
       this.keep(library, tiers, now);
       return { fact: entry, count: library.about.length };
     });
@@ -67,7 +79,16 @@ export class Library {
       if (list.length > ABOUT_FACTS) fail(`At most ${ABOUT_FACTS} facts.`);
       if (list.some(item => SECRET.test(item.text))) fail('That looks like a secret; facts about the person are not for keys, passwords or tokens.');
       const ids = new Set<string>();
-      const profile = this.merge(library.about, list.map(item => { const id = item.id && !ids.has(item.id) ? item.id : this.newId(); ids.add(id); return { id, text: item.text.replace(/\s+/g, ' ').trim() }; }).filter(item => item.text), undefined);
+      const profile = this.merge(library.about, list.map(item => {
+        const text = item.text.replace(/\s+/g, ' ').trim();
+        // A stale settings page must not recreate a withdrawn proposal as a person-authored fact.
+        if (item.id) {
+          const old = library.about.find(fact => fact.id === item.id);
+          if (!old || ids.has(item.id) || (old.via && old.text !== text)) fail('About you changed. Reload before saving.');
+          ids.add(item.id);
+        }
+        return { id: item.id ?? this.newId(), text };
+      }).filter(item => item.text), undefined);
       // What does not fit the profile moves to the log: the person's list is never cut.
       const now = this.now();
       this.keep(library, settledTiers({ ...this.tiers(library), profile }, now, MEMORY_KEEP.person), now);
@@ -127,7 +148,7 @@ export class Library {
   /** What the Controllers are told, and what a bot's instructions are made of. */
   share(timeZone: string | undefined): AccountShare {
     const { about, skills, style, launchPolicy } = this.store.read();
-    return { ...(launchPolicy ? { launchPolicy } : {}), ...(style ? { style } : {}), about: about.map(({ id, text, via }) => ({ id, text, ...(via ? { via } : {}) })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
+    return { ...(launchPolicy ? { launchPolicy } : {}), ...(style ? { style } : {}), about: about.filter(item => !item.via).map(({ id, text }) => ({ id, text })), ...(timeZone ? { timeZone } : {}), skills: skills.map(({ name, description, version }) => ({ name, description, version })) };
   }
   context(providerId: string, timeZone: string | undefined): AccountContext { return accountContext(this.share(timeZone), providerId); }
 }

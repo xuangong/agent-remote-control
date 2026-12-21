@@ -158,7 +158,7 @@ export class TeamBroker {
           settings: () => this.unattended.settings(),
           prompt: (inbox, lastAt) => {
             const bot = accountDirectory(ports.assistants!.groups()).find(item => item.key === inbox.inbox!.botId), library = this.library.view();
-            return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: library.about, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
+            return reviewPrompt({ bot: bot?.name ?? 'the assistant', memory: bot?.memory ?? [], about: this.library.sharedTiers().profile, skills: library.skills, ...(lastAt ? { lastAt: new Date(lastAt).toISOString() } : {}) });
           } },
         refuse: (inbox, routine, now) => this.unattended.refuse(inbox.inbox!.botId, `${inbox.members[0]!.hostId}/${this.prefersCodex() || routine.id === 'communication' || routine.id === 'delegations' ? 'codex' : inbox.members[0]!.providerId}`, routine, now),
         started: bot => this.unattended.countRun(bot),
@@ -775,9 +775,9 @@ export class TeamBroker {
     if (call.action === 'read_page') return (this.bots ?? fail(unavailableAssistants)).readPage(hostId, call);
     if (call.action === 'remember') return (this.bots ?? fail(unavailableAssistants)).remember(hostId, call);
     if (call.action === 'forget') return (this.bots ?? fail(unavailableAssistants)).forget(hostId, call);
-    if (call.action === 'recall') return (this.bots ?? fail(unavailableAssistants)).recall(hostId, call, this.library.tiers());
+    if (call.action === 'recall') return (this.bots ?? fail(unavailableAssistants)).recall(hostId, call, this.library.sharedTiers());
     if (call.action === 'remember_about_person') { const by = (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner).name, result = await this.library.remember(by, call.text, call.replace, undefined, call.tier ?? 'note', call.days); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
-    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
+    if (call.action === 'forget_about_person') { (this.bots ?? fail(unavailableAssistants)).standingCaller(hostId, call.owner); const result = await this.library.forget(call.fact, 'bot'); await this.libraryChanged(); await this.bots!.knowsLists(hostId, call.owner, { about: true }); return result; }
     if (call.action === 'list_skills') { const bots = this.bots ?? fail(unavailableAssistants); if (!bots.reviewCaller(hostId, call.owner)) bots.standingCaller(hostId, call.owner); return this.skillsFor(call.name, call.query); }
     if (call.action === 'wake_main') { const caller = (this.bots ?? fail(unavailableAssistants)).triageCaller(hostId, call.owner) ?? fail('Only a work triage or an event run wakes the main session.'); return this.work!.wake(caller.bot, routineRunChain(caller.team)!, call.reason, call.text); }
     if (call.action === 'record_review') return (this.reviews ?? fail(unavailableAssistants)).record(hostId, call);

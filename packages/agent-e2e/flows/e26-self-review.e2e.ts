@@ -1,7 +1,7 @@
 // E26, a bot's self-review: the real page, Relay and Controller, with scripted sessions that take tools and declare read-only sessions. After the person
 // talked to Chief, its review routine exists; the person starts one (Test, which ignores the schedule). The review is a read-only sub-session that reads
 // the conversation, writes a memory fact and a fact about the person with a verbatim quote (a made-up quote is refused), and ends silently: Chief is sent
-// no result. Chief, which had nothing to be told before, is sent its standing instructions with the review's facts in them by its next input. Settings shows the fact as added on review, the
+// no result. Chief, which had nothing to be told before, is sent its standing instructions with only its own memory by its next input. Settings shows the private proposal, the
 // person undoes a write, and turns reflection off on the page. `E2E_BROWSER=webkit` runs it in WebKit.
 import type { Browser, Page } from '@playwright/test';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -71,13 +71,14 @@ it('E26: a review reads the conversation read-only, saves attributed facts with 
 
   // The review ended silently: Chief was sent no result of it.
   expect(inputs(stack, 'chief').filter(input => input.kind === 'done' || input.kind === 'cancelled')).toEqual([]);
-  // Chief was never sent its standing instructions; with a fact about the person now shared, it is sent them whole.
+  // Chief was never sent its standing instructions; with a private memory now saved, it is sent them whole.
   await expect.poll(() => inputs(stack, 'chief').filter(input => input.kind === 'standing').length, { timeout: 30_000 }).toBe(1);
   expect(inputs(stack, 'chief').find(input => input.kind === 'standing')).not.toHaveProperty('update');
 
+  expect(JSON.stringify(inputs(stack, 'chief').find(input => input.kind === 'standing'))).not.toContain('Lives in Berlin.');
   // The page shows the fact as added on review; the person undoes the write, and an undo of something changed since says so.
   await page.goto(stack.origin + '/?page=settings&group=assistants');
-  await expect.poll(() => page.getByText('Added by Chief, on review').count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.getByText('Suggested by Chief during self-review · Not shared').count(), { timeout: 15_000 }).toBeGreaterThan(0);
   const aboutEntry = (await view()).reviews![id]!.findIndex(entry => entry.kind === 'about');
   expect(await act({ action: 'review_undo', botId: id, entry: aboutEntry })).toEqual({ undone: true });
   expect((await view()).library!.about.map(fact => fact.text)).toEqual([]);

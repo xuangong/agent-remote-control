@@ -10,7 +10,7 @@ const REFRESH_MS = 15_000;
 type LibraryClient = Pick<RemoteChainClient, 'list' | 'act'>;
 
 /**
- * Settings > About you: the facts every bot of the account knows. A bot's additions carry its name; the person edits any fact in place
+ * Settings > About you: shared facts and private self-review proposals. A bot's additions carry its name; the person edits any fact in place
  * (saved when the field loses focus), removes it, or adds one. The time zone is the account's setting, shown here because every bot reads it.
  */
 export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; client?: LibraryClient }) {
@@ -34,6 +34,9 @@ export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; cli
   const keep = about.map(({ id, text }) => ({ id, text }));
   const full = about.length >= PROFILE_ENTRIES;
   const entries = [...(shelf?.notes ?? []), ...[...(shelf?.log ?? [])].reverse()];
+  const attribution = (fact: { by?: string; via?: 'review' }) => fact.via === 'review'
+    ? fact.by ? t('library.review.addedBy', { name: fact.by }) : t('library.about.pending')
+    : fact.by ? t('library.about.by', { name: fact.by }) : undefined;
   const day = (at: number) => new Date(at).toLocaleDateString();
   const add = () => { const text = draft.trim(); if (text && !full) void save([...keep, { text }]); };
   return <SettingsSection title={title}>
@@ -41,10 +44,14 @@ export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; cli
     <SettingsNote>{zone ? t('library.about.zone', { zone }) : t('library.about.zoneUnset')}</SettingsNote>
     {about.length ? <SettingsList label={title}>
       {about.map(fact => <SettingsItem key={`${fact.id}:${fact.text}`} title={<Field label={t('library.about.fact')} className="lab-field-quiet">
-        <TextInput defaultValue={fact.text} maxLength={300} disabled={busy}
+        <TextInput defaultValue={fact.text} readOnly={fact.via === 'review'} maxLength={300} disabled={busy}
           onBlur={event => { const text = event.target.value.trim(); if (text && text !== fact.text) void save(keep.map(item => item.id === fact.id ? { id: fact.id, text } : item)); }} /></Field>}
-        {...(fact.by ? { meta: fact.via === 'review' ? t('library.review.addedBy', { name: fact.by }) : t('library.about.by', { name: fact.by }) } : {})}
-        actions={<Button size="small" variant="destructive" disabled={busy} onClick={() => void save(keep.filter(item => item.id !== fact.id))}>{t('library.about.remove')}</Button>} />)}
+        meta={attribution(fact)}
+        actions={<>
+          {fact.via === 'review' && <Button size="small" disabled={busy}
+            onClick={() => void save(keep.map(item => item.id === fact.id ? { text: item.text } : item))}>{t('library.about.share')}</Button>}
+          <Button size="small" variant="destructive" disabled={busy} onClick={() => void save(keep.filter(item => item.id !== fact.id))}>{t('library.about.remove')}</Button>
+        </>} />)}
     </SettingsList> : <SettingsBody><EmptyState title={t('library.about.empty')} /></SettingsBody>}
     <SettingsForm label={t('library.about.add')} onSubmit={add}>
       <Field label={t('library.about.add')} {...(full ? { hint: t('library.about.full', { count: PROFILE_ENTRIES }) } : {})}>
@@ -55,7 +62,7 @@ export function AboutSettings({ baseUrl, client: given }: { baseUrl: string; cli
       <SettingsNote>{t('library.about.shelfHint')}</SettingsNote>
       <SettingsList label={t('library.about.shelf', { count: entries.length })}>
         {entries.map(entry => <SettingsItem key={entry.id} title={entry.text}
-          meta={[entry.expiresAt !== undefined ? t('library.about.note', { date: day(entry.expiresAt) }) : t('library.about.log', { date: day(entry.at) }), ...(entry.by ? [t('library.about.by', { name: entry.by })] : [])].join(' · ')}
+          meta={[entry.expiresAt !== undefined ? t('library.about.note', { date: day(entry.expiresAt) }) : t('library.about.log', { date: day(entry.at) }), attribution(entry)].filter(Boolean).join(' · ')}
           actions={<Button size="small" variant="destructive" disabled={busy} onClick={() => void run({ action: 'about_forget', fact: entry.id })}>{t('library.about.remove')}</Button>} />)}
       </SettingsList>
     </Disclosure></SettingsBody> : null}

@@ -71,3 +71,28 @@ Run the synthetic cursor and adapter tests with Node 24.
 ```sh
 timeout 15 node --test --test-timeout=1000 scripts/lib/maintenance-rollout.test.mjs scripts/lib/owner-release.test.mjs
 ```
+
+## Loopback acceptance
+
+Build the Node Relay and its dependencies once in an isolated checkout.
+Use a fresh temporary home and a free loopback port, with no account,
+native provider registration or external release service.
+
+```sh
+pnpm --filter '@orchardworks/agent-relay-node...' --workspace-concurrency=2 run build
+env -i PATH="$PATH" HOME="$(mktemp -d)" AGENT_HOST_CODEX_ONLY=1 \
+  timeout 25 node --test --test-timeout=15000 scripts/maintenance-rollout-drill.mjs
+```
+
+This drill starts two createAgentHost Controllers and createRemoteHostBroker,
+uses HTTP and WebSocket for updates and maintenance, saves Relay state in memory,
+and restarts both runtimes after each interrupted update. Real Controller
+updaters persist status in temporary directories. The simulated launcher
+withholds success until the reconnected pin is observed fenced or the initial
+drain remains active. A matching success then opens generation 4. An injected
+resume rejection leaves install counts at [1, 0]. Passing the retry pauses
+before the second machine. Explicit resume and reconciliation complete at
+[1, 1]. The installer, launcher acknowledgement, release manifest, progress,
+preflight and business probe results are fixtures. This drill exercises the
+maintenance transport and gate decisions. It cannot certify package installation,
+real user sessions, independent recovery authority or a live release.

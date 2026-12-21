@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { BotPicture, BotThread, Board, BoardItem, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, MoveReadiness, MoveStatus, MoveTarget, MissionVersion, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
+import type { BotPicture, BotThread, Board, BoardItem, BoardObservation, BoardItemEdit, BoardPlanEdit, BoardWriteResult, ChainAction, MoveReadiness, MoveStatus, MoveTarget, MissionVersion, PresenceAction, PresenceRecord, ReviewLogEntry, Routine, TaskView, UnattendedView } from '@orchardworks/agent-remote-protocol';
 
 /** One thing the person asked a bot from a conversation (a mention) and what it answered, if it has. */
 /** `avatarId` and `picture` draw the answering bot as the roster does (its view id, or its stored picture); without them the avatar comes from `botId`. */
@@ -40,7 +40,7 @@ export interface TaskDirectory {
   canOpenBot?(botId: string): boolean;
   openBot?(botId: string): void;
   /** The person edits a standing bot's items and plan note; the Relay tells the bots the edit changes, and the answer says what a stale edit overwrote. */
-  writeBoard?(botId: string, edit: { items?: readonly BoardItemEdit[]; plan?: BoardPlanEdit }): Promise<BoardWriteResult>;
+  writeBoard?(botId: string, edit: { items?: readonly BoardItemEdit[]; plan?: BoardPlanEdit; ifItem?: BoardObservation }): Promise<BoardWriteResult>;
   /** A standing bot's routines; absent where routines are unknown. */
   routinesOf?(botId: string): readonly Routine[] | undefined;
   /** What a standing bot's self-reviews wrote (the latest thirty, oldest first), and the person taking one entry back; false: the item changed since. */

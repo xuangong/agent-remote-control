@@ -1,4 +1,4 @@
-import { botSubSessions, heldByBackground, liveSubSessionActivity, mainSessionBusy, taskView, type SubSessionLive, type TaskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
+import { BOARD_ITEM_CONFLICT, botSubSessions, heldByBackground, liveSubSessionActivity, mainSessionBusy, taskView, type SubSessionLive, type TaskView, type Team, type WindowGroup, type BoardItem } from '@orchardworks/agent-remote-protocol';
 import type { PageView, SideCard, TaskDirectory } from '@orchardworks/agent-client-web/react';
 import type { Translate } from '@orchardworks/agent-client';
 
@@ -128,7 +128,17 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
     },
     canOpenBot: botId => !!sessionOf(botId),
     openBot: botId => { const worker = sessionOf(botId); if (worker) open(worker); },
-    ...(writeBoard ? { writeBoard } : {}),
+    // Capture the inbox the person saw, including its seat. Never downgrade a missing observation to an ordinary edit.
+    ...(writeBoard ? { writeBoard: async (botId, edit) => {
+      const change = edit.items?.find(entry => entry.key !== undefined);
+      if (!change) return writeBoard(botId, edit);
+      const team = inbox(botId), seat = team?.members[0], board = team?.inbox?.board;
+      const item = board?.items.find(row => row.key === change.key);
+      if (!team || !seat?.nativeSessionId || !item || item.version !== change.version || edit.items?.length !== 1 || edit.plan)
+        throw new Error(BOARD_ITEM_CONFLICT);
+      return writeBoard(botId, { ...edit, ifItem: { teamId: team.id, seatId: seat.id, hostId: seat.hostId,
+        providerId: seat.providerId, nativeSessionId: seat.nativeSessionId, planVersion: board?.plan?.version ?? 0, item } });
+    } } : {}),
     // A standing bot's inbox is bound to its session; its board travels on it.
     board: bot => [...(tasks ?? []).find(team => team.status === 'active' && team.inbox && team.members[0]?.providerId === bot.providerId && team.members[0].nativeSessionId === bot.nativeSessionId)?.inbox?.board?.items ?? []]
       .sort((a: BoardItem, b: BoardItem) => b.updatedAt - a.updatedAt),

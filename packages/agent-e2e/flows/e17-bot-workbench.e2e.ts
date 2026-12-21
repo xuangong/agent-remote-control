@@ -129,3 +129,33 @@ it('E17: on a phone the workbench is a list, a row pushes the sub-session full s
   await expect.poll(() => overview.count(), { timeout: 10_000 }).toBe(1);
   await context.close();
 });
+
+it('E17: a second ledger cannot close an item another page changed while the form was open', async () => {
+  const { context, page } = await openPage(browser, stack.sessionUrl('chief'));
+  try {
+    await teamOf(stack, context);
+    await hasToolsOf(stack, 'chief');
+    const workbench = await bindingWorkbench(context, await botIdOf(context, 'Chief'), 'chief', 'Chief');
+    const created = await stack.provider.useTool('chief', 'update_board', { items: [{ title: 'Review notes' }] }) as { items: { key: number }[] };
+    const key = created.items[0]!.key;
+    const editor = async (tab: Page) => {
+      await tab.goto(`${stack.origin}/?mode=window&window=${workbench}`);
+      await tab.getByRole('button', { name: 'Ledger', exact: true }).first().waitFor();
+      const ledger = tab.locator('.lab-workbench-ledger');
+      if (!await ledger.count()) await tab.getByRole('button', { name: 'Ledger', exact: true }).first().click();
+      const row = ledger.locator(`[data-board-item="${key}"]`);
+      await row.locator('.lab-board-toggle').click();
+      await row.getByRole('button', { name: 'Edit item' }).click();
+      return row.locator('form');
+    };
+    const other = await context.newPage();
+    const first = await editor(page), late = await editor(other);
+    await late.getByLabel('Status').selectOption('done');
+    await first.getByLabel('Status').selectOption('waiting');
+    await first.getByRole('button', { name: 'Save item' }).click();
+    await first.waitFor({ state: 'detached' });
+    await late.getByRole('button', { name: 'Save item' }).click();
+    await expect.poll(() => other.locator('.lab-board [role="alert"]').allTextContents()).toContainEqual(expect.stringContaining('Your edit was not saved'));
+    expect(await stack.provider.useTool('chief', 'board', { item: key })).toMatchObject({ item: { version: 2, status: 'waiting', updatedBy: 'person' } });
+  } finally { await context.close(); }
+});

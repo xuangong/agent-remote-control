@@ -1,6 +1,6 @@
 import { useContext, useState, type FormEvent } from 'react';
 import { errorWords } from '@orchardworks/agent-client';
-import { BOARD_BRIEF_LIMIT, BOARD_PLAN_LIMIT, boardItemOpen, type Board, type BoardItemEdit, type BoardItem, type BoardOverwrite, type BoardWriteResult } from '@orchardworks/agent-remote-protocol';
+import { BOARD_ITEM_CONFLICT, BOARD_BRIEF_LIMIT, BOARD_PLAN_LIMIT, boardItemOpen, type Board, type BoardItemEdit, type BoardItem, type BoardOverwrite, type BoardWriteResult } from '@orchardworks/agent-remote-protocol';
 import { LocaleContext, useTranslate } from '@orchardworks/agent-client-web/react';
 import { dateLocale, replyTime } from '../../kernel/reply-time.js';
 import { Badge, Button, Notice, Field, Select, TextArea, TextInput, type BadgeTone } from '@orchardworks/agent-client-web/primitives';
@@ -11,20 +11,21 @@ import { boardTree, itemEdit, type BoardChoice, type BoardNode } from './board-m
 type Translate = ReturnType<typeof useTranslate>;
 const STATUSES = ['open', 'working', 'waiting', 'done', 'cancelled'] as const;
 const STATUS_TONE: Readonly<Record<BoardItem['status'], BadgeTone>> = { open: 'neutral', working: 'brand', waiting: 'warning', done: 'success', cancelled: 'neutral' };
+const revealError = (node: HTMLDivElement | null) => node?.scrollIntoView?.({ block: 'nearest' });
 const clip = (text: string) => text.length > 60 ? `${text.slice(0, 59)}…` : text;
 
 /**
  * A standing bot's board (bots plan 8g): the plan note with its changes and whys, then the open items as a tree by parent, finished
  * ones folded under Done. An item assigned to a standing staff bot opens into that bot's board, read only, one level. The person edits
- * items and the plan note in place; a stale edit says what it replaced.
+ * items and the plan note in place; an item edit stays bound to the snapshot that opened the form.
  */
 export function BoardList({ choice }: { choice: BoardChoice }) {
   const t = useTranslate();
   const [notice, setNotice] = useState<readonly string[]>([]), [error, setError] = useState<string>(), [pending, setPending] = useState(false);
-  const save = choice.save && (async (edit: Parameters<NonNullable<BoardChoice['save']>>[0]) => {
+  const save: Save = choice.save && (async (edit, writer = choice.save) => {
     setPending(true); setError(undefined); setNotice([]);
-    try { const result = await choice.save!(edit); setNotice(overwritten(result, choice, t)); return true; }
-    catch (reason) { setError(errorWords(reason, t, 'details.boardSaveFailed')); return false; }
+    try { const result = await writer!(edit); setNotice(overwritten(result, choice, t)); return true; }
+    catch (reason) { setError(reason instanceof Error && reason.message === BOARD_ITEM_CONFLICT ? t('details.boardConflict') : errorWords(reason, t, 'details.boardSaveFailed')); return false; }
     finally { setPending(false); }
   });
   return <div className="lab-board">
@@ -38,11 +39,11 @@ export function BoardList({ choice }: { choice: BoardChoice }) {
       {board.archive?.map(item => <p key={item.key} className="lab-board-text">#{item.key} {item.title} · {t(`details.boardStatus.${item.status}`)}{item.result ? ' · ' + item.result : ''}</p>)}
     </details>)}
     {notice.map(line => <Notice key={line} tone="warning" className="lab-board-notice">{line}</Notice>)}
-    {error ? <Notice tone="danger" className="lab-board-notice">{error}</Notice> : null}
+    {error ? <div ref={revealError}><Notice tone="danger" className="lab-board-notice">{error}</Notice></div> : null}
   </div>;
 }
 
-type Save = ((edit: Parameters<NonNullable<BoardChoice['save']>>[0]) => Promise<boolean>) | undefined;
+type Save = ((edit: Parameters<NonNullable<BoardChoice['save']>>[0], writer?: BoardChoice['save']) => Promise<boolean>) | undefined;
 
 /** What a stale edit replaced, one line each, from the Relay's answer. */
 function overwritten(result: BoardWriteResult, choice: BoardChoice, t: Translate): string[] {
@@ -124,15 +125,15 @@ function ItemRow({ node, choice, ownerName, save, pending, depth }: Omit<TreePro
   const t = useTranslate();
   const locale = useContext(LocaleContext);
   const { item } = node;
-  const [open, setOpen] = useState(false), [editing, setEditing] = useState<{ title: string; status: BoardItem['status']; assignee: string; brief: string }>();
+  const [open, setOpen] = useState(false), [editing, setEditing] = useState<{ original: BoardItem; writer: BoardChoice['save']; title: string; status: BoardItem['status']; assignee: string; brief: string }>();
   const doer = item.assignee === 'self' ? undefined : item.assignee;
   const doerName = doer ? choice.name(doer) : ownerName;
   const staff = depth === 0 && doer ? choice.staffBoard?.(doer) : undefined;
-  const form = editing && itemEdit(item, editing);
+  const form = editing && itemEdit(editing.original, editing);
   const finished = item.status === 'done' || item.status === 'cancelled';
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (form && save && await save({ items: [form] })) setEditing(undefined);
+    if (form && editing?.writer && save && await save({ items: [form] }, editing.writer)) setEditing(undefined);
   }
   const assignees = [{ botId: 'self', name: ownerName }, ...choice.choices, ...doer && !choice.choices.some(bot => bot.botId === doer) ? [{ botId: doer, name: doerName }] : []];
   return <li data-board-item={item.key} data-status={item.status}>
@@ -160,7 +161,7 @@ function ItemRow({ node, choice, ownerName, save, pending, depth }: Omit<TreePro
         </span>
       </form> : <span className="lab-details-actions">
         {doer && choice.canOpen?.(doer) ? <Button size="small" onClick={() => choice.open?.(doer)}>{t('details.boardOpenDoer', { name: doerName })}</Button> : null}
-        {save ? <Button size="small" onClick={() => setEditing({ title: item.title, status: item.status, assignee: item.assignee, brief: item.brief ?? '' })}>{t('details.boardEdit')}</Button> : null}
+        {save ? <Button size="small" onClick={() => setEditing({ original: item, writer: choice.save, title: item.title, status: item.status, assignee: item.assignee, brief: item.brief ?? '' })}>{t('details.boardEdit')}</Button> : null}
         {save && !finished ? <Button size="small" variant="destructive" disabled={pending} onClick={() => void save({ items: [{ key: item.key, version: item.version, status: 'cancelled' }] })}>{t('details.boardCancel')}</Button> : null}
       </span>}
       {doer && depth === 0 ? <section className="lab-board-staff" aria-label={t('details.boardStaff', { name: doerName })} data-staff-board={doer}>

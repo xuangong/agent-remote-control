@@ -629,6 +629,15 @@
       {
         "action": "update_board",
         "botId": "b_11111111111111111111111111111111",
+        "ifItem": {
+          "teamId": "inbox", "seatId": "main", "hostId": "mac", "providerId": "codex", "nativeSessionId": "chief", "planVersion": 0,
+          "item": { "key": 1, "title": "Notes", "status": "open", "assignee": "self", "links": [], "version": 1, "changedAt": {}, "updatedAt": 1, "updatedBy": "person" }
+        },
+        "items": [{ "key": 1, "version": 1, "status": "done" }]
+      },
+      {
+        "action": "update_board",
+        "botId": "b_11111111111111111111111111111111",
         "items": [
           {
             "key": 7,
@@ -661,6 +670,10 @@
       }
     ],
     "invalid": [
+      {
+        "action": "update_board", "botId": "b_11111111111111111111111111111111", "ifItem": {},
+        "items": [{ "key": 1, "version": 1, "status": "done" }]
+      },
       {
         "action": "update_board",
         "botId": "Chief",

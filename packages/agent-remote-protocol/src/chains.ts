@@ -2,7 +2,7 @@ import { Type, type Static } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { LibraryAction, type LibraryView } from './account-library.js';
 import type { ReviewLogEntry } from './review.js';
-import { BoardItemEdit, BoardPlanEdit, BotId } from './bots.js';
+import { BoardItem, BoardItemEdit, BoardPlanEdit, BotId } from './bots.js';
 import { Routine, ROUTINE_PROMPT_LIMIT, ROUTINE_RUNS_PER_DAY_LIMIT, ROUTINE_USD_PER_DAY_LIMIT } from './routines.js';
 import { RoutineSchedule } from './routine-schedule.js';
 import { ModelRates, UnattendedBudget, UnattendedSettings, UsageDay } from './unattended.js';
@@ -86,6 +86,13 @@ export const ChainThresholds = Type.Object({ tokens: Type.Optional(Type.Integer(
 export type ChainThresholds = Static<typeof ChainThresholds>;
 export const isChainThresholds = (value: unknown): value is ChainThresholds => Value.Check(ChainThresholds, value);
 
+/** The page's original observation, checked against the active inbox at commit. */
+const boardId = Type.String({ minLength: 1, maxLength: 256 });
+export const BoardObservation = Type.Object({ teamId: boardId, seatId: boardId, hostId: boardId, providerId: boardId,
+  nativeSessionId: Type.String({ minLength: 1, maxLength: 512 }), planVersion: count, item: BoardItem }, object);
+export type BoardObservation = Static<typeof BoardObservation>;
+export const BOARD_ITEM_CONFLICT = 'Board or item changed. Read the item again and reassess before retrying.';
+
 /**
  * What the person does from the audit (bots design 7). stop: the chain's waiting messages are withdrawn, its running turns stopped and
  * its sub-sessions' running turns interrupted; a bot's later call in it is refused. stop_bot: the same for one bot's part. pause_bot and resume_bot: a
@@ -103,6 +110,8 @@ export const ChainAction = Type.Union([
   Type.Object({ action: Type.Literal('set_primary'), botId: BotId, primary: Type.Boolean() }, object),
   // The person writes a standing bot's board as the person; the bots the write changes are told, as when a bot writes it.
   Type.Object({ action: Type.Literal('update_board'), botId: BotId, items: Type.Optional(Type.Array(BoardItemEdit, { minItems: 1, maxItems: 10 })), plan: Type.Optional(BoardPlanEdit) }, object),
+  Type.Object({ action: Type.Literal('update_board'), botId: BotId, ifItem: BoardObservation, items: Type.Array(
+    Type.Object({ ...BoardItemEdit.properties, key: BoardItem.properties.key, version: BoardItem.properties.version }, object), { minItems: 1, maxItems: 1 }) }, object),
   Type.Object({ action: Type.Literal('set_thresholds'), thresholds: ChainThresholds }, object),
   Type.Object({ action: Type.Literal('revoke_approval'), chainId: ChainId, cwd: StandingApproval.properties.cwd }, object),
   // The person's own routines of a standing bot (routines design 6, 10): set one by name, pause or resume it, delete it, or run it now as a test.

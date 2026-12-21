@@ -80,6 +80,10 @@ describe('a bot\'s board', () => {
   it('is edited by the person through an audit action that names the bot, and answers with what a stale edit overwrote', () => {
     for (const action of board.personEdits.valid) expect(isChainAction(action)).toBe(true);
     for (const action of board.personEdits.invalid) expect(isChainAction(action)).toBe(false);
+    const guarded = board.personEdits.valid.find((entry: object) => 'ifItem' in entry);
+    expect(isChainAction({ ...guarded, items: [...guarded.items, ...guarded.items] })).toBe(false);
+    expect(isChainAction({ ...guarded, plan: { text: 'Plan', why: 'Test' } })).toBe(false);
+    expect(isChainAction({ ...guarded, items: [{ key: 1, status: 'done' }] })).toBe(false);
     for (const result of board.writeResults.valid) expect(isBoardWriteResult(result)).toBe(true);
     for (const result of board.writeResults.invalid) expect(isBoardWriteResult(result)).toBe(false);
   });

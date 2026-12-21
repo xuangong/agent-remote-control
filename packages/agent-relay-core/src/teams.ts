@@ -420,7 +420,7 @@ export class TeamBroker {
     if (action.action === 'update_board') {
       // What the bots are told of the person's edit is one chain of its own, caused by the person: not the timer chain the bot ran in last.
       const bots = this.bots ?? fail(unavailableAssistants), scope = chainScope(editChainId(action.botId, this.ports.now()));
-      try { return await inChain(scope, () => bots.personUpdateBoard(action.botId, action.items, action.plan)); }
+      try { return await inChain(scope, () => bots.personUpdateBoard(action.botId, action.items, 'plan' in action ? action.plan : undefined, 'ifItem' in action ? action.ifItem : undefined)); }
       finally { await this.chains.record(scope, { cause: 'person', bot: action.botId }).catch(() => undefined); }
     }
     if (action.action === 'routine_set' || action.action === 'routine_pause' || action.action === 'routine_delete' || action.action === 'routine_test' || action.action === 'routine_rotate_hook') return (this.bots ?? fail(unavailableAssistants)).personRoutine(action);

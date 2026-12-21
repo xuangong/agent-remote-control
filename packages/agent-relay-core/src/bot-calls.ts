@@ -674,7 +674,9 @@ export class BotCalls {
     const readOnly = !!call.bot && target.key !== self.key && !self.task;
     if (call.item !== undefined) {
       const item = items.find(entry => entry.key === call.item), gone = item ? undefined : archive.find(entry => entry.key === call.item);
-      return { bot: name, ...(gone ? { item: gone, archived: true } : { item: item ?? fail(`No item ${call.item} on that board, nor in its archive.`) }), ...(readOnly ? { readOnly } : {}) };
+      const ifCurrent = item && !readOnly && !self.task && hostId === target.hostId && call.owner.providerId === target.providerId &&
+        call.owner.nativeSessionId === target.nativeSessionId ? this.inboxes.boardCondition(this.broker.ports.read(), target, item.key) : undefined;
+      return { bot: name, ...(ifCurrent ? { ifCurrent } : {}), ...(gone ? { item: gone, archived: true } : { item: item ?? fail(`No item ${call.item} on that board, nor in its archive.`) }), ...(readOnly ? { readOnly } : {}) };
     }
     // archived: the finished items that left the board whose title or result hold every word of the query, newest first.
     if (call.archived !== undefined) {
@@ -700,7 +702,12 @@ export class BotCalls {
     if (self.task) {
       if (call.plan) fail('A sub-session does not write the plan note.');
       written = await this.board.write(this.ownerOf(self)?.standing ?? fail('This sub-session\'s bot is gone.'), edits, undefined, self.key, self.key);
-    } else written = await this.board.write(self.standing ?? fail('Only a standing bot keeps a board.'), edits, call.plan, self.key);
+    } else {
+      const bot = self.standing ?? fail('Only a standing bot keeps a board.');
+      if (edits.some(edit => edit.ifCurrent !== undefined) && (hostId !== bot.hostId || call.owner.providerId !== bot.providerId ||
+        call.owner.nativeSessionId !== bot.nativeSessionId)) fail('The main session changed. Read the board again.');
+      written = await this.board.write(bot, edits, call.plan, self.key);
+    }
     await this.notify(written.notices.filter(notice => notice.to !== self.key));
     return { items: written.items, ...(written.plan ? { plan: written.plan } : {}) };
   }

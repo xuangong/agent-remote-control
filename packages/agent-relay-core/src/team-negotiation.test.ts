@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { afterEach, expect, test } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAgentRemoteRelay, createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
-import { isTeam, readTeamPollDelta, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
+import { isTeam, readTeamPollDelta, type TeamHostCall, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { createHostBroker, type RemoteHostBrokerState } from './broker.js';
 import { memoryHostClient, relaySocket } from './test-utils/ws-relay-socket.js';
 import { type SavedTeam } from './team-delivery.js';
@@ -47,7 +47,7 @@ function savedTeam(): SavedTeam {
     link: { assistants: ['leader', 'worker'], recent: [] } };
 }
 
-async function currentRelay(team: SavedTeam | SavedTeam[] = savedTeam(), successor = false) {
+async function currentRelay(team: SavedTeam | SavedTeam[] = savedTeam(), successor = false, groups: WindowGroup[] = []) {
   let broker: ReturnType<typeof createHostBroker>, saved: RemoteHostBrokerState = {
     keys: [[createHash('sha256').update('key').digest('hex'), { kind: 'device', installationId: 'controller', expires: Number.MAX_SAFE_INTEGER }]],
     hosts: [{ id: 'host', installationId: 'controller', name: 'Host', legacyDsh: false, teamManagement: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] }], bindings: [], creations: [], teams: Array.isArray(team) ? team : [team],
@@ -60,7 +60,7 @@ async function currentRelay(team: SavedTeam | SavedTeam[] = savedTeam(), success
       receipt: { version: 3, maxProjectionBytes: 10000, token: 'token', authority: { version: 1, origin, issuer: 'issuer', namespace: 'tenant', ownerSubject: 'owner' }, controllerId: 'controller', request, associationRevision: 0, lineage: [ref('A')], relations: [] },
       projection: { version: 1, role: { id: 'role', revision: 2, origin: ref('A'), current: ref('B'), workspace }, receipt: { ...request, to: ref('B'), phase: 'committed', committedRevision: 2, startedAt: 'now', updatedAt: 'now', prepared: { ...request, to: ref('B'), workspace, participants: [], associationRevision: 0, capture: { epoch: 'e', seq: 1, capturedAt: 'now' } } } } }] };
   }
-  const make = () => createHostBroker({ origin, assistantGroups: () => [], initialState: saved, heartbeatIntervalMs: 200, heartbeatTimeoutMs: 100, onStateChange(state) { saved = structuredClone(state); } }); broker = make();
+  const make = () => createHostBroker({ origin, assistantGroups: () => groups, initialState: saved, heartbeatIntervalMs: 200, heartbeatTimeoutMs: 100, onStateChange(state) { saved = structuredClone(state); } }); broker = make();
   const prepare = (url: string, headers: Record<string, string>) => broker.prepareUpgrade(new Request(url, { headers }));
   /** A real loopback listener in front of the Relay, for the one test whose subject is a Controller's own uplink client. */
   async function listen() {
@@ -98,6 +98,37 @@ async function currentRelay(team: SavedTeam | SavedTeam[] = savedTeam(), success
   }
   return { listen, request, connect, snapshot: () => saved, restart() { broker.close(); broker = make(); } };
 }
+
+test('the real uplink commits exactly one conditional edit and refuses an observation from before restart', async () => {
+  const owner = { providerId: 'codex', nativeSessionId: 'main' };
+  const group = { window: { id: 'g', title: 'g', revision: 1, views: [{ id: 'v', placement: 'primary', binding: { ...owner, hostId: 'host', title: 'Chief' } }] },
+    bots: { rank: 'm', members: { v: { botId: 'b_' + '1'.repeat(32), name: 'Chief' } } } } as unknown as WindowGroup;
+  const current = await currentRelay([], false, [group]), url = await current.listen();
+  const connect = async () => {
+    const relay = createAgentRemoteRelay({ providers: [] }); close.push(() => relay.close());
+    const host = createRemoteHostUplinkClient({ relay, url, installationId: 'controller', name: 'Host', remoteKey: 'key',
+      teamManagement: true, tasks: true, coordinatorProviders: ['codex'], providers: [{ providerId: 'codex', displayName: 'Codex' }],
+      resolveSession: () => undefined, control: () => ({ status: 200, body: '{}' }) });
+    close.push(() => host.close()); await host.ready; return host;
+  };
+  const host = await connect();
+  await host.teamRequest({ action: 'update_board', owner, items: [{ title: 'Canvas', status: 'working' }] });
+  const read = { action: 'board', owner, item: 1 } as const;
+  const before = await host.teamRequest(read) as { ifCurrent: string };
+  expect(before.ifCurrent).toMatch(/^[0-9a-f]{64}$/);
+  const edits = (['done', 'waiting'] as const).map(status => host.teamRequest({ action: 'update_board', owner,
+    items: [{ key: 1, version: 1, status, ifCurrent: before.ifCurrent }] }));
+  const results = await Promise.allSettled(edits);
+  expect(results.map(row => row.status).sort()).toEqual(['fulfilled', 'rejected']);
+  const after = await host.teamRequest(read) as { ifCurrent: string; item: { version: number } };
+  expect(after.item.version).toBe(2);
+  await host.close();
+  current.restart();
+  const next = await connect();
+  await expect(next.teamRequest({ action: 'update_board', owner, items: [{ key: 1, version: 2, status: 'open', ifCurrent: after.ifCurrent }] }))
+    .rejects.toThrow('Board or item changed');
+  expect(await next.teamRequest(read)).toMatchObject({ item: after.item });
+}, 10000);
 
 test('current Relay acknowledges Team succession only when offered', async () => {
   const f = await currentRelay();

@@ -13,7 +13,7 @@ import type { BotRoutines } from './routines.js';
 const fail = (message: string): never => { throw new Error(message); };
 type Writer = BoardItem['updatedBy'];
 /** What a writer sets of one item; `assignee` is a bot id or self, resolved by the caller. A new item has no key. */
-export interface ItemEdit { key?: number; version?: number; title?: string; status?: BoardStatus; followUp?: BoardItem['followUp']; assignee?: string; parent?: number | null; links?: BoardLink[]; brief?: string; result?: string }
+export interface ItemEdit { ifCurrent?: string; key?: number; version?: number; title?: string; status?: BoardStatus; followUp?: BoardItem['followUp']; assignee?: string; parent?: number | null; links?: BoardLink[]; brief?: string; result?: string }
 export interface PlanEdit { text: string; why: string; version?: number }
 /** A line the Relay queues for a bot, written from the record; `key` makes a repeated notice queue once. `held`: it waits for the receiver's next input. */
 export interface ItemNotice { to: string; text: string; key: unknown[]; held?: true }
@@ -268,7 +268,29 @@ export class BotBoard {
     return archiveView(this.inboxes.current(this.broker.ports.read(), bot)?.inbox?.board, this.broker.ports.now());
   }
   write(bot: Assistant, edits: readonly ItemEdit[] | undefined, plan: PlanEdit | undefined, by: Writer, own?: string): Promise<BoardWrite> {
+    const guarded = edits?.find(edit => edit.ifCurrent !== undefined);
+    if (guarded) {
+      if (edits?.length !== 1 || plan || own || by !== bot.key || guarded.key === undefined || guarded.version === undefined)
+        fail('A conditional write requires one item with key and version from your own main session, without a plan.');
+      return this.writeCurrent(bot, guarded);
+    }
     return this.change(bot, (box, now) => writeBoard(box, edits, plan, by, now, own));
+  }
+  /** Check before preparing an inbox: a stale writer must never trigger a handoff or create a seat. */
+  private async writeCurrent(bot: Assistant, edit: ItemEdit): Promise<BoardWrite> {
+    const written = await this.broker.change(teams => {
+      const now = this.broker.ports.now(), team = this.inboxes.current(teams, bot);
+      const box = team?.inbox, item = box?.board?.items.find(entry => entry.key === edit.key);
+      if (!team || !box || !item || stale(item, now) || item.version !== edit.version ||
+        this.inboxes.boardCondition(teams, bot, item.key) !== edit.ifCurrent)
+        return fail('Board or item changed. Read the item again and reassess before retrying.');
+      const result = writeBoard(box, [edit], undefined, bot.key, now);
+      this.work.syncWorkRoutine(team, now);
+      team.revision++; team.updatedAt = now;
+      return result;
+    });
+    this.work.arm();
+    return written;
   }
   /** Work handed away names its item: the item records the assignee and the brief. */
   assign(bot: Assistant, key: number, assignee: string, brief: string, by: Writer, places: readonly BoardLink[] = []): Promise<ItemNotice[]> {

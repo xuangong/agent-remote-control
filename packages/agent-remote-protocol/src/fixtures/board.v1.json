@@ -498,6 +498,11 @@
   "calls": {
     "valid": [
       {
+        "action": "update_board",
+        "owner": { "providerId": "codex", "nativeSessionId": "main" },
+        "items": [{ "key": 5, "version": 7, "status": "done", "ifCurrent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }]
+      },
+      {
         "action": "board",
         "owner": {
           "providerId": "claude",
@@ -556,6 +561,11 @@
       }
     ],
     "invalid": [
+      {
+        "action": "update_board",
+        "owner": { "providerId": "codex", "nativeSessionId": "main" },
+        "items": [{ "key": 5, "version": 7, "status": "done", "ifCurrent": "bad" }]
+      },
       {
         "action": "board",
         "owner": {

@@ -9,7 +9,7 @@ import { coreInstructions, standingMission, type MissionSetter, firstReplySummar
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { handoffInbox } from './inbox-handoff.js';
 import { plain } from './drafts.js';
-import { assistantSeat, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
+import { accountDirectory, assistantSeat, type Assistant, type AssistantBrokerPorts, type AssistantPorts } from './assistants.js';
 import { pruneCoordination } from './coordination-retention.js';
 import { pushBackQuietRoutines } from './routines.js';
 
@@ -23,6 +23,27 @@ export interface MissionSet { setBy: MissionSetter }
 export class BotInboxes {
   /** account: what the account shares with a bot of a provider (facts about the person, the time zone, skills its CLI cannot load); part of the standing instructions. */
   constructor(private readonly broker: AssistantBrokerPorts, private readonly ports?: Pick<AssistantPorts, 'placeBot'>, private readonly account: (providerId: string) => AccountContext = () => ({}), private readonly onPrepared?: () => void) {}
+  // One broker per account. A restart or account switch invalidates every previous observation.
+  private readonly boardScope = randomUUID();
+
+  /** A condition for one live item on an unambiguous, settled main seat. Never follow a move alias. */
+  boardCondition(teams: readonly SavedTeam[], bot: Assistant, key: number): string | undefined {
+    const directory = accountDirectory(this.broker.ports.assistants?.groups() ?? []);
+    const matches = directory.filter(entry => entry.key === bot.key);
+    const current = matches[0];
+    if (matches.length !== 1 || !current || current.groupId !== bot.groupId || current.viewId !== bot.viewId ||
+      current.hostId !== bot.hostId || current.providerId !== bot.providerId || current.nativeSessionId !== bot.nativeSessionId) return;
+    const session = this.sessionKey(bot.hostId, bot.providerId, bot.nativeSessionId);
+    const active = teams.filter(team => team.inbox?.botId === bot.key && team.status !== 'archived');
+    const team = active[0], seat = team?.members[0], box = team?.inbox;
+    if (!session || active.length !== 1 || team?.status !== 'active' || !seat || box?.pending || team.members.length !== 1 ||
+      seat.hostId !== bot.hostId || seat.providerId !== bot.providerId || seat.nativeSessionId !== bot.nativeSessionId) return;
+    const board = box?.board, rows = board?.items.filter(item => item.key === key);
+    if (!board || rows?.length !== 1 || board.archive?.some(item => item.key === key)) return;
+    return digest([this.boardScope, bot.key, bot.groupId, bot.viewId, team.id, team.createdAt, seat.id,
+      seat.hostId, seat.providerId, seat.nativeSessionId, session, board.plan?.version, rows[0]]);
+  }
+
   /** The account's Style, which every bot's standing text starts with. */
   style(): string | undefined { return this.account('').style; }
   private sessionKey(hostId: string, providerId: string, nativeSessionId: string): string | undefined {

@@ -307,6 +307,92 @@ describe('bot inbox handoff', () => {
     expect(f.inboxes().map(savedTeamProblem)).toEqual([undefined, undefined]);
   });
 
+  it.each([
+    ['old live to live', false, false, false], ['new live to live', true, false, false],
+    ['old live to archive', false, false, true], ['new live to archive', true, false, true],
+    ['old archive to live', false, true, false], ['new archive to live', true, true, false],
+    ['old archive to archive', false, true, true], ['new archive to archive', true, true, true],
+  ] as const)('keeps a missing parent on the %s side unresolved through retry', async (_, reverse, archived, archivedTarget) => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = 'archiving';
+    const seat = old.members[0]!.id;
+    old.messages = [{ id: 'handoff', from: seat, to: seat, createdAt: 1, status: 'queued', text: 'Review both boards' }];
+    const [source, other] = reverse ? [current, old] : [old, current];
+    const gone = { title: 'Finished', status: 'done' as const, closedAt: 1 };
+    source.inbox!.board = archived ? { next: 8, items: [], archive: [{ ...gone, key: 6, parent: 5 }, { ...gone, key: 7, parent: 5 }] }
+      : { next: 8, items: [{ ...item(6), parent: 5 }] };
+    other.inbox!.board = archivedTarget ? { next: 6, items: [], archive: [{ ...gone, key: 5 }] } : { next: 6, items: [item(5)] };
+    f.seed(old);
+    const prior = structuredClone(old.inbox!.board), latest = structuredClone(current.inbox!.board);
+    await f.poll();
+    await f.poll();
+    expect(f.inboxes().map(team => team.inbox!.board)).toEqual([prior, { ...latest, next: 8 }]);
+    expect(f.inboxes().map(team => team.messages.filter(row => row.id === 'handoff').length)).toEqual([0, 1]);
+    expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 8 }] });
+  });
+
+  it('requires a new observation after a handoff even when key, version and item content survived', async () => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    await f.call({ action: 'update_board', items: [{ title: 'Canvas', status: 'working' }] });
+    const read = () => f.call({ action: 'board', item: 1 }) as Promise<{ ifCurrent: string }>;
+    const finish = (ifCurrent: string) => f.call({ action: 'update_board', items: [{ key: 1, version: 1, status: 'done', ifCurrent }] });
+    const before = await read();
+    f.binding.nativeSessionId = 'next';
+    await f.poll();
+    const state = structuredClone(f.inboxes());
+    await expect(finish(before.ifCurrent)).rejects.toThrow('Board or item changed');
+    expect(f.inboxes()).toEqual(state);
+    const after = await read();
+    expect(after.ifCurrent).not.toBe(before.ifCurrent);
+    expect(await finish(after.ifCurrent)).toMatchObject({ items: [{ key: 1, version: 2 }] });
+  });
+
+  it.each(['complete', 'orphaned', 'merged'])('closes only current work when the previous family is %s', async history => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = history === 'merged' ? 'archived' : 'archiving';
+    const children = [6, 7].map(key => ({ key, parent: 5, title: 'Previous work', status: 'done' as const, closedAt: 1 }));
+    const family = [10, 14, 16].map((version, index) => ({ ...item(5 + index), version, status: 'done' as const,
+      closedAt: 1, ...(index ? { parent: 5 } : {}) }));
+    const plan = (version: number) => ({ text: 'Plan', version, changes: [] });
+    old.inbox!.board = { next: 8, plan: plan(21), items: history === 'complete' ? family : [],
+      ...(history === 'orphaned' ? { archive: children } : {}) };
+    current.inbox!.board = { next: 8, plan: plan(3), items: [{ ...item(5), title: 'Mobile canvas', version: 7, status: 'working', followUp: 'owner' }],
+      ...(history === 'merged' ? { archive: children } : {}) };
+    f.seed(old);
+    const previous = structuredClone(old.inbox!.board);
+    await f.poll();
+    const { ifCurrent } = await f.call({ action: 'board', item: 5 }) as { ifCurrent: string };
+    expect(ifCurrent).toMatch(/^[0-9a-f]{64}$/);
+    await f.call({ action: 'update_board', items: [{ key: 5, version: 7, status: 'done', ifCurrent }] });
+    await f.poll();
+    const [retired, live] = f.inboxes().map(team => team.inbox!.board);
+    expect(retired).toEqual(previous);
+    expect(live!.plan).toEqual(plan(3));
+    expect(live!.items).toMatchObject([{ key: 5, title: 'Mobile canvas', version: 8, status: 'done' }]);
+    expect(live!.archive).toEqual(history === 'merged' ? children : undefined);
+  });
+
+  it('merges disjoint boards without allocating the number of a missing ancestor on the next write', async () => {
+    const f = fixture('Watch the release.');
+    await f.poll();
+    const current = f.inboxes()[0]!, old = structuredClone(current);
+    old.id = 'previous';
+    old.status = 'archiving';
+    old.inbox!.board = { next: 3, items: [{ ...item(2), parent: 5 }] };
+    current.inbox!.board = { next: 5, items: [item(4)] };
+    f.seed(old);
+    await f.poll();
+    expect(await f.call({ action: 'update_board', items: [{ title: 'Next' }] })).toMatchObject({ items: [{ key: 6 }] });
+    expect(await f.call({ action: 'board' })).toMatchObject({ items: [{ key: 2, parent: 5 }, { key: 4 }, { key: 6 }] });
+  });
+
   it('refuses to merge conflicting boards and keeps the current one writable through both clients', async () => {
     const f = fixture('Watch the release.');
     await f.poll();

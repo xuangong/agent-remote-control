@@ -222,7 +222,8 @@ export const TeamHostCall = Type.Union([
     since: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })), archived: Type.Optional(Type.String({ maxLength: 120 })) }, object),
   // Every write names the version it read (bots design 6.1). A new item names none; `assignee` is a bot by name or id, or self. parent null clears it.
   Type.Object({ action: Type.Literal('update_board'), owner: BotCaller,
-    items: Type.Optional(Type.Array(BoardItemEdit, { minItems: 1, maxItems: 10 })), plan: Type.Optional(BoardPlanEdit) }, object),
+    items: Type.Optional(Type.Array(Type.Object({ ...BoardItemEdit.properties,
+      ifCurrent: Type.Optional(Type.String({ pattern: '^[0-9a-f]{64}$', maxLength: 64 })) }, object), { minItems: 1, maxItems: 10 })), plan: Type.Optional(BoardPlanEdit) }, object),
   // A bot's pages: it writes its own (omit pageId to create; team marks the one shown in its conversation and its chief's), and reads any bot's of the account.
   Type.Object({ action: Type.Literal('write_page'), owner: BotCaller, title: Page.properties.title, contents: Page.properties.contents, pageId: Type.Optional(PageId), team: Type.Optional(Type.Literal(true)) }, object),
   Type.Object({ action: Type.Literal('read_page'), owner: BotCaller, pageId: Type.Optional(PageId), bot: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })) }, object),

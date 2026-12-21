@@ -14,11 +14,20 @@ const group = () => ({ window: { id: 'g', title: 'g', revision: 1, views: [['v1'
 function fixture() {
   let state: SavedTeam[] = [], now = 1_000_000, workers = 0;
   const groups = [group()];
+  let gate: (() => Promise<void>) | undefined;
+  function pauseNextCommit() {
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    gate = () => { entered.resolve(); return resume.promise; };
+    return { entered: entered.promise, resume: resume.resolve };
+  }
   const broker = new TeamBroker({
     resolveSession: (hostId, providerId, nativeSessionId) => ({ controllerId: hostId, providerId, nativeSessionId }),
     read: () => state, now: () => now, assertHost: () => {},
     // As the Relay's change does, every Team a change touches is validated before it is kept.
-    change: async update => { let result: unknown; const next = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
+    change: async update => {
+      const pause = gate; gate = undefined;
+      if (pause) await pause();
+      let result: unknown; const next = committed.produce(state, draft => { result = structuredClone(detached(update(draft))); });
       const invalid = next.find(team => !state.includes(team) && !validSavedTeam(team)); if (invalid) throw invalidTeamError(invalid);
       state = next; return result as never; },
     createSeat: async (_, seat) => ({ ...seat.member, creation: 'ready', activity: 'idle', cwd: '/repo', ...(seat.member.nativeSessionId ? {} : { nativeSessionId: `worker-${++workers}` }) }),
@@ -39,7 +48,7 @@ function fixture() {
   const archive = (botId = ids.chief) => board(botId).archive;
   /** Changes the saved Teams directly, as a state an earlier Relay left. */
   const seed = (update: (teams: SavedTeam[]) => void) => { state = committed.produce(state, draft => { update(draft); }); };
-  return { broker, call, as, inbox, board, item, archive, seed, inputs, texts, task, say, state: () => state, advance: (ms: number) => { now += ms; } };
+  return { broker, call, groups, pauseNextCommit, as, inbox, board, item, archive, seed, inputs, texts, task, say, state: () => state, advance: (ms: number) => { now += ms; } };
 }
 const write = (f: ReturnType<typeof fixture>, items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) => f.call('chief', { action: 'update_board', items, ...extra });
 
@@ -371,6 +380,80 @@ describe('the bots that hold an item', () => {
 
 describe('the person\'s edits of a board', () => {
   const edit = (f: ReturnType<typeof fixture>, action: Record<string, unknown>) => f.broker.chainAction({ action: 'update_board', botId: ids.chief, ...action } as never) as Promise<any>;
+  const observed = async (f: ReturnType<typeof fixture>) => {
+    const { item, ifCurrent } = await f.call('chief', { action: 'board', item: 1 });
+    expect(ifCurrent).toMatch(/^[0-9a-f]{64}$/);
+    return { key: item.key, version: item.version, ifCurrent, status: 'done' };
+  };
+
+  it.each(['phone', 'session'])('refuses a pending close when a %s commits first', async writer => {
+    const f = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = await observed(f), pause = f.pauseNextCommit();
+    const pending = write(f, [close]);
+    await pause.entered;
+    const items = [{ key: 1, version: 1, status: 'waiting', result: 'Needs review' }];
+    if (writer === 'phone') await edit(f, { items });
+    else await write(f, items);
+    const before = structuredClone(f.board());
+    pause.resume();
+    await expect(pending).rejects.toThrow('Board or item changed');
+    expect(f.board()).toEqual(before);
+    expect(f.item(1)).toMatchObject({ status: 'waiting', version: 2, result: 'Needs review' });
+    await expect(write(f, [{ ...close, version: 2 }])).rejects.toThrow('Board or item changed');
+  });
+
+  it('commits one of two concurrent closes, rejects replay after reopening and expires archived observations', async () => {
+    const f = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = await observed(f);
+    const results = await Promise.allSettled([write(f, [close]), write(f, [close])]);
+    expect(results.map(row => row.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(f.item(1)).toMatchObject({ status: 'done', version: 2 });
+    await write(f, [{ key: 1, version: 2, status: 'working' }]);
+    await expect(write(f, [close])).rejects.toThrow('Board or item changed');
+    await write(f, [await observed(f)]);
+    const finished = await observed(f);
+    f.advance(BOARD_KEEP_MS);
+    await expect(write(f, [{ ...finished, status: 'working' }])).rejects.toThrow('Board or item changed');
+    expect(await f.call('chief', { action: 'board', item: 1 })).not.toHaveProperty('ifCurrent');
+    await write(f, [{ title: 'New' }]);
+    expect(f.archive()).toMatchObject([{ key: 1, status: 'done' }]);
+    await expect(write(f, [{ ...finished, status: 'working' }])).rejects.toThrow('Board or item changed');
+  });
+
+  it.each(['seat', 'board', 'plan', 'status', 'handoff'])('checks the %s inside the commit before touching either board', async drift => {
+    const f = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = await observed(f), pause = f.pauseNextCommit();
+    const pending = write(f, [close]);
+    await pause.entered;
+    if (drift === 'seat') f.groups[0]!.window.views[0]!.binding!.nativeSessionId = 'next';
+    if (drift === 'plan') await write(f, [], { plan: { text: 'Another plan', why: 'Reassigned' } });
+    if (drift === 'board') f.seed(teams => { teams[0]!.id = 'replacement'; });
+    if (drift === 'status') f.seed(teams => { teams[0]!.inbox!.board!.items[0]!.status = 'waiting'; });
+    if (drift === 'handoff') {
+      const previous = structuredClone(f.inbox(ids.chief));
+      previous.id = 'previous'; previous.status = 'archiving';
+      f.seed(teams => { teams.unshift(previous); });
+    }
+    const before = structuredClone(f.state());
+    pause.resume();
+    await expect(pending).rejects.toThrow('Board or item changed');
+    expect(f.state()).toEqual(before);
+  });
+
+  it('rejects another account with identical saved records and mixed writes', async () => {
+    const f = fixture(), other = fixture();
+    await write(f, [{ title: 'Canvas', status: 'working' }]);
+    const close = await observed(f);
+    other.seed(teams => { teams.push(...structuredClone(f.state())); });
+    await expect(write(other, [close])).rejects.toThrow('Board or item changed');
+    await expect(write(f, [close, { title: 'Another' }])).rejects.toThrow('one item');
+    expect(f.item(1).status).toBe('working');
+    expect(other.item(1).status).toBe('working');
+  });
+
   const told = (f: ReturnType<typeof fixture>) => f.inbox(ids.tracker).messages.map(message => message.text).filter(text => /^\[Item (\d+ )?"/.test(text));
 
   it('writes items and the plan note as the person, with the same versions, and tells the assignee of a changed item once', async () => {

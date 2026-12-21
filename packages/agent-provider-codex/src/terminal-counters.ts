@@ -6,6 +6,7 @@ import type { AgentTurnCounter } from '@orchardworks/agent-provider-sdk';
 export function terminalCounters(text: string, session: string): AgentTurnCounter[] | undefined {
   if (!text.endsWith('\n')) return;
   const turns: AgentTurnCounter[] = [], ids = new Set<string>();
+  let input: string | undefined, model: string | undefined, ambiguous = false;
   let active: string | undefined, last: AgentTurnCounter | undefined;
   try {
     const rows = text.slice(0, -1).split('\n');
@@ -15,10 +16,18 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
       const row = JSON.parse(line), p = row.payload;
       if (row.type === 'session_meta' || row.type === 'compacted') return;
       if (row.type === 'turn_context' && p.turn_id !== active) return;
+      if (row.type === 'turn_context' && typeof p.model === 'string') model = p.model;
       if (row.type !== 'event_msg') continue;
       if (p.type === 'task_started') {
         if (active || typeof p.turn_id !== 'string' || !p.turn_id || ids.has(p.turn_id)) return;
         active = p.turn_id; ids.add(p.turn_id); last = undefined;
+        input = model = undefined; ambiguous = false;
+      } else if (p.type === 'user_message' || p.type === 'item_completed' && p.item?.type === 'UserMessage') {
+        const content = p.item?.content;
+        const message = p.type === 'user_message' ? p.message :
+          Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' && p.thread_id === session ? content[0].text : undefined;
+        if (!active || input !== undefined || p.turn_id && p.turn_id !== active || typeof message !== 'string') ambiguous = true;
+        else input = message;
       } else if (p.type === 'token_count' && p.info) {
         if (!active || p.turn_id && p.turn_id !== active) return;
         const data = p.info.total_token_usage;
@@ -32,6 +41,8 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
         last = { id: active, tokens: u.totalTokens, parts };
       } else if (p.type === 'task_complete' || p.type === 'turn_aborted') {
         if (!active || active !== p.turn_id || !last) return;
+        if (p.type === 'task_complete' && !ambiguous && input && typeof p.last_agent_message === 'string' && p.last_agent_message.trim())
+          last.completion = { input, text: p.last_agent_message.trim(), ...(model ? { model } : {}) };
         turns.push(last); active = undefined;
       } else if (p.type === 'thread_rolled_back' || p.type === 'context_compacted') return;
     }

@@ -412,12 +412,22 @@ export class TaskGroups {
    * The session's turn ended: how it ended and its final text. The result is the `final_summary` the session reported during the turn, or
    * the final text; its bot is told once, and the session is idle with its context kept. A turn the session ran for a person's own `/side` tells no bot.
    */
-  turnEnded(hostId: string, call: Worker & { reportId?: string; outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number },
+  turnEnded(hostId: string, call: Worker & { recovery?: Extract<TeamHostCall, { action: 'sub_turn_end' }>['recovery']; reportId?: string; outcome: TaskOutcome; text?: string; used?: { tools?: number; tokens: number; usd: number }; goal?: TaskGoalReport; halt?: GoalTurn['halt']; background?: number },
     charge?: (teams: SavedTeam[], team: SavedTeam, usage: () => TurnLedgers) => { used: { tools?: number; tokens: number; usd: number }; halt?: GoalTurn['halt'] } | undefined,
     report?: (teams: SavedTeam[], team: SavedTeam) => void): Promise<{ taskId: string; state: TeamTask['state']; duplicate?: true }> {
     return this.workerChange(hostId, call, (team, self, item, now, teams, usage) => {
+      if (call.reportId && team.turnReports?.includes(call.reportId)) return { taskId: team.id, state: item.state, duplicate: true as const };
+      if (call.recovery) {
+        const delivery = lastDelivery(team), { target, messageId } = call.recovery;
+        if (!call.reportId || call.outcome !== 'finished' || !call.text || call.background || call.goal || item.goal || item.background ||
+            item.review || item.triage || item.quiet || item.startedBy === 'person' || routineRunChain(team) ||
+            item.state !== 'working' || !item.lastWork || item.result && item.result.at >= item.lastWork.at ||
+            inbound(team, self.id) || delivery?.id !== messageId || delivery.status !== 'accepted' || delivery.acceptance !== 'started' ||
+            !delivery.resolvedTarget || nativeSessionRefKey(delivery.resolvedTarget) !== nativeSessionRefKey(target) ||
+            target.providerId !== 'codex' || self.providerId !== target.providerId || self.nativeSessionId !== target.nativeSessionId)
+          fail('The completed turn does not match the current assignment.');
+      }
       if (call.reportId) {
-        if (team.turnReports?.includes(call.reportId)) return { taskId: team.id, state: item.state, duplicate: true as const };
         team.turnReports = [...(team.turnReports ?? []).slice(-31), call.reportId];
       }
       const done = (state: TeamTask['state']) => {
@@ -433,10 +443,11 @@ export class TaskGroups {
       const resultAt = Math.max(now, (item.result?.at ?? -1) + 1);
       item.result = { outcome: call.outcome, text: (pending > 0 ? `[${backgroundLine(pending)}]\n${said}` : said).slice(0, TASK_SUMMARY_LIMIT), at: resultAt };
       delete item.reportedSummary;
-      const cost = routineRunChain(team) ? undefined : charge?.(teams, team, usage), used = cost?.used ?? call.used, halt = cost?.halt ?? call.halt;
+      if (call.recovery?.usagePending) item.currentStep = 'Result recovered. Usage verification pending.';
+      const cost = call.recovery?.usagePending || routineRunChain(team) ? undefined : charge?.(teams, team, usage), used = cost?.used ?? call.used, halt = cost?.halt ?? call.halt;
       // An ended sub-session stays ended: the turn it was stopped in reports its end after the stop, and that revives nothing and tells no one.
       if (item.state === 'ended') { touch(team, item, now); return done(item.state); }
-      delete item.currentStep;
+      if (!call.recovery?.usagePending) delete item.currentStep;
       const goal = item.goal, wanted = goal?.want;
       const step = goal ? settleGoalTurn(goal, { outcome: call.outcome, ...(used?.tools !== undefined ? { tools: used.tools } : {}), tokens: used?.tokens ?? 0, usd: used?.usd ?? 0, ...(call.text ? { text: call.text } : {}),
         ...(call.goal ? { native: call.goal } : {}), ...(halt ? { halt } : {}) }, now) : undefined;
@@ -498,6 +509,7 @@ export class TaskGroups {
       const when = new Date(call.at).toISOString().replace(/:\d\d\.\d+Z$/, 'Z');
       const background = tasks ? `${tasks === 1 ? '1 background task' : `${tasks} background tasks`} (background commands, monitors, subagents)` : '';
       const what = [turn ? 'running turn' : '', background].filter(Boolean).join(' and ');
+      const checkpoint = item.currentStep;
       const earlier = turn ? item.reportedSummary ?? '' : (item.result?.text ?? '').replace(/^\[[^\]\n]*still running; the result follows when they end\]\n?/, '');
       if (approval) { approvalCleared(team, self, item, approval, now); delete item.waiting; }
       withdrawNotices(team);
@@ -506,7 +518,7 @@ export class TaskGroups {
       const told = !item.review && !item.triage && !item.quiet && item.startedBy !== 'person';
       item.result = { outcome: 'interrupted', text: `[Its ${what} ended when the Controller on its computer restarted (running again since ${when})${told ? '; it was told to resume' : ''}]\n${earlier}`.trim().slice(0, TASK_SUMMARY_LIMIT), at: now };
       if (told) enqueue(team, owner(team), self, ['sub-restarted', team.id, call.at], taskUpdateText({ taskId: team.id, kind: 'message', label: 'the Relay',
-        body: `The Controller on this computer restarted (running again since ${when}). Your ${what} ended with its earlier run and did not finish. Check what it completed (files, logs, commits), start again what is still needed, and report your result with communicate_update (final_summary).` }), now);
+        body: `The Controller on this computer restarted (running again since ${when}). Your ${what} ended with its earlier run and did not finish. Check files, logs, commits and receipts before continuing. Report completed work without repeating it. Resume only verified unfinished steps. If a side effect is uncertain, stop and report the blocker. Report your result with communicate_update (final_summary).${checkpoint ? '\nLast reported progress (verify before relying on it): ' + checkpoint : ''}` }), now);
       item.state = inbound(team, self.id) ? 'working' : 'idle';
       touch(team, item, now);
       if (!item.review && !item.triage && !item.quiet) enqueue(team, self, owner(team), ['sub-restarted-result', team.id, call.at], resultText(team), now);

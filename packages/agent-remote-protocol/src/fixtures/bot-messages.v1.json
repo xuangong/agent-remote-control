@@ -68,6 +68,19 @@
         "teamId": "team",
         "memberId": "worker",
         "outcome": "finished",
+        "reportId": "recovered-turn",
+        "recovery": {
+          "messageId": "brief",
+          "target": { "controllerId": "controller", "providerId": "codex", "nativeSessionId": "session" },
+          "usagePending": true
+        },
+        "text": "The notes are written."
+      },
+      {
+        "action": "sub_turn_end",
+        "teamId": "team",
+        "memberId": "worker",
+        "outcome": "finished",
         "tokens": 2000000,
         "usage": {
           "model": "sonnet",
@@ -482,6 +495,13 @@
         "memberId": "worker",
         "outcome": "cancelled",
         "text": "x"
+      },
+      {
+        "action": "sub_turn_end",
+        "teamId": "team",
+        "memberId": "worker",
+        "outcome": "finished",
+        "recovery": { "messageId": "brief", "usagePending": true }
       },
       {
         "action": "sub_turn_end",

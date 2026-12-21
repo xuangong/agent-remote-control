@@ -119,3 +119,70 @@ it('does not infer acceptance from an account total or one ledger alone', async 
     }
   } finally { await h.close(); }
 });
+
+it.each(['verified', 'legacy', 'missing', 'foreign', 'queued', 'held', 'unknown'])('recovers only a bound completed assignment across an upgrade (%s)', async mode => {
+  const terminal = { id: 'done', tokens: 5_465_517, parts: { input: 560, cachedInput: 5_363_736, cacheCreation: 86_953, output: 14_268 } };
+  const completion = { input: '', text: 'Finished the audit.', model: 'gpt-5' };
+  const calls: unknown[] = [];
+  const h = await botsHarness({ tasks: true, turnCounters: async () => [{ ...terminal, ...(mode === 'missing' ? {} : { completion }) }],
+    intercept: async (call, forward) => {
+      if (mode === 'unknown' && call.action === 'read') throw new Error('No independent delivery receipt');
+      const result = await forward(call);
+      if (call.action === 'sub_turn_end') {
+        calls.push(call);
+        if (calls.length === 1) throw new Error('Lost acknowledgement');
+      }
+      return result;
+    } });
+  try {
+    const { goal: _, ...ordinary } = create;
+    await h.host({ ...ordinary, cause: { kind: 'person', messageId: 'request' } });
+    await h.runtime.tick();
+    const id = h.created[0]!.id, seat = h.runtime.workerSeat(h.ref('codex', id))!;
+    const worker = h.sessions.get(id)!;
+    completion.input = mode === 'foreign' ? 'Another assignment.' : worker.deliveries[0]!.text;
+    const file = join(h.teamDirectory, 'seats.json');
+    const rows = JSON.parse(await readFile(file, 'utf8'));
+    const record = rows.find((row: any) => row.seat.member.id === seat.memberId);
+    const reportId = reportIdentity(seat.teamId, seat.memberId, 'codex', id, terminal.id);
+    if (mode !== 'verified' && mode !== 'unknown') delete record.usageSession;
+    if (mode === 'unknown') {
+      const receipt = record.receipts[Object.keys(record.receipts)[0]!];
+      receipt.status = 'dispatching';
+      delete receipt.acceptance;
+    }
+    if (mode === 'held') record.heldReports = [{ action: 'sub_turn_end', ...seat, reportId, outcome: 'finished', text: completion.text }];
+    await h.runtime.close();
+    await writeFile(file, JSON.stringify(rows));
+    if (mode === 'queued') await h.host({ action: 'send_to_sub_session', owner, subSessionId: 'Check', operationId: 'next', title: 'More', text: 'Keep queued.' });
+    await h.host({ action: 'chain_turn', owner, cause: { kind: 'person', messageId: 'request' }, tokens: 173_721 });
+    const chain = () => h.broker.chains.list().find(c => c.cause === 'person')!;
+    expect(chain().usage.tokens).toBe(173_721);
+    await h.restart();
+    await h.runtime.tick();
+    if (['legacy', 'verified', 'held'].includes(mode))
+      await vi.waitFor(() => expect(calls).toHaveLength(1), { interval: 2, timeout: 500 });
+    await h.restart();
+    await h.runtime.tick(); await h.runtime.tick(); await h.runtime.tick();
+    expect(worker.deliveries).toHaveLength(1);
+    const task = h.team(seat.teamId).task!;
+    if (['foreign', 'missing', 'queued', 'unknown'].includes(mode)) {
+      expect(calls).toEqual([]);
+      expect(task.result).toBeUndefined();
+    } else {
+      expect(task.result).toMatchObject({ outcome: 'finished', text: completion.text });
+      expect(h.sessions.get('worker')!.deliveries.filter(row => row.text.includes(completion.text))).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ reportId, recovery: { target: h.ref('codex', id) } });
+      if (mode !== 'verified') expect(calls[0]).not.toHaveProperty('tokens');
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual(calls[0]);
+      await h.host(calls[0] as Parameters<typeof h.host>[0]);
+      expect(h.team(seat.teamId).task!.result).toEqual(task.result);
+    }
+    expect(chain().usage.tokens).toBe(173_721 + (mode === 'verified' ? terminal.tokens : 0));
+    expect(h.broker.unattended.usageOf().today.tokens).toBe(0);
+    const stored = JSON.parse(await readFile(file, 'utf8')).find((row: any) => row.seat.member.id === seat.memberId);
+    expect(stored.counter?.tokens).toBe(mode === 'verified' ? terminal.tokens : undefined);
+    expect(stored.pendingUsageId).toBe(['held', 'legacy'].includes(mode) ? reportId : undefined);
+  } finally { await h.close(); }
+});

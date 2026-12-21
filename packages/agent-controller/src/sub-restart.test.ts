@@ -57,6 +57,18 @@ describe('a Controller restart and the sub-sessions it kept', () => {
     expect(f.toOwner().at(-1)).toContain('Its 2 background tasks (background commands, monitors, subagents) ended when the Controller on its computer restarted');
   });
 
+  it('carries the last reported checkpoint once and requires verification before further work', async () => {
+    const f = await started();
+    await f.h.host({ action: 'sub_update', owner: { providerId: 'codex', nativeSessionId: f.worker },
+      currentStep: 'Patch saved at commit abcd. Validation still pending.' });
+    await f.h.restart();
+    await f.h.runtime.tick(); await f.h.runtime.tick();
+    expect(f.restartReports()).toHaveLength(1);
+    expect(f.toWorker()).toHaveLength(2);
+    expect(f.toWorker()[1]).toContain('Patch saved at commit abcd. Validation still pending.');
+    expect(f.toWorker()[1]).toContain('If a side effect is uncertain, stop');
+  });
+
   it('reports nothing for a turn that runs in the new run, which reports its own end', async () => {
     const f = await started();
     f.h.busy(f.worker, true);

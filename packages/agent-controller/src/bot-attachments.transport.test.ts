@@ -10,6 +10,7 @@ import { createHostBroker, memoryAttachmentStorage, PortableAttachmentStore, typ
 import { createAgentRemoteRelay, createRemoteHostUplinkClient } from '@orchardworks/agent-session-runtime';
 import { ATTACHMENT_CHUNK_BYTES, parseTaskInputs, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { botFiles } from './bot-files.js';
+import { botsHarness } from './test-utils/bots-harness.js';
 import { BotTools } from './bot-tools.js';
 
 // The Controller's own uplink client, over a real loopback WebSocket, to the Relay's host broker with its file store: the bots' tools
@@ -31,9 +32,10 @@ function relaySocket(socket: WebSocket) {
     onError: (listener: (error: unknown) => void) => { socket.on('error', listener); return () => { socket.off('error', listener); }; } };
 }
 
-async function relayAndController() {
-  let saved: RemoteHostBrokerState = { keys: [[createHash('sha256').update('key').digest('hex'), { kind: 'device', installationId: 'controller', expires: Number.MAX_SAFE_INTEGER }]],
-    hosts: [{ id: 'host', installationId: 'controller', name: 'Host', legacyDsh: false, teamManagement: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] }], bindings: [], creations: [], teams: [] };
+async function relayAndController(initial?: RemoteHostBrokerState, teams?: RemoteHostBrokerState['teams']) {
+  let drop = false;
+  let saved: RemoteHostBrokerState = initial ?? { keys: [[createHash('sha256').update('key').digest('hex'), { kind: 'device', installationId: 'controller', expires: Number.MAX_SAFE_INTEGER }]],
+    hosts: [{ id: 'host', installationId: 'controller', name: 'Host', legacyDsh: false, teamManagement: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] }], bindings: [], creations: [], teams: teams ?? [] };
   const broker = createHostBroker({ origin, assistantGroups: () => groups, initialState: saved, attachments: new PortableAttachmentStore(memoryAttachmentStorage()),
     onStateChange: state => { saved = structuredClone(state); } });
   close.push(() => broker.close());
@@ -47,14 +49,19 @@ async function relayAndController() {
   server.on('connection', async (socket, incoming) => {
     const upgrade = await broker.prepareUpgrade(new Request(origin + incoming.url, { headers: { authorization: 'Bearer key' } }));
     if (!upgrade || upgrade instanceof Response) { socket.close(); return; }
-    upgrade.accept(relaySocket(socket));
+    const port = relaySocket(socket), send = port.send;
+    port.send = data => {
+      if (drop && JSON.parse(data).type === 'team_response') { drop = false; socket.terminate(); }
+      else send(data);
+    };
+    upgrade.accept(port);
   });
   close.push(async () => { for (const socket of server.clients) socket.terminate(); await new Promise<void>(done => server.close(() => done())); http.closeAllConnections(); await new Promise<void>(done => http.close(() => done())); });
   const relay = createAgentRemoteRelay({ providers: [] }); close.push(() => relay.close());
   const host = createRemoteHostUplinkClient({ relay, url: `ws://127.0.0.1:${(http.address() as { port: number }).port}/ws/remote-host`, installationId: 'controller', name: 'Host', remoteKey: 'key',
     teamManagement: true, tasks: true, coordinatorProviders: ['codex'], providers: [], resolveSession: () => undefined, control: () => ({ status: 200, body: '{}' }) });
   close.push(() => host.close()); await host.ready;
-  return { host, state: () => saved };
+  return { host, loseReply: () => { drop = true; }, state: () => saved };
 }
 
 it('moves a file between two bots through the Relay: uploaded in chunks, listed in the message, downloaded and verified', async () => {
@@ -79,3 +86,29 @@ it('moves a file between two bots through the Relay: uploaded in chunks, listed 
   // A file that was never uploaded is refused by the Relay, and a Relay without the file's bytes cannot be made to return another's.
   await expect(run(as('tracker'), 'download_attachment', { attachment: 'a_' + '0'.repeat(32) })).rejects.toThrow('no longer stored');
 }, 10000);
+
+it('restores a committed worker result when the uplink breaks before its acknowledgement and both ends restart', async () => {
+  const h = await botsHarness({ tasks: true, groups, sessions: ['chief'] });
+  close.push(() => h.close());
+  await h.host({ action: 'create_sub_session', owner: { providerId: 'codex', nativeSessionId: 'chief', title: 'Chief' },
+    operationId: 'op', name: 'Audit', prompt: 'Check.' });
+  await h.runtime.tick();
+  const target = h.ref('codex', h.created[0]!.id);
+  const seat = h.runtime.workerSeat(target)!;
+  const teams = h.teams() as NonNullable<RemoteHostBrokerState['teams']>;
+  const before = await relayAndController(undefined, teams);
+  const recovery = { messageId: teams.find(t => t.id === seat.teamId)!.deliveryReceipts![0]!.id, target, usagePending: true as const };
+  const call = { action: 'sub_turn_end' as const, ...seat, outcome: 'finished' as const, reportId: 'native-report', text: 'Audit complete.', recovery };
+  await expect(before.host.teamRequest({ ...call, recovery: { ...recovery, target: { ...target, controllerId: 'other' } } })).rejects.toThrow();
+  await expect(before.host.teamRequest({ ...call, recovery: { ...recovery, messageId: 'other' } })).rejects.toThrow();
+  before.loseReply();
+  await expect(before.host.teamRequest(call)).rejects.toThrow();
+  await before.host.close();
+  const saved = structuredClone(before.state());
+  const worker = (state: RemoteHostBrokerState) => state.teams!.find(team => team.id === seat.teamId)!;
+  expect(worker(saved).task!.result?.text).toBe(call.text);
+  const after = await relayAndController(saved);
+  await expect(after.host.teamRequest(call)).resolves.toMatchObject({ duplicate: true });
+  expect(worker(after.state()).messages.filter(m => m.text.includes(call.text))).toHaveLength(1);
+  expect(worker(after.state()).task!.result).toEqual(worker(saved).task!.result);
+}, 5000);

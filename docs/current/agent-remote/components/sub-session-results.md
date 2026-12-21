@@ -31,6 +31,8 @@ The cause found on 2026-12-08: a sub-session started a background command (a Mon
 
 - R17. A fresh Codex worker records its new session at creation. A legacy worker without a saved usage baseline holds its reports and queued starts while its Controller checks complete native terminal counters against acknowledged IDs or independently reconciled historical receipts. A counter regression holds the affected seat too. Another seat can continue. The Controller announces the blocker and retries after 30 seconds. Recovery saves the baseline, identities and any unacknowledged suffix together before resuming. See the [upgrade procedure](../codex-worker-usage.md).
 
+- R18. Before R8 or a usage hold, a restarting Codex worker may recover a completed ordinary assignment from its original rollout. The final answer must follow one input matching a unique local started receipt. The Relay verifies the latest work receipt, original installation and thread, live assignment and absence of pending delivery. A matching report ID delivers the result once. Without a verified accounting prefix the Controller persists a pending usage ID and sends only the result. The seat remains held until independent reconciliation includes that ID. Unknown dispatches cannot start a resume. A resume carries the last checkpoint and asks for verification of effects before continuing.
+
 Not built: an E2E flow of R1 to R7 with the scripted provider, and a conformance case per provider. The scripted provider cannot start a turn itself; it counts background work (`background`) only for R8. Codex, Copilot, OpenCode and pi were not checked for the same loss.
 
 | Clause | Test(s) that prove it |
@@ -52,3 +54,4 @@ Not built: an E2E flow of R1 to R7 with the scripted provider, and a conformance
 | R13 | `team-dispatch.test.ts`, `sub-sessions.test.ts` |
 | R16 | controller `chain-turns.test.ts`, `task-worker.test.ts`, relay-core `sub-goal-calls.test.ts` |
 | R17 | controller `legacy-turn-usage.test.ts`, provider-codex `terminal-counters.test.ts` |
+| R18 | controller `legacy-turn-usage.test.ts`, `bot-attachments.transport.test.ts`, `sub-restart.test.ts`, provider-codex `terminal-counters.test.ts` |

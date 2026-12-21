@@ -103,6 +103,8 @@ export const TeamHostCall = Type.Union([
     finalSummary: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })) }, object),
   // A sub-session's turn ended: its Host sends the outcome and the final text, never the model.
   Type.Object({ action: Type.Literal('sub_turn_end'), teamId: id, memberId: id, reportId: Type.Optional(id), outcome: TaskOutcome, text: Type.Optional(Type.String({ minLength: 1, maxLength: TASK_SUMMARY_LIMIT })),
+    /** Historical completion bound to the original started assignment. Pending usage cannot authorize a charge. */
+    recovery: Type.Optional(Type.Object({ messageId: id, target: NativeSessionRef, usagePending: Type.Optional(Type.Literal(true)) }, object)),
     /** What the turn used: it counts in the chain the turn belongs to (a routine's run in this sub-session is priced by it). */
     tokens: Type.Optional(Type.Integer({ minimum: 0 })), usage: Type.Optional(TurnUsage),
     /** What started the turn: the person's own words put it in their chain, framed input in the chain of the work the sub-session was handed. */

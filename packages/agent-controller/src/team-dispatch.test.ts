@@ -266,6 +266,27 @@ it('isolates a restored delivery with an unknown local effect without blocking m
   } finally { await c.close(); }
 });
 
+it('reconciles restore overflow when all 200 poll entries belong to active messages', async () => {
+  const c = await fixture();
+  try {
+    c.blockSettlements(true);
+    await c.runtime.tick();
+    c.blockSettlements(false);
+    const team = c.teams()[0]!;
+    Object.assign(team.messages[0]!, { status: 'canceled', error: 'Restore canceled delivery pending receipt verification.' });
+    for (let i = 0; i < 200; i++) team.messages.push({ ...c.message, id: 'active-' + i });
+    c.payload.status = 'waiting';
+    c.payload.pendingInteractions = [structuredClone(pendingApproval)];
+    const runtime = await c.restart();
+    await runtime.tick();
+    const result = await c.read();
+    expect(result.messages).toHaveLength(200);
+    expect(result.messages.every(item => item.status === 'queued')).toBe(true);
+    expect(result.receipts.find(item => item.id === c.message.id)).toMatchObject({ status: 'accepted', acceptance: 'handled' });
+    expect(c.deliveries).toHaveLength(1);
+  } finally { await c.close(); }
+});
+
 it('fences a mixed-version Host reclaiming a stale poll after recovery and still delivers ordinary input', async () => {
   const c = await fixture({ poll: teams => {
     const copy = structuredClone(teams) as Team[];

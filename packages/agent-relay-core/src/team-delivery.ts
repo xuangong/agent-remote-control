@@ -36,7 +36,9 @@ const receiptCount = TEAM_DELIVERY_RECEIPT_LIMIT;
 const receiptBytes = 32 * 1024;
 // Input capacity stays stable while delivery evidence grows. Recipients,
 // and settlement metadata remain bounded by their schemas and the full state limit.
-export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(team.messages.map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
+const queueLimit = 200;
+const activeMessages = (messages: TeamMessage[]) => messages.filter(row => !awaitingRestoreReceipt(row));
+export const teamMessageBudgetBytes = (team: Team) => Buffer.byteLength(JSON.stringify(activeMessages(team.messages).map(({ id, from, to, text, createdAt }) => ({ id, from, to, text, createdAt }))));
 
 export function stripPrivateTeamEvidence(team: SavedTeam): Omit<Team, 'unresolvedReceipts'> {
   const { routineInputs: _inputs, deliveryReceipts: _receipts, subSessionApprovals: _approvals, delegationWake: _wake, rejectedWork: _rejected, resultReview: _review, turnReports: _reports, ...value } = team;
@@ -54,6 +56,15 @@ export function pendingTeamMessage(message: TeamMessage): boolean {
 // Cancellation fences even a stale claim from a Host that still dispatches the body it polled.
 // Keep the original ID available for late settlement without treating the input as active work.
 export const awaitingRestoreReceipt = (message: TeamMessage) => message.status === 'canceled' && message.error === RESTORE_DELIVERY_HOLD;
+// Old Hosts reject a Team with more than 200 messages. Every active input wins a slot.
+// The read endpoint carries remaining restore evidence separately, without a message body.
+export function deliveryView(messages: TeamMessage[]): TeamMessage[] {
+  if (messages.length <= queueLimit) return messages;
+  const spare = queueLimit - activeMessages(messages).length;
+  let held = 0;
+  return messages.filter(row => !awaitingRestoreReceipt(row) || ++held <= spare);
+}
+
 const keepInline = (message: TeamMessage) => pendingTeamMessage(message) || awaitingRestoreReceipt(message);
 
 /**
@@ -200,7 +211,17 @@ export function savedTeamProblem(value: unknown): string | undefined {
   const team = value as SavedTeam, visible = stripPrivateTeamEvidence(team);
   if (team.unresolvedReceipts !== undefined) return '/unresolvedReceipts: a saved Team keeps its receipts as deliveryReceipts';
   // The explanation is read only for a Team that fails the check, so a valid one is checked once.
-  if (!isTeam(visible)) return teamProblem(visible) ?? 'it is not a Team';
+  if (Array.isArray(visible.messages) && visible.messages.length > queueLimit) {
+    // Validate every stored row, including evidence outside the current Host view.
+    const rows = visible.messages;
+    if (rows.some(row => !row) || activeMessages(rows).length > queueLimit ||
+        new Set(rows.map(row => row.id)).size !== rows.length || teamBytes(team) > TEAM_RECORD_BYTES)
+      return '/messages: invalid delivery count, duplicate ID or oversized recovery record';
+    for (let i = 0; i < rows.length; i += queueLimit) {
+      const page = { ...visible, messages: rows.slice(i, i + queueLimit) };
+      if (!isTeam(page)) return teamProblem(page) ?? 'invalid recovery delivery';
+    }
+  } else if (!isTeam(visible)) return teamProblem(visible) ?? 'it is not a Team';
   const unnamed = visible.members.findIndex(member => member.creation === 'ready' && !member.nativeSessionId);
   if (unnamed >= 0) return `/members/${unnamed}: a ready member names its native session`;
   if (team.subSessionApprovals !== undefined && (!team.task || !validSubSessionApprovals(team.subSessionApprovals))) return '/subSessionApprovals: only a task keeps them, each valid';
@@ -244,7 +265,7 @@ export function invalidTeamError(value: unknown): Error {
 }
 
 export function assertTeamQueueCapacity(team: Team, message: TeamMessage): void {
-  if (team.messages.length >= 200 || teamMessageBudgetBytes({ ...team, messages: [...team.messages, message] }) > 128 * 1024) {
+  if (activeMessages(team.messages).length >= queueLimit || teamMessageBudgetBytes({ ...team, messages: [...team.messages, message] }) > 128 * 1024) {
     throw new Error('Team communication capacity reached. Wait for pending deliveries to settle.');
   }
 }

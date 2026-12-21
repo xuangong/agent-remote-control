@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { HostPlaces } from './host-places.js';
 import type { BotHostNotes } from './host-notes.js';
 import { quarantinedTeam } from './team-quarantine.js';
-import { awaitingRestoreReceipt, compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
+import { awaitingRestoreReceipt, deliveryView, compactTeamDeliveries, teamNeedsCompaction, unresolvedTeamDelivery, stripPrivateTeamEvidence, validSavedTeam, withoutHeldInput, heldInput, hostView, type SavedTeam } from './team-delivery.js';
 import { freeze } from 'immer';
 import { randomUUID } from 'node:crypto';
 import { committed, plain } from './drafts.js';
@@ -221,7 +221,8 @@ export class TeamBroker {
     const saved = plain(source);
     let base = Object.isFrozen(saved) ? this.projections.get(saved) : undefined;
     if (!base) {
-      const team: Team = structuredClone(stripPrivateTeamEvidence(saved));
+      const visible = stripPrivateTeamEvidence(saved);
+      const team: Team = structuredClone({ ...visible, messages: deliveryView(visible.messages) });
       if (team.task) team.task.subSessionId = subSessionId(team.id);
       const unresolved = (saved.deliveryReceipts ?? []).flatMap(receipt => {
         if (receipt.status !== 'accepted' || receipt.acceptance !== undefined) return [];
@@ -816,7 +817,18 @@ export class TeamBroker {
       const team = find(teams, call.teamId), self = member(team, call.memberId), now = this.ports.now();
       if (self.hostId !== hostId || self.creation !== 'ready') fail('This Host is not the registered Team member.');
       if (!visible(team)) fail(tasksUpgrade);
-      if (call.action === 'read') return { ...this.project(hostView(team)), receipts: team.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [] };
+      if (call.action === 'read') {
+        const saved = plain(team), view = this.project(hostView(saved));
+        const receipts = saved.deliveryReceipts?.map(({ fingerprint: _hash, settledAt: _time, ...receipt }) => receipt) ?? [];
+        if (view.messages.length < saved.messages.length) {
+          const shown = new Set(view.messages.map(row => row.id));
+          for (const message of saved.messages) if (!shown.has(message.id) && awaitingRestoreReceipt(message)) {
+            const { text: _body, ...row } = message;
+            receipts.push(row);
+          }
+        }
+        return { ...view, receipts };
+      }
       if (call.action === 'presence') {
         const status = applyPresence(team, self, call, now);
         if (team.inbox && call.activity === 'idle') recordPausedRefusals(team, teams, now);

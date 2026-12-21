@@ -1069,10 +1069,10 @@ export class TeamRuntime implements SessionRole {
     for (const id of [...this.missingTasks.keys()]) if (!this.records.some(item => item.seat.teamId === id)) this.missingTasks.delete(id);
     await this.save();
   }
-  private async reconcileReceipts(record: LocalSeat, team?: Team): Promise<void> {
+  private async reconcileRestoreHolds(record: LocalSeat, messages: TeamMessage[]): Promise<void> {
     // A restored Relay may cancel an old queue entry while this Host still holds its later receipt.
     // Settlement needs no lease. A refusal on one ID must not stall other messages on this seat.
-    for (const message of team?.messages ?? []) {
+    for (const message of messages) {
       if (message.status !== 'canceled' || message.error !== RESTORE_DELIVERY_HOLD || message.to !== record.seat.member.id) continue;
       if (record.claims?.[message.id] !== undefined) {
         delete record.claims[message.id];
@@ -1088,13 +1088,28 @@ export class TeamRuntime implements SessionRole {
           receipt.status === 'accepted' && ['started', 'handled'].includes(receipt.acceptance ?? ''))) continue;
       await this.settle(record.seat.teamId, message.to, message.id, receipt).catch(() => undefined);
     }
+  }
+  private async reconcileReceipts(record: LocalSeat, team?: Team): Promise<void> {
+    if (team) await this.reconcileRestoreHolds(record, team.messages);
     const pending = Object.entries(record.receipts).filter(([id, receipt]) => !team?.messages.some(message => message.id === id)
       && (['dispatching', 'unknown'].includes(receipt.status) || receipt.status === 'accepted' && !['started', 'handled'].includes(receipt.acceptance ?? '')));
-    if (!pending.length) return;
+    // A full poll prioritizes live inputs. Check the read endpoint for any displaced cancellation evidence.
+    const overflow = team?.messages.length === 200 && (Object.keys(record.receipts).length || Object.keys(record.claims ?? {}).length);
+    if (!pending.length && !overflow) return;
     const value = await this.request({ action: 'read', teamId: record.seat.teamId, memberId: record.seat.member.id }) as Team & { receipts?: unknown[] };
     if (!value || typeof value !== 'object') return;
     const { receipts, ...listed } = value, publicTeam = readTeam(listed);
     if (!Array.isArray(receipts) || !publicTeam || publicTeam.id !== record.seat.teamId) return;
+    if (overflow && team) {
+      const shown = new Set(team.messages.map(row => row.id));
+      const holds = receipts.flatMap(row => {
+        if (!row || typeof row !== 'object' || !('status' in row) || row.status !== 'canceled') return [];
+        if (!('id' in row) || typeof row.id !== 'string' || shown.has(row.id) ||
+            !record.receipts[row.id] && record.claims?.[row.id] === undefined) return [];
+        return readTeam({ ...publicTeam, messages: [{ ...row, text: 'receipt' }] })?.messages ?? [];
+      });
+      await this.reconcileRestoreHolds(record, holds);
+    }
     let changed = false;
     for (const [id, local] of pending) {
       const receipt = receipts.find(row => row && typeof row === 'object' && 'id' in row && row.id === id) as TeamMessage | undefined;

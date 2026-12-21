@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { assistantMessageText, standingUpdateText, type Team, type AccountLibrary, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { RESTORE_DELIVERY_HOLD, isTeam, assistantMessageText, standingUpdateText, type Team, type AccountLibrary, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { assertTeamQueueCapacity, teamMessageBudgetBytes, validSavedTeam } from './team-delivery.js';
 import { createBrokerState } from './broker-state.js';
 import type { Host, RemoteHostBrokerState } from './broker-types.js';
 import { checkedRelayState, emptyRelayState, validateRelayState } from './state.js';
@@ -161,6 +162,68 @@ describe('the account library through the Relay save path', () => {
       expect(saved.deliveryReceipts?.filter(row => row.id === id)).toEqual([expect.objectContaining({ acceptance: 'handled' })]);
       await expect(third.call({ action: 'claim', teamId: team.id, memberId: full.to, messageId: id })).rejects.toThrow(/settled/);
     }
+  });
+
+  it.each(['count', 'bytes'])('keeps restore evidence out of the active %s budget across control, recovery and retries', async limit => {
+    const fact = { id: 'f00000001', text: 'Maps only.', at: 1 };
+    const base = relay(tenant('owner', { about: [fact], skills: [] }).broker, true);
+    await base.call({ action: 'bot_enablement' });
+    const backup = roundTrip(base.brokerState.snapshot());
+    backup.library!.about[0]!.via = 'review';
+    const team = backup.teams!.find(row => row.inbox?.botId === botId(1))!;
+    Object.assign(team.members[0]!, { creation: 'ready', activity: 'idle', nativeSessionId: 's0' });
+    const full = team.messages[0]!;
+    const frame = standingUpdateText('About the person:\n+ ' + fact.id + ' · ' + fact.text);
+    team.messages = Array.from({ length: limit === 'count' ? 200 : 9 }, (_, i) =>
+      ({ ...full, id: 'hold-' + i, text: frame + '\n' + (limit === 'bytes' ? 'x'.repeat(14000) : '') }));
+    if (limit === 'bytes') team.messages[8]!.text += 'y'.repeat(128 * 1024 - teamMessageBudgetBytes(team));
+    expect(teamMessageBudgetBytes(team)).toBeLessThanOrEqual(128 * 1024);
+    expect(validSavedTeam(team)).toBe(true);
+    const restored = relay(backup, true);
+    const send = { action: 'message_assistant', owner: { providerId: 'codex', nativeSessionId: 's1' },
+      to: 'Chief', operationId: 'delivery', text: 'Ordinary input.' + 'z'.repeat(500) };
+    await expect(restored.call(send)).resolves.toMatchObject({ outcome: 'delivered' });
+    await expect(restored.act({ action: 'pause_bot', botId: botId(1) })).resolves.toMatchObject({ state: 'paused' });
+    await restored.act({ action: 'resume_bot', botId: botId(1) });
+    const next = relay(roundTrip(restored.brokerState.snapshot()), true);
+    const poll = (await next.call({ action: 'poll' }) as Team[]).find(row => row.id === team.id)!;
+    expect(isTeam(poll)).toBe(true);
+    const ordinary = poll.messages.find(row => row.text.includes('Ordinary input.'))!;
+    const seat = { teamId: team.id, memberId: full.to };
+    await expect(next.call({ ...seat, action: 'claim', messageId: ordinary.id })).resolves.toMatchObject({ status: 'dispatching' });
+    await expect(next.call(send)).resolves.toMatchObject({ outcome: 'duplicate' });
+    const last = team.messages.at(-1)!.id;
+    await expect(next.call({ ...seat, action: 'claim', messageId: last })).rejects.toThrow(/restore/i);
+    const settle = { ...seat, action: 'settle', messageId: last, resolvedTarget: { controllerId: 'mac', providerId: 'codex', nativeSessionId: 's0' },
+      outcome: 'accepted', acceptance: 'handled' };
+    await expect(next.call(settle)).resolves.toMatchObject({ id: last, status: 'accepted' });
+    const again = relay(roundTrip(next.brokerState.snapshot()), true);
+    await expect(again.call(settle)).resolves.toMatchObject({ id: last, status: 'accepted' });
+    await expect(again.call({ ...seat, action: 'claim', messageId: last })).rejects.toThrow(/settled/);
+  });
+
+  it('bounds restore overflow and rejects duplicate, malformed or extra active entries outside the first page', async () => {
+    const base = relay(tenant('owner', { about: [{ id: 'f00000001', text: 'Metric.', at: 1 }], skills: [] }).broker, true);
+    await base.call({ action: 'bot_enablement' });
+    const team = roundTrip(base.brokerState.snapshot()).teams![0]!;
+    Object.assign(team.members[0]!, { creation: 'ready', activity: 'idle', nativeSessionId: 's0' });
+    const original = { ...team.messages[0]!, text: 'ordinary' };
+    const held = { ...original, status: 'canceled' as const, error: RESTORE_DELIVERY_HOLD };
+    const active = Array.from({ length: 200 }, (_, i) => ({ ...original, id: 'active-' + i }));
+    const holds = Array.from({ length: 200 }, (_, i) => ({ ...held, id: 'held-' + i }));
+    team.messages = [...active, ...holds];
+    expect(validSavedTeam(team)).toBe(true);
+    expect(teamMessageBudgetBytes(team)).toBe(teamMessageBudgetBytes({ ...team, messages: active }));
+    expect(() => assertTeamQueueCapacity(team, original)).toThrow(/capacity/);
+    for (const extra of [original, { ...held, id: active[0]!.id }, { ...held, to: 'absent' }, { ...held, error: 'other' }]) {
+      expect(validSavedTeam({ ...team, messages: [...team.messages, extra] })).toBe(false);
+    }
+    expect(validSavedTeam({ ...team, messages: [...active, ...holds.map(row => ({ ...row, text: 'x'.repeat(12000) }))] })).toBe(false);
+    const restored = relay({ ...base.brokerState.snapshot(), teams: [team] }, true);
+    const read = await restored.call({ action: 'read', teamId: team.id, memberId: original.to });
+    expect(read.messages).toEqual(active);
+    expect(read.receipts.map((row: { id: string }) => row.id)).toEqual(holds.map(row => row.id));
+    expect(read.receipts.every((row: object) => !('text' in row))).toBe(true);
   });
 
   it('withholds a quarantined offline inbox without removing its ordinary messages or rewriting the backup', async () => {

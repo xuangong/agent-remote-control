@@ -32,7 +32,7 @@ const ctx = {
     const tag = previous.stdout.trim().split('\n')[0];
     return !!tag && spawnIn(['git', 'cat-file', '-e', tag + ':packages/agent-relay-cloudflare/src/initial-team-drain.ts']).status !== 0;
   },
-  log: line => console.log(line),
+  log: line => console.log(dry ? '[preview] ' + line : line),
   read: argv => { const { status, stdout } = spawnIn(argv); return { status, stdout: stdout ?? '' }; },
   exec(argv, extra) {
     console.log(show(argv));

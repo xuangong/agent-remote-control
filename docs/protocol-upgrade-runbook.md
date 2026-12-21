@@ -1,5 +1,10 @@
 # Protocol upgrades without losing remote management
 
+Apply [independent release control](owner-release.md) to each transition.
+The order below addresses a website that requires published assets first.
+The combined release command may deploy before publication. If the required
+order differs, stop and review a staged plan before running it.
+
 Use this runbook whenever a release changes the public session protocol. Its goal
 is to keep remote machines discoverable and remotely upgradeable, including machines
 that are offline during deployment. Session compatibility and upgrade reachability
@@ -43,7 +48,7 @@ their overlap first; session-protocol independence alone cannot preserve access.
    offline Host reconnecting after a Relay restart. Use the matrix below.
 4. **Establish an upgrade-capable baseline while the old service is available.**
    If the fleet needs a preparatory update, have the owner apply it through the
-   existing website. When the operator asks to perform this update themselves,
+   reviewed independent driver. When the operator asks to perform this update themselves,
    notify them of the exact version and wait for confirmation before the dependent
    deployment. “Published” does not mean “installed”; elapsed time is not confirmation.
    Do not proceed with a machine lacking either a verified remote route or an
@@ -175,7 +180,7 @@ authentication or launcher changes will be compatible without another audit.
 
 ### Session control
 
-Session control is owned by the Relay and negotiated like the Team recipients, with one difference: no window runs both paths. Controllers offer `control=1` on their uplink URL and Relays acknowledge `control: 1` in `registered` only for that offer, per connection and never stored. The session protocol stays 1.8.0 and the uplink version stays 2. With the acknowledgement the Relay answers `session_control_request`, checks the token of every mutation and shows a native owner only from a refusal; the Controller keeps no lease behind a Relay and refuses a mutation while a terminal holds the session. Without it a Controller serves no session (`Update the Relay to open sessions.`), and a Relay answers a session open for that Host with 409 `controller_upgrade_required`. Registration, heartbeat, management and the Controller update request work in both pairs; that is the only compatibility kept. Deploy the Relay first, never roll it back below this release once Controllers are updated, and update every Controller from the Hosts page, where "Update required" marks the ones that cannot open sessions.
+Session control is owned by the Relay and negotiated like the Team recipients, with one difference: no window runs both paths. Controllers offer `control=1` on their uplink URL and Relays acknowledge `control: 1` in `registered` only for that offer, per connection and never stored. The session protocol stays 1.8.0 and the uplink version stays 2. With the acknowledgement the Relay answers `session_control_request`, checks the token of every mutation and shows a native owner only from a refusal; the Controller keeps no lease behind a Relay and refuses a mutation while a terminal holds the session. Without it a Controller serves no session (`Update the Relay to open sessions.`), and a Relay answers a session open for that Host with 409 `controller_upgrade_required`. Registration, heartbeat, management and the Controller update request work in both pairs; that is the only compatibility kept. Deploy the Relay first, never roll it back below this release once Controllers are updated, and update one Controller per approved owner step, where "Update required" marks the ones that cannot open sessions.
 
 ### Team recipients and succession
 

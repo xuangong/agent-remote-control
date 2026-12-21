@@ -326,7 +326,8 @@ update merges through the file's merge driver (`.gitattributes`; `pnpm install` 
 
 ### Releases and deployment
 
-`pnpm gate:release` runs the tiers a release needs for what changed since the last `controller-v*` tag. `pnpm release:controller <version> --summary "..."`
+Follow [independent release control](docs/owner-release.md) before live changes and through fleet acceptance.
+`pnpm gate:release` selects tiers against the Controller or Relay deployment baseline. `pnpm release:controller <version> --summary "..."`
 cuts a Controller release, and `pnpm deploy:relay` deploys the Relay only. See [Controller npm releases](docs/controller-npm-release.md) and the
 [protocol upgrade runbook](docs/protocol-upgrade-runbook.md). Do not publish or push without the owner's go-ahead.
 

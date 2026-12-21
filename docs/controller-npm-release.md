@@ -7,7 +7,7 @@ the repository root or the internal workspace package.
 
 ## Operational acceptance
 
-Before maintenance, require the [independent owner control and recovery drill](owner-release.md).
+Before any live change, require the [independent owner control and recovery drill](owner-release.md).
 Keep rollout paused without a tested driver. Publication and Relay deployment
 are intermediate milestones. Advance one host at a time after existing Codex
 sessions and Team operations pass. Preserve queued work and original IDs.
@@ -52,7 +52,7 @@ pnpm release:controller 0.3.9 --summary "what changed" [--gate-passed <log>|<rec
 ```
 
 It runs explicit steps and checks each one's precondition first; `--dry-run` prints every command and
-runs none (it still reads git state, and says where a real run would refuse). Progress is kept in
+simulates effects using local Git refs only. Preview output cannot establish current remote state or a gate pass. Progress is kept in
 the git directory (`arc-release-<version>.json`), so after a failure the same command skips the
 finished steps and continues at the failed one.
 
@@ -62,9 +62,9 @@ finished steps and continues at the failed one.
 | b. bump | Sets the version of `packages/agent-controller/package.json`, runs `pnpm install --lockfile-only`, `pnpm compatibility:update` and `pnpm compatibility:check`, and commits those three files only as `release: Controller <version> (<summary>)`. |
 | c. gate | `pnpm gate:release`; `--gate-passed <log>` skips it for a gate you already ran on this commit, and `--gate-passed <receipt>,<receipt>` for gates run on two machines (below). |
 | d. push | `git push origin main`. Needs `--yes` or an interactive yes. |
-| e. deploy | When a Team drain plan is supplied or the Relay or the website changed since the commit production runs (see the base below), otherwise it says it is skipped. Records the current Worker version as the rollback target, builds, `wrangler deploy`, then `scripts/deploy-readiness.mjs` (deadline 480 s), then tags the deployed commit `relay-deployed-<UTC yyyymmddHHMMSS>` and pushes the tag. Needs `--yes` or yes. |
+| e. deploy | When a Team drain plan is supplied or the Relay or the website changed since the commit production runs (see the base below), otherwise it says it is skipped. Records the current Worker version for compatibility review, builds, `wrangler deploy`, then `scripts/deploy-readiness.mjs` (deadline 480 s), then tags the deployed commit `relay-deployed-<UTC yyyymmddHHMMSS>` and pushes the tag. Needs `--yes` or yes. |
 | f. release | Builds the package, creates the manifest (`scripts/controller-release.mjs`) and `gh release create controller-v<version>` with the four assets at the release commit. Needs `--yes` or yes. |
-| g. report | Prints the rollback target and the reminder that the owner updates Controllers from Settings -> Computers. |
+| g. report | Reports deployment status and leaves Host rollout and business recovery unverified. Follow [independent release control](owner-release.md). |
 
 A Relay-only deploy (no Controller release) runs just step e on `main` at `origin/main`:
 `pnpm deploy:relay [--yes] [--dry-run]`. For a first protected Team deployment, both commands require the [reviewed scope and offline checks](team-maintenance.md#offline-deployment-preflight) and `--team-drain-plan FILE`. Keep the same binding on the protected recovery build. A legacy Worker cannot restore these holds. The command also leaves the `relay-deployed-*` tag, so the next

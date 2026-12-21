@@ -8,7 +8,7 @@ function sample() {
   const waiting = { id: 'q', operationId: 'q1', progress: 3, effects: 0 };
   const unknown = { id: 'u', operationId: 'u1', progress: 4, effects: 1, unknown: true };
   return {
-    binding: { ...request }, revision: request.targetCommit, health: 200, notification: 'failed', publisherReport: 'lost',
+    mode: 'live', binding: { ...request }, revision: request.targetCommit, health: 200, notification: 'failed', publisherReport: 'lost',
     session: { provider: 'codex', previous: 'old', current: 'old', resumed: true },
     permissions: { sandbox: 'readOnly', mutable: false, approval: 'never', networkBlocked: true, allowedSockets: ['local'], sockets: ['local'] },
     messages: { session: 'old', challenge: 'attempt', sent: 1, reply: 'attempt', received: 1 },
@@ -30,6 +30,7 @@ test('lost publication report and pending work permit fresh business checks with
   }
 });
 for (const [reason, change] of [
+  ['simulation-forbidden', data => data.mode = 'simulation'],
   ['wrong-target', data => data.binding.attemptId = 'stale'],
   ['failed-codex-resume', data => data.session.resumed = false],
   ['failed-permissions', data => data.permissions.sockets.push('unapproved')],

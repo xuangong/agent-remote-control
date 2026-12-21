@@ -25,6 +25,7 @@ export async function businessProbe(request, observe, retain) {
   if (request.version !== 1 || !['verify', 'final', 'restored'].includes(request.stage)) return refuse('invalid-stage');
   try {
     const data = await observe(request);
+    if (data.mode !== 'live') return refuse('simulation-forbidden');
     const revision = request.stage === 'restored' ? request.baselineCommit : request.targetCommit;
     if (data.revision !== revision || Object.keys(request).some(key => data.binding?.[key] !== request[key])) return refuse('wrong-target');
     const { session, permissions, messages, teamTask, history, queue } = data;
@@ -44,7 +45,7 @@ export async function businessProbe(request, observe, retain) {
     ];
     for (const [name, facts, ok] of checks) {
       if (!facts || !ok()) return refuse('failed-' + name.replace(/[A-Z]/g, c => '-' + c.toLowerCase()));
-      const bytes = JSON.stringify({ request, revision, name, facts });
+      const bytes = JSON.stringify({ request, revision, observation: data.observation, name, facts });
       const hash = digest(bytes);
       await retain(hash, bytes);
       evidence[name] = hash;

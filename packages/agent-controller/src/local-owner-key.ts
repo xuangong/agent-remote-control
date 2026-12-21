@@ -9,17 +9,35 @@ const execFileAsync = promisify(execFile);
 // The independent owner provisions this public file. Service installation never replaces its trust anchor.
 export const ownerKeyFile = 'owner-public-key.spki';
 
-// Windows FileSystemRights bits that allow modifying file content, attributes, ACLs, or ownership.
+// Windows FileSystemRights / standard access mask bits that allow modifying file content,
+// attributes, ACLs, or ownership.
 const WINDOWS_MUTATING_RIGHTS =
-  0x00000002 | // WriteData
-  0x00000004 | // AppendData
-  0x00000010 | // WriteExtendedAttributes
-  0x00000100 | // WriteAttributes
-  0x00010000 | // Delete
-  0x00040000 | // ChangePermissions (WRITE_DAC)
-  0x00080000 | // TakeOwnership (WRITE_OWNER)
-  0x10000000 | // GenericAll
-  0x40000000;  // GenericWrite
+  0x00000002 | // FILE_WRITE_DATA
+  0x00000004 | // FILE_APPEND_DATA
+  0x00000010 | // FILE_WRITE_EA
+  0x00000100 | // FILE_WRITE_ATTRIBUTES
+  0x00010000 | // DELETE
+  0x00040000 | // WRITE_DAC (ChangePermissions)
+  0x00080000;  // WRITE_OWNER (TakeOwnership)
+
+// Access mask bits whose effective authorization cannot be proven read-only.
+const WINDOWS_UNCERTAIN_RIGHTS =
+  0x01000000 | // ACCESS_SYSTEM_SECURITY
+  0x02000000;  // MAXIMUM_ALLOWED
+
+// Windows generic rights and their RtlMapGenericMask file equivalents.
+const GENERIC_ALL = 0x10000000;
+const GENERIC_EXECUTE = 0x20000000;
+const GENERIC_WRITE = 0x40000000;
+const GENERIC_READ = 0x80000000;
+const FILE_ALL_ACCESS = 0x001f01ff;
+const FILE_GENERIC_READ = 0x00120089;
+const FILE_GENERIC_WRITE = 0x00120116;
+const FILE_GENERIC_EXECUTE = 0x001200a0;
+
+// ACE header flags (WinNT.h).
+const ACE_FLAG_INHERIT_ONLY = 0x08;
+const ACE_FLAG_INHERITED = 0x10;
 
 const SYSTEM_SID = 'S-1-5-18';
 const ADMINISTRATORS_SID = 'S-1-5-32-544';
@@ -28,33 +46,64 @@ const SID_PATTERN = /^S-1-\d+(?:-\d+)*$/;
 
 export interface WindowsAclRule {
   sid: string;
-  type: 'Allow' | 'Deny';
+  type: 'Allow' | 'Deny' | 'Unknown';
   rights: number;
+  inherited?: boolean;
+  inheritOnly?: boolean;
 }
 
 export interface WindowsAclSnapshot {
   currentUserSid: string;
   ownerSid: string;
+  daclPresent?: boolean;
+  canonical?: boolean;
   rules: WindowsAclRule[];
 }
 
 export type WindowsAclInspector = (filePath: string) => Promise<WindowsAclSnapshot>;
 
+// Reads the native Win32 SECURITY_DESCRIPTOR binary via .NET RawSecurityDescriptor so ACE
+// order, inheritance flags, NULL DACL, canonicality, and callback/unknown ACE types are
+// preserved verbatim without flattening.
 const WINDOWS_ACL_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '$u = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
   '$s = [IO.File]::GetAccessControl($env:ARC_OWNER_KEY_PATH)',
-  '$o = $s.GetOwner([Security.Principal.SecurityIdentifier]).Value',
+  '$raw = New-Object Security.AccessControl.RawSecurityDescriptor($s.GetSecurityDescriptorBinaryForm(), 0)',
+  '$o = if ($raw.Owner) { $raw.Owner.Value } else { "" }',
+  '$dacl = $raw.DiscretionaryAcl',
+  '$hasDacl = ($null -ne $dacl) -and (([int]$raw.ControlFlags -band [int][Security.AccessControl.ControlFlags]::DiscretionaryAclPresent) -ne 0)',
+  '$canon = if ($hasDacl) { $s.AreAccessRulesCanonical } else { $false }',
   "Write-Output ('U=' + $u)",
   "Write-Output ('O=' + $o)",
-  'foreach ($a in $s.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {',
-  "  Write-Output ('R=' + $a.AccessControlType + ',' + [uint32]$a.FileSystemRights + ',' + $a.IdentityReference.Value)",
+  "Write-Output ('D=' + $(if ($hasDacl) { '1' } else { '0' }) + ',' + $(if ($canon) { '1' } else { '0' }))",
+  'if ($hasDacl) {',
+  '  foreach ($ace in $dacl) {',
+  '    $flags = [uint32][int]$ace.AceFlags',
+  '    if ($ace -is [Security.AccessControl.CommonAce] -and -not $ace.IsCallback) {',
+  '      $mask = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$ace.AccessMask), 0)',
+  "      Write-Output ('A=' + $ace.AceType + ',' + $flags + ',' + $mask + ',' + $ace.SecurityIdentifier.Value)",
+  '    } else {',
+  "      Write-Output ('A=Unknown,' + $flags + ',0,')",
+  '    }',
+  '  }',
   '}',
 ].join('\n');
+
+function mapWindowsGenericFileRights(mask: number): number {
+  let mapped = mask >>> 0;
+  if ((mapped & GENERIC_ALL) !== 0) mapped = (mapped | FILE_ALL_ACCESS) >>> 0;
+  if ((mapped & GENERIC_WRITE) !== 0) mapped = (mapped | FILE_GENERIC_WRITE) >>> 0;
+  if ((mapped & GENERIC_READ) !== 0) mapped = (mapped | FILE_GENERIC_READ) >>> 0;
+  if ((mapped & GENERIC_EXECUTE) !== 0) mapped = (mapped | FILE_GENERIC_EXECUTE) >>> 0;
+  return mapped;
+}
 
 export function parseWindowsAclOutput(output: string): WindowsAclSnapshot | undefined {
   let currentUserSid: string | undefined;
   let ownerSid: string | undefined;
+  let daclPresent: boolean | undefined;
+  let canonical: boolean | undefined;
   const rules: WindowsAclRule[] = [];
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -67,46 +116,77 @@ export function parseWindowsAclOutput(output: string): WindowsAclSnapshot | unde
       const sid = line.slice(2).trim();
       if (!SID_PATTERN.test(sid)) return;
       ownerSid = sid;
-    } else if (line.startsWith('R=')) {
+    } else if (line.startsWith('D=')) {
       const parts = line.slice(2).split(',');
-      if (parts.length !== 3) return;
-      const type = parts[0] ?? '', rightsText = parts[1] ?? '', sid = parts[2] ?? '';
-      if ((type !== 'Allow' && type !== 'Deny') || !/^\d+$/.test(rightsText) || !SID_PATTERN.test(sid)) return;
-      rules.push({ type, rights: Number(rightsText) >>> 0, sid });
+      if (parts.length !== 2) return;
+      if ((parts[0] !== '0' && parts[0] !== '1') || (parts[1] !== '0' && parts[1] !== '1')) return;
+      daclPresent = parts[0] === '1';
+      canonical = parts[1] === '1';
+    } else if (line.startsWith('A=')) {
+      const parts = line.slice(2).split(',');
+      if (parts.length !== 4) return;
+      const aceType = parts[0] ?? '', flagsText = parts[1] ?? '', rightsText = parts[2] ?? '', sid = parts[3] ?? '';
+      if (!/^\d+$/.test(flagsText) || !/^\d+$/.test(rightsText)) return;
+      const flags = Number(flagsText) >>> 0;
+      const rights = Number(rightsText) >>> 0;
+      const inherited = (flags & ACE_FLAG_INHERITED) !== 0;
+      const inheritOnly = (flags & ACE_FLAG_INHERIT_ONLY) !== 0;
+      if (aceType === 'AccessAllowed' || aceType === 'AccessDenied') {
+        if (!SID_PATTERN.test(sid)) return;
+        rules.push({
+          type: aceType === 'AccessAllowed' ? 'Allow' : 'Deny',
+          rights,
+          sid,
+          inherited,
+          inheritOnly,
+        });
+      } else {
+        rules.push({ type: 'Unknown', rights: 0, sid: '', inherited, inheritOnly });
+      }
     } else {
       return;
     }
   }
-  if (!currentUserSid || !ownerSid) return;
-  return { currentUserSid, ownerSid, rules };
+  if (!currentUserSid || !ownerSid || daclPresent === undefined || canonical === undefined) return;
+  return { currentUserSid, ownerSid, daclPresent, canonical, rules };
 }
 
 /**
- * Evaluate a Windows NTFS ACL snapshot for the owner public key file.
- * Fails closed: owner must be trusted (current user, SYSTEM, or Administrators),
- * and no untrusted SID may have effective mutating rights.
+ * Evaluate a Windows NTFS raw DACL snapshot for the owner public key file.
+ * Fails closed: requires a present, canonical, non-empty DACL with a trusted owner
+ * (current user, SYSTEM, or Administrators), rejects unknown/callback ACEs and uncertain
+ * access masks, and evaluates ACEs in exact Windows kernel DACL order (0..N-1) so an
+ * earlier Allow (e.g. explicit Allow over inherited Deny) is never masked by a later Deny.
  */
 export function isWindowsOwnerKeyAclSafe(snapshot: WindowsAclSnapshot): boolean {
   if (!SID_PATTERN.test(snapshot.currentUserSid) || !SID_PATTERN.test(snapshot.ownerSid)) return false;
   const isTrusted = (sid: string) => sid === snapshot.currentUserSid || TRUSTED_WINDOWS_SIDS.has(sid);
   if (!isTrusted(snapshot.ownerSid)) return false;
+  if (snapshot.daclPresent === false || snapshot.canonical === false) return false;
   if (snapshot.rules.length === 0) return false;
 
-  const denied = new Map<string, number>();
-  const allowed = new Map<string, number>();
+  const deniedSoFar = new Map<string, number>();
   for (const rule of snapshot.rules) {
+    if (rule.type !== 'Allow' && rule.type !== 'Deny') return false;
     if (!SID_PATTERN.test(rule.sid)) return false;
-    const mutating = (rule.rights >>> 0) & WINDOWS_MUTATING_RIGHTS;
-    if (mutating === 0) continue;
-    if (rule.type === 'Deny') denied.set(rule.sid, (denied.get(rule.sid) ?? 0) | mutating);
-    else if (rule.type === 'Allow') allowed.set(rule.sid, (allowed.get(rule.sid) ?? 0) | mutating);
-    else return false;
-  }
+    // InheritOnly ACEs do not apply to the file itself during Windows AccessCheck.
+    if (rule.inheritOnly) continue;
 
-  for (const [sid, allowedBits] of allowed) {
-    if (isTrusted(sid)) continue;
-    const deniedBits = denied.get(sid) ?? 0;
-    if ((allowedBits & ~deniedBits) !== 0) return false;
+    const mapped = mapWindowsGenericFileRights(rule.rights);
+    const mutating = mapped & WINDOWS_MUTATING_RIGHTS;
+    const uncertain = mapped & WINDOWS_UNCERTAIN_RIGHTS;
+
+    if (rule.type === 'Deny') {
+      if (mutating !== 0) {
+        deniedSoFar.set(rule.sid, (deniedSoFar.get(rule.sid) ?? 0) | mutating);
+      }
+      continue;
+    }
+
+    if (isTrusted(rule.sid)) continue;
+    if (uncertain !== 0) return false;
+    const previouslyDenied = deniedSoFar.get(rule.sid) ?? 0;
+    if ((mutating & ~previouslyDenied) !== 0) return false;
   }
   return true;
 }

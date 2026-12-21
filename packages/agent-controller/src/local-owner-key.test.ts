@@ -30,6 +30,8 @@ const everyoneSid = 'S-1-1-0';
 const safeAcl = (): WindowsAclSnapshot => ({
   currentUserSid: userSid,
   ownerSid: userSid,
+  daclPresent: true,
+  canonical: true,
   rules: [
     { sid: 'S-1-5-18', type: 'Allow', rights: 0x001f01ff },
     { sid: 'S-1-5-32-544', type: 'Allow', rights: 0x001f01ff },
@@ -85,16 +87,20 @@ it('pins the startup value until restart and rejects missing, malformed and conf
   expect(ownerPublicKey(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'))).toBeUndefined();
 });
 
-it('enforces Windows NTFS owner and effective write-permission checks and fails closed when undetermined', async () => {
+it('enforces Windows NTFS owner, DACL order, inheritance, and fail-closed checks', async () => {
   const root = await directory(), key = anchor(), path = join(root, ownerKeyFile);
   await writeFile(path, key, { mode: 0o600 });
 
-  // Trusted owner + read-only rule for another account is accepted.
+  // Trusted owner + read-only rule (specific or GenericRead) for another account is accepted.
   const withReadOnlyOther = {
     platform: 'win32' as const,
     inspectWindowsAcl: async (): Promise<WindowsAclSnapshot> => ({
       ...safeAcl(),
-      rules: [...safeAcl().rules, { sid: otherSid, type: 'Allow', rights: 0x00120089 }],
+      rules: [
+        ...safeAcl().rules,
+        { sid: otherSid, type: 'Allow', rights: 0x00120089 },
+        { sid: everyoneSid, type: 'Allow', rights: 0x80000000 },
+      ],
     }),
   };
   const valid = await ownerKeyAtStartup(root, undefined, withReadOnlyOther);
@@ -122,15 +128,55 @@ it('enforces Windows NTFS owner and effective write-permission checks and fails 
   await expect(pinned.check()).rejects.toThrow('Owner key');
   expect((await ownerKeyAtStartup(root, undefined, dynamicAcl)).key).toBeUndefined();
 
-  // Explicit Deny matching Allow write bits negates effective write for that SID.
+  // Preceding Deny matching later Allow write bits for the same SID blocks effective write.
   expect(isWindowsOwnerKeyAclSafe({
     ...safeAcl(),
     rules: [
-      ...safeAcl().rules,
-      { sid: everyoneSid, type: 'Allow', rights: 0x00000002 },
       { sid: everyoneSid, type: 'Deny', rights: 0x00000002 },
+      ...safeAcl().rules,
+      { sid: everyoneSid, type: 'Allow', rights: 0x00000002, inherited: true },
     ],
   })).toBe(true);
+
+  // Explicit Allow appearing before Inherited Deny (canonical Windows order) grants write -> must reject.
+  expect(isWindowsOwnerKeyAclSafe({
+    ...safeAcl(),
+    rules: [
+      { sid: everyoneSid, type: 'Allow', rights: 0x00000002, inherited: false },
+      { sid: everyoneSid, type: 'Deny', rights: 0x00000002, inherited: true },
+      ...safeAcl().rules,
+    ],
+  })).toBe(false);
+
+  // InheritOnly Deny does not apply to the file itself -> must not mask later Allow.
+  expect(isWindowsOwnerKeyAclSafe({
+    ...safeAcl(),
+    rules: [
+      { sid: everyoneSid, type: 'Deny', rights: 0x00000002, inheritOnly: true },
+      ...safeAcl().rules,
+      { sid: everyoneSid, type: 'Allow', rights: 0x00000002 },
+    ],
+  })).toBe(false);
+
+  // NULL DACL, non-canonical DACL, callback/unknown ACE, and uncertain access masks fail closed.
+  expect(isWindowsOwnerKeyAclSafe({ ...safeAcl(), daclPresent: false })).toBe(false);
+  expect(isWindowsOwnerKeyAclSafe({ ...safeAcl(), canonical: false })).toBe(false);
+  expect(isWindowsOwnerKeyAclSafe({
+    ...safeAcl(),
+    rules: [...safeAcl().rules, { sid: '', type: 'Unknown', rights: 0 }],
+  })).toBe(false);
+  expect(isWindowsOwnerKeyAclSafe({
+    ...safeAcl(),
+    rules: [...safeAcl().rules, { sid: otherSid, type: 'Allow', rights: 0x02000000 }],
+  })).toBe(false);
+  expect(isWindowsOwnerKeyAclSafe({
+    ...safeAcl(),
+    rules: [
+      { sid: everyoneSid, type: 'Deny', rights: 0x00000002 },
+      ...safeAcl().rules,
+      { sid: everyoneSid, type: 'Allow', rights: 0x40000000 },
+    ],
+  })).toBe(false);
 
   // Undetermined / inspector failure fails closed.
   const failingInspector = {
@@ -139,12 +185,17 @@ it('enforces Windows NTFS owner and effective write-permission checks and fails 
   };
   expect((await ownerKeyAtStartup(root, undefined, failingInspector)).key).toBeUndefined();
 
-  // Malformed or incomplete ACL output fails parsing.
-  expect(parseWindowsAclOutput(`U=${userSid}\nO=${userSid}\nR=Allow,2032127,S-1-5-18`)).toEqual({
+  // RawSecurityDescriptor parser validates headers, flags, and fails closed on malformed input.
+  expect(parseWindowsAclOutput(`U=${userSid}\nO=${userSid}\nD=1,1\nA=AccessAllowed,16,2032127,S-1-5-18\nA=Unknown,0,0,`)).toEqual({
     currentUserSid: userSid,
     ownerSid: userSid,
-    rules: [{ type: 'Allow', rights: 2032127, sid: 'S-1-5-18' }],
+    daclPresent: true,
+    canonical: true,
+    rules: [
+      { type: 'Allow', rights: 2032127, sid: 'S-1-5-18', inherited: true, inheritOnly: false },
+      { type: 'Unknown', rights: 0, sid: '', inherited: false, inheritOnly: false },
+    ],
   });
   expect(parseWindowsAclOutput('unexpected')).toBeUndefined();
-  expect(parseWindowsAclOutput(`U=${userSid}`)).toBeUndefined();
+  expect(parseWindowsAclOutput(`U=${userSid}\nO=${userSid}`)).toBeUndefined();
 });

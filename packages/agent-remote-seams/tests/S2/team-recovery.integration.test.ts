@@ -109,7 +109,7 @@ it.each([true, false])('only a persisted terminal receipt for the same recipient
   try {
     await f.runtime.tick();
     expect(f.runtime.hasUnsettledRecipient(recipient)).toBe(true);
-    expect(f.runtime.maintenanceStatus().seats[0]?.unsettled).toBe(!matches);
+    expect(f.runtime.maintenanceStatus().seats[0]).toMatchObject({ unsettled: !matches });
     await f.runtime.close();
     const blocked = { phase: 'rejected', failureCode: 'succession_delivery_unresolved', creates: 0 };
     expect(await prepareOnSavedSeat(f.directory)).toMatchObject(blocked);

@@ -1,0 +1,130 @@
+{
+  "scope": "isolated-macos",
+  "codex": "0.179.0",
+  "model": "loopback-scripted-responses",
+  "allowExpansion": false,
+  "failureReason": "resume-rejected",
+  "stack": {
+    "releaseId": "6d16dfe8-519e-43a0-aac7-6e43c30806da",
+    "phases": [
+      {
+        "stage": "seed",
+        "targetCommit": "3856d5e7342eb9a96cd527b6d67c86ee7d0859bc",
+        "dirty": false,
+        "health": 200,
+        "installation": "a7371088c7fcb08f38336bb4d6bea4bfe804f35fa6ddb99882826aa1b3f9b1bd",
+        "check": "passed",
+        "entries": [
+          "msg-0",
+          "01a29757-6f2a-71b3-8795-e7239ea372c9"
+        ],
+        "tasks": [
+          "767e31e7-1a5e-4533-8501-e116787c9ce9"
+        ],
+        "generation": 0,
+        "queued": "be513d3d-7c91-4e30-8424-8200ad2ca78f"
+      },
+      {
+        "stage": "verify",
+        "targetCommit": "689462ec348e21d6ef9925c806af48ff4fc9a465",
+        "dirty": false,
+        "health": 200,
+        "installation": "a7371088c7fcb08f38336bb4d6bea4bfe804f35fa6ddb99882826aa1b3f9b1bd",
+        "check": "passed",
+        "entries": [
+          "msg-3",
+          "01a29757-905a-7643-843a-6f3f84417e25",
+          "msg-2",
+          "01a29757-86ab-7693-a944-e6a81aeb42e6",
+          "msg-0",
+          "01a29757-6f2a-71b3-8795-e7239ea372c9"
+        ],
+        "delivered": "be513d3d-7c91-4e30-8424-8200ad2ca78f",
+        "tasks": [
+          "767e31e7-1a5e-4533-8501-e116787c9ce9",
+          "6e26730d-756c-493c-a10c-b18694a4f75d"
+        ],
+        "generation": 0,
+        "queued": "e8c84b89-0ced-46c8-9455-51e37e8b063a"
+      },
+      {
+        "stage": "restored",
+        "targetCommit": "3856d5e7342eb9a96cd527b6d67c86ee7d0859bc",
+        "dirty": false,
+        "health": 200,
+        "installation": "a7371088c7fcb08f38336bb4d6bea4bfe804f35fa6ddb99882826aa1b3f9b1bd",
+        "check": "passed",
+        "entries": [
+          "msg-6",
+          "01a29757-d3f1-7251-a0db-8bf6c52be411",
+          "msg-5",
+          "01a29757-c185-71b0-a488-f7c7e969479d",
+          "msg-3",
+          "01a29757-905a-7643-843a-6f3f84417e25",
+          "msg-2",
+          "01a29757-86ab-7693-a944-e6a81aeb42e6",
+          "msg-0",
+          "01a29757-6f2a-71b3-8795-e7239ea372c9"
+        ],
+        "delivered": "e8c84b89-0ced-46c8-9455-51e37e8b063a",
+        "tasks": [
+          "767e31e7-1a5e-4533-8501-e116787c9ce9",
+          "6e26730d-756c-493c-a10c-b18694a4f75d",
+          "3028d2b8-b2e8-4838-aab7-5dd19edde133"
+        ],
+        "generation": 0
+      }
+    ],
+    "failureReason": null,
+    "host": "9aec3abc345eafe0863607a01b01a50ded0373a97846826cf1c5e92be91fb737",
+    "session": "01a29757-6ea8-7b52-a5f1-6b4ce18e2408"
+  },
+  "profile": {
+    "phases": [
+      {
+        "stage": "seed",
+        "targetCommit": "3856d5e7342eb9a96cd527b6d67c86ee7d0859bc",
+        "preserve": false,
+        "session": "01a29758-5fa1-7a62-8769-1939adcffa81",
+        "sandbox": "readOnly",
+        "mutable": false,
+        "entries": 2,
+        "failureReason": null
+      },
+      {
+        "stage": "verify",
+        "targetCommit": "689462ec348e21d6ef9925c806af48ff4fc9a465",
+        "preserve": false,
+        "failureReason": "resume-rejected"
+      },
+      {
+        "stage": "candidate",
+        "targetCommit": "a3ddf57675f07ebfa034a3d00b2f2b524d1e02bc",
+        "preserve": false,
+        "session": "01a29758-5fa1-7a62-8769-1939adcffa81",
+        "sandbox": "readOnly",
+        "mutable": false,
+        "entries": 4,
+        "failureReason": null
+      },
+      {
+        "stage": "restored",
+        "targetCommit": "3856d5e7342eb9a96cd527b6d67c86ee7d0859bc",
+        "preserve": false,
+        "failureReason": "resume-rejected"
+      },
+      {
+        "stage": "restored",
+        "targetCommit": "3856d5e7342eb9a96cd527b6d67c86ee7d0859bc",
+        "preserve": true,
+        "session": "01a29758-5fa1-7a62-8769-1939adcffa81",
+        "sandbox": "readOnly",
+        "mutable": false,
+        "entries": 6,
+        "failureReason": null
+      }
+    ],
+    "publishedCompatible": false,
+    "idOnlyRollbackCompatible": false
+  }
+}

@@ -170,3 +170,30 @@ it('keeps the outcome when its settlement fails and settles it on the next pass,
   expect(host.calls.filter(call => call.action === 'poll').length).toBe(polls);
   await outbox.close();
 });
+
+it('preserves a backlog and a lost final settlement over restart without replaying an uncertain send or blocking a fresh recipient', async () => {
+  const file = await receiptsFile(), paused = session('running'), active = session();
+  const host = relay([message(1, 'waiting', 'busy'), message(2)]);
+  const options = { file, access: access({ busy: paused, thread: active }), request: host.request };
+  const first = new SessionOutbox(options);
+  host.failNext('settle');
+  first.setAvailable(true);
+  await first.idle();
+  await first.close();
+  expect(active.sent.map(m => m.text)).toEqual(['Message 2']);
+  expect(host.entries.get(uuid(2))?.status).toBe('delivering');
+  host.entries.set(uuid(3), message(3, 'delivering'));
+  host.entries.set(uuid(4), message(4));
+  const next = new SessionOutbox(options);
+  try {
+    next.setAvailable(true);
+    await next.idle();
+    next.wake();
+    await next.idle();
+    expect(host.entries.get(uuid(1))).toEqual(message(1, 'waiting', 'busy'));
+    expect(host.entries.get(uuid(3))?.status).toBe('unknown');
+    expect(host.settled.map(s => [s.id, s.outcome])).toEqual([[uuid(2), 'accepted'], [uuid(3), 'unknown'], [uuid(4), 'accepted']]);
+    expect(active.sent.map(m => m.text)).toEqual(['Message 2', 'Message 4']);
+    expect(paused.sent).toEqual([]);
+  } finally { await next.close(); }
+});

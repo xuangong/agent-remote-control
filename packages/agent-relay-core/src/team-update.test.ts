@@ -150,3 +150,94 @@ it('retains the completed installation and version pin after cancelling subseque
   f.host.controller = { ...updated, version: old.version };
   expect(f.view().fenced).toBe(true);
 });
+
+function pinned() {
+  const f = setup();
+  f.state.teamHolds = [{ hostId: f.host.id, generation: 2, phase: 'open', revision: old.revision }];
+  return f;
+}
+
+it('carries an open pin forward across a restart only for the dispatched owner update', async () => {
+  const f = pinned();
+  await f.bind();
+  expect(f.view().fenced).toBe(false);
+  expect(validTeamHolds(f.state.teamHolds)).toBe(true);
+  const restarted = pinned();
+  restarted.state.teamHolds = structuredClone(f.state.snapshot().teamHolds!);
+  restarted.host.controller = updated;
+  const read = vi.fn(async () => response(receipt));
+  const observe = createUpdateObserver(restarted.state, read);
+  read.mockResolvedValueOnce(response({ ...receipt, operationId: 'wrong-id' }));
+  await observe(restarted.host);
+  expect(restarted.view().fenced).toBe(true);
+  await observe(restarted.host);
+  expect(restarted.view()).toMatchObject({ generation: 4, phase: 'open', fenced: false, revision: updated.revision });
+  expect(validTeamHolds(restarted.state.teamHolds)).toBe(true);
+  restarted.host.controller = old;
+  expect(restarted.view().fenced).toBe(true);
+});
+
+it('never advances a pin through a new maintenance window or an installation conflict', async () => {
+  const f = pinned();
+  f.state.teamRegistration = () => 'conflict';
+  await expect(f.bind()).rejects.toMatchObject({ status: 409 });
+  f.state.teamRegistration = () => 'selected';
+  await f.bind();
+  await changeHold(f.state, f.host.id, { action: 'drain', generation: f.view().generation });
+  f.host.controller = updated;
+  await createUpdateObserver(f.state, async () => response(receipt))(f.host);
+  expect(f.view()).toMatchObject({ phase: 'drain', fenced: true, revision: old.revision });
+});
+
+const recovery = { generation: 2, sourceRevision: old.revision, targetRevision: release.revision, version: release.version,
+  installation: approval.installation, operationId: receipt.operationId, updatedAt: receipt.updatedAt, acceptInterruption: true };
+function recoveryFixture() {
+  const f = pinned();
+  f.host.controller = updated;
+  f.answerWith(() => response(receipt));
+  const route = createControllerRoutes({ brokerState: f.state, access: f.access, rpc: f.rpc, successionAction: {} as never,
+    options: { controllerReleases: { latest: async () => release } } });
+  return { ...f, recover: (extra = {}, subject = 'owner') => f.call(route, 'POST',
+    '/v1/remote/hosts/h1/controller-update/reconcile-team', { ...recovery, ...extra }, subject) };
+}
+
+it('repairs an interrupted legacy upgrade once with owner approval and independent live evidence', async () => {
+  const f = recoveryFixture();
+  await expect(f.recover({}, 'guest')).rejects.toMatchObject({ status: 403 });
+  for (const extra of [{ generation: 1 }, { sourceRevision: updated.revision }, { installation: 'a'.repeat(64) },
+    { acceptInterruption: false }, { operationId: 'wrong-id' }, { updatedAt: 99 }, { targetRevision: old.revision }]) {
+    await expect(f.recover(extra)).rejects.toMatchObject({ status: 409 });
+  }
+  expect(f.view().fenced).toBe(true);
+  expect(await f.recover()).toMatchObject({ status: 200, body: { revision: release.revision, generation: 3 } });
+  expect(f.view().fenced).toBe(false);
+  await expect(f.recover()).rejects.toMatchObject({ status: 409 });
+  expect(f.calls.every(call => call.method === 'GET')).toBe(true);
+});
+
+it('rejects failed receipts and registration changes during legacy recovery', async () => {
+  const f = recoveryFixture();
+  f.answerWith(() => response({ ...receipt, phase: 'failed' }));
+  await expect(f.recover()).rejects.toMatchObject({ status: 409 });
+  f.answerWith(() => { f.host.generation++; return response(receipt); });
+  await expect(f.recover()).rejects.toMatchObject({ status: 409 });
+  expect(f.view().fenced).toBe(true);
+});
+
+it('keeps retry identity and permits revocation only for the pending operation on the original build', async () => {
+  const f = pinned();
+  await f.bind();
+  await f.bind();
+  const revoke = { generation: 3, action: 'revoke_update', operationId: receipt.operationId };
+  await expect(changeHold(f.state, 'h1', { ...revoke, operationId: 'wrong-id' })).rejects.toMatchObject({ status: 409 });
+  f.host.controller = updated;
+  await expect(changeHold(f.state, 'h1', revoke)).rejects.toMatchObject({ status: 409 });
+  f.host.controller = old;
+  await changeHold(f.state, 'h1', revoke);
+  expect(f.view()).toMatchObject({ phase: 'open', generation: 4, revision: old.revision, fenced: false });
+  expect(f.view().pendingUpdate).toBeUndefined();
+  await bindUpdate(f.state, f.host, release, 'next-attempt', () => 102);
+  f.host.controller = updated;
+  await createUpdateObserver(f.state, async () => response(receipt))(f.host);
+  expect(f.view().fenced).toBe(true);
+});

@@ -50,15 +50,15 @@ Use the following outcomes only after the corresponding independent checks.
 
 ## Isolated drill
 
-Build the Controller and its dependencies first. Run on a POSIX fixture host with Node 24.
+Build the Controller and its dependencies first. Use Node 24 on an isolated fixture host. See [the cross-platform commands](owner-key.md#native-rehearsal).
 
 ```sh
 timeout 15 node --test --test-timeout=1000 scripts/lib/owner-restart-evidence.test.mjs
 timeout 55 node --test --test-timeout=45000 scripts/owner-restart-drill.mjs
 ```
 
-The drill starts three real foreground Controller processes in succession using a temporary home,
-a loopback registration fixture and a synthetic Codex executable. A separate temporary launcher setting
+The drill starts four real managed Controller processes in succession using a temporary home,
+a loopback registration fixture and a synthetic Codex executable. The temporary public key rotates across one restart. The file
 is deliberately lost. A distinct in-memory authority approves repair while the daemon is stopped.
 The fixture uses process IDs to distinguish its short-lived boots. It uses the local management client
 with a test signer, without prompting a person. The fixture archive is deleted at teardown.

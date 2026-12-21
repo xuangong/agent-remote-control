@@ -19,6 +19,12 @@ export async function runControllerUpdate(args: string[], options: {
   const info = await options.call({ action: 'controller-info' });
   const identity = info.identity as ControllerIdentity | undefined;
   if (!identity) throw new Error('This Controller has no release identity. Install a published release first.');
+  if (info.ownerKeyReady === false) {
+    const message = 'The persistent owner public key must match the running Controller before an update.';
+    if (!check) throw new Error(message);
+    options.print(JSON.stringify({ current: identity.version, available: false, canClean: false, message }) + '\n');
+    return;
+  }
   const release = await (options.release ?? (v => v ? controllerReleases.version(v) : controllerReleases.latest()))(version);
   const compatible = identity.remoteUpdate && !!release && releaseCoversHost(release, identity);
   const available = compatible && compareControllerVersions(release.version, identity.version) > 0;

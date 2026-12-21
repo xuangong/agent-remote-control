@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { checkGuestProof } from './linux-guest-proof.mjs';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import {
   ALLOWED_READONLY_COMMANDS,
   collectStageSnapshot,
   evaluateAcceptance,
+  verifyGuestAcceptance,
   unitNameForStateDir,
 } from './linux-guest-acceptance.mjs';
 
@@ -183,14 +185,15 @@ test('synthetic three-stage simulation satisfies all criteria while preserving r
   }
 });
 
-test('real disposable guest snapshots pass only when all three stages and cross-boot evidence succeed', async () => {
+test('injected collectors can never mark observations real even if synthetic is false', async () => {
   const { key, snapshots } = await buildThreeStageFixture({ synthetic: false });
   const verdict = evaluateAcceptance(snapshots, { expectedSha256: key.fingerprint });
 
   assert.equal(verdict.criteriaSatisfied, true);
-  assert.equal(verdict.realAcceptanceExecuted, true);
-  assert.equal(verdict.passed, true);
-  assert.equal(verdict.evidenceStatus, 'real-guest-verified');
+  assert.equal(snapshots['pre-reboot'].executionMode, 'synthetic-simulation');
+  assert.equal(verdict.realAcceptanceExecuted, false);
+  assert.equal(verdict.passed, false);
+  assert.equal(verdict.evidenceStatus, 'not-run-real-guest');
   assert.equal(verdict.summary.preRebootBootId, 'boot-pre-11111111');
   assert.equal(verdict.summary.postRebootBootId, 'boot-post-22222222');
   assert.equal(verdict.summary.ownerKeyFingerprint, key.fingerprint);
@@ -364,13 +367,13 @@ test('collectStageSnapshot refuses missing guest authorization or non-Linux plat
 });
 
 test('CLI status reports realAcceptanceExecuted=false and capture refuses missing guest authorization', async () => {
-  const statusOut = JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'status'], { encoding: 'utf8' }));
+  const statusOut = JSON.parse(execFileSync(process.execPath, [CLI_PATH, 'status'], { timeout: 2000, encoding: 'utf8' }));
   assert.equal(statusOut.realAcceptanceExecuted, false);
   assert.equal(statusOut.evidenceStatus, 'not-run-real-guest');
 
   assert.throws(() => {
     execFileSync(process.execPath, [CLI_PATH, 'capture', '--stage', 'pre-reboot'], {
-      encoding: 'utf8',
+      timeout: 2000, encoding: 'utf8',
       env: { PATH: process.env.PATH },
       stdio: 'pipe',
     });
@@ -379,7 +382,7 @@ test('CLI status reports realAcceptanceExecuted=false and capture refuses missin
   // CLI verify with synthetic snapshots exits non-zero because realAcceptanceExecuted is false.
   const dir = await mkdtemp(join(tmpdir(), 'arc-166-cli-'));
   try {
-    const { snapshots } = await buildThreeStageFixture({ synthetic: true });
+    const { snapshots, key } = await buildThreeStageFixture({ synthetic: true });
     const prePath = join(dir, 'pre.json');
     const loginPath = join(dir, 'login.json');
     const postPath = join(dir, 'post.json');
@@ -390,11 +393,11 @@ test('CLI status reports realAcceptanceExecuted=false and capture refuses missin
     let exitedNonZero = false;
     try {
       execFileSync(process.execPath, [
-        CLI_PATH, 'verify',
+        CLI_PATH, 'verify', '--expected-sha256', key.fingerprint,
         '--pre-reboot', prePath,
         '--post-login', loginPath,
         '--post-reboot', postPath,
-      ], { encoding: 'utf8', stdio: 'pipe' });
+      ], { timeout: 2000, encoding: 'utf8', stdio: 'pipe' });
     } catch (error) {
       exitedNonZero = error.status === 1;
       stderrOrStdout = String(error.stdout ?? '');
@@ -407,4 +410,48 @@ test('CLI status reports realAcceptanceExecuted=false and capture refuses missin
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('self-reported flags cannot promote three observations or replace the independent owner pin', async () => {
+  const { snapshots, key } = await buildThreeStageFixture();
+  for (const stage of Object.values(snapshots)) {
+    stage.realAcceptanceRun = true;
+    stage.executionMode = 'disposable-guest-readonly';
+  }
+  assert.ok(evaluateAcceptance(snapshots).reasons.includes('invalid-expected-sha256'));
+  const result = await verifyGuestAcceptance(snapshots, { expectedSha256: key.fingerprint });
+  assert.deepEqual(result.reasons, ['independent-attestation-required']);
+  assert.equal(result.realAcceptanceExecuted, false);
+  assert.equal(result.releaseAuthorized, false);
+  assert.equal(result.passed, false);
+  delete snapshots['post-login'].daemon;
+  assert.equal(evaluateAcceptance(snapshots, { expectedSha256: key.fingerprint }).criteriaSatisfied, false);
+});
+
+test('owner scope and collector signatures cover every stage, instance, measurement and validity window', async () => {
+  const { snapshots, key } = await buildThreeStageFixture();
+  const owner = generateKeyPairSync('ed25519'), collector = generateKeyPairSync('ed25519');
+  const encode = pair => pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  const signed = (pair, body) => sign(null, Buffer.from(JSON.stringify(body)), pair.privateKey).toString('base64');
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const { guestId, stateDir, user, unitName } = snapshots['pre-reboot'];
+  const enrollment = { guestId, user, stateDir, unitName, expectedSha256: key.fingerprint,
+    instance: '4'.repeat(64), runId: 'c'.repeat(64), owner: encode(owner), collector: encode(collector),
+    issuedAt: 1797840000000, expiresAt: 1797840100000 };
+  const proof = { approval: signed(owner, ['arc-disposable-guest-v1', enrollment]), signatures: {} };
+  for (const [stage, row] of Object.entries(snapshots)) {
+    row.executionMode = 'disposable-guest-readonly';
+    row.runId = enrollment.runId;
+    proof.signatures[stage] = signed(collector, ['arc-guest-observation-v1', digest(enrollment), stage, digest(row)]);
+  }
+  const valid = (scope = enrollment, report = proof, now = 1797840090000) =>
+    checkGuestProof(snapshots, key.fingerprint, report, scope, now);
+  assert.equal(valid(), true);
+  assert.equal(valid({ ...enrollment, instance: '8'.repeat(64) }), false);
+  assert.equal(valid({ ...enrollment, runId: '9'.repeat(64) }), false);
+  assert.equal(valid(enrollment, { ...proof, approval: '' }), false);
+  assert.equal(valid(enrollment, proof, enrollment.expiresAt), false);
+  assert.equal(valid(enrollment, { ...proof, signatures: {} }), false);
+  snapshots['post-login'].daemon.pid++;
+  assert.equal(valid(), false);
 });

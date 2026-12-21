@@ -8,7 +8,7 @@ import {
   REQUIRED_STAGES,
   SCHEMA_VERSION,
   collectStageSnapshot,
-  evaluateAcceptance,
+  verifyGuestAcceptance,
   validGuestId,
 } from './lib/linux-guest-acceptance.mjs';
 
@@ -36,11 +36,11 @@ function usage() {
     '  node scripts/linux-guest-restart-acceptance.mjs status',
     '  node scripts/linux-guest-restart-acceptance.mjs capture \\',
     '    --stage <pre-reboot|post-login|post-reboot> \\',
-    '    --guest <authorized-disposable-guest-id> \\',
-    '    [--state-dir <path>] [--unit <service-name>] [--out <snapshot.json>]',
+    '    --guest <disposable-guest-id> --run <64-hex> \\',
+    '    --state-dir <path> [--unit <service-name>] [--out <snapshot.json>]',
     '  node scripts/linux-guest-restart-acceptance.mjs verify \\',
     '    --pre-reboot <file.json> --post-login <file.json> --post-reboot <file.json> \\',
-    '    [--expected-sha256 <64-hex>] [--out <verdict.json>]',
+    '    --expected-sha256 <64-hex> --proof <file.json> [--out <verdict.json>]',
     '',
     'This tool is strictly read-only. It never installs services, enables linger, elevates privileges, or reboots.',
   ].join('\n');
@@ -63,7 +63,7 @@ async function main() {
   if (command === 'status') {
     console.log(JSON.stringify({
       schemaVersion: SCHEMA_VERSION,
-      realAcceptanceExecuted: false,
+      realAcceptanceExecuted: false, releaseAuthorized: false,
       evidenceStatus: 'not-run-real-guest',
       requiredStages: REQUIRED_STAGES,
       allowedReadonlyCommands: ALLOWED_READONLY_COMMANDS,
@@ -82,8 +82,8 @@ async function main() {
     }
     const snapshot = await collectStageSnapshot({
       stage,
-      guestId,
-      stateDir: flags['state-dir'] || process.env.AGENT_HOST_STATE_DIR,
+      guestId, runId: flags.run,
+      stateDir: flags['state-dir'],
       unitName: flags.unit,
     });
     if (flags.out) {
@@ -100,7 +100,8 @@ async function main() {
       if (!filePath) continue;
       snapshots[stage] = JSON.parse(await readFile(resolve(filePath), 'utf8'));
     }
-    const verdict = evaluateAcceptance(snapshots, {
+    const verdict = await verifyGuestAcceptance(snapshots, {
+      proof: flags.proof ? JSON.parse(await readFile(resolve(flags.proof), 'utf8')) : undefined,
       expectedSha256: flags['expected-sha256'],
     });
     if (flags.out) {

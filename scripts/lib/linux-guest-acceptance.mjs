@@ -1,5 +1,6 @@
 // Staged read-only acceptance collector and evaluator for a disposable Linux guest.
 // Never registers services, modifies host state, elevates privileges, or triggers reboots.
+import { authenticatedGuest } from './linux-guest-proof.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey } from 'node:crypto';
 import { lstat, open, readFile } from 'node:fs/promises';
@@ -225,14 +226,21 @@ export async function collectStageSnapshot(options, injectedPorts = {}) {
     configHome: injectedPorts.configHome ?? process.env.XDG_CONFIG_HOME,
   };
 
-  const stateDir = resolve(options.stateDir || join(ports.home, '.agent-remote-control', 'agent-host'));
+  if (!options.stateDir || !isAbsolute(options.stateDir)) throw Error('Provide an explicit absolute disposable --state-dir.');
+  const stateDir = resolve(options.stateDir);
   const configHome = ports.configHome && isAbsolute(ports.configHome) ? ports.configHome : join(ports.home, '.config');
   const unitName = options.unitName || unitNameForStateDir(stateDir);
+  if (!/^[A-Za-z0-9][A-Za-z0-9@_.-]*\.service$/.test(unitName)) throw Error('Invalid unit name.');
   const unitPath = join(configHome, 'systemd', 'user', unitName);
 
+  const isSynthetic = Boolean(options.synthetic) || arguments.length > 1;
+  if (!isSynthetic && !/^[a-f0-9]{64}$/.test(options.runId ?? '')) throw Error('A provisioned --run identifier is required.');
+  const virtResult = await ports.run('systemd-detect-virt', []);
+  const vm = await ports.run('systemd-detect-virt', ['--vm']);
+  if (virtResult.code !== 0 || vm.code !== 0 || vm.stdout.trim() !== virtResult.stdout.trim()
+      || !vm.stdout.trim() || vm.stdout.trim() === 'none') throw Error('A dedicated Linux VM is required.');
   const bootIdRaw = await ports.readFile('/proc/sys/kernel/random/boot_id', 'utf8').catch(() => '');
   const bootId = bootIdRaw.trim();
-  const virtResult = await ports.run('systemd-detect-virt', []);
   const showEnvResult = await ports.run('systemctl', ['--user', 'show-environment']);
   const managerRunningResult = await ports.run('systemctl', ['--user', 'is-system-running']);
   const isEnabledResult = await ports.run('systemctl', ['--user', 'is-enabled', unitName]);
@@ -257,14 +265,13 @@ export async function collectStageSnapshot(options, injectedPorts = {}) {
   const autostartFile = await inspectJsonFile(join(stateDir, 'autostart.json'), ports);
   const daemonFile = await inspectJsonFile(join(stateDir, 'daemon.json'), ports);
 
-  const isSynthetic = Boolean(options.synthetic);
 
   return {
     schemaVersion: SCHEMA_VERSION,
     stage,
     capturedAt: ports.now(),
     executionMode: isSynthetic ? 'synthetic-simulation' : 'disposable-guest-readonly',
-    realAcceptanceRun: !isSynthetic,
+    runId: options.runId,
     guestId,
     user: ports.username,
     stateDir,
@@ -327,6 +334,8 @@ function checkStageCommon(snapshot, stageName, reasons) {
   if (!BOOT_ID_RE.test(snapshot.bootId ?? '')) reasons.push(`${prefix}missing-boot-id`);
   if (!Number.isSafeInteger(snapshot.capturedAt) || snapshot.capturedAt <= 0) reasons.push(`${prefix}invalid-timestamp`);
 
+  if (snapshot.virt?.exitCode !== 0 || !snapshot.virt.detected || snapshot.virt.detected === 'none')
+    reasons.push(`${prefix}missing-vm-observation`);
   const su = snapshot.systemdUser;
   if (!su?.showEnvironmentOk) reasons.push(`${prefix}systemd-user-unavailable`);
   if (!['running', 'degraded'].includes(su?.managerState)) reasons.push(`${prefix}systemd-manager-not-running`);
@@ -348,7 +357,7 @@ function checkStageCommon(snapshot, stageName, reasons) {
   }
 
   if (!snapshot.daemon?.exists || !snapshot.daemon?.isRegularFile) reasons.push(`${prefix}missing-daemon-json`);
-  if (snapshot.daemon?.mode === null || (snapshot.daemon.mode & 0o077) !== 0) {
+  if (snapshot.daemon?.mode !== 0o600) {
     reasons.push(`${prefix}daemon-json-not-0600`);
   }
   if (snapshot.daemon?.pid !== su?.mainPid) reasons.push(`${prefix}daemon-pid-mismatch`);
@@ -392,11 +401,12 @@ export function evaluateAcceptance(snapshots, options = {}) {
     // Cross-boot persistence requires a distinct boot_id and monotonic capture order.
     if (pre.bootId === postReboot.bootId) reasons.push('post-reboot:boot-id-unchanged');
     if (postReboot.capturedAt <= pre.capturedAt) reasons.push('post-reboot:non-monotonic-timestamp');
-    if (postLogin.capturedAt < pre.capturedAt) reasons.push('post-login:non-monotonic-timestamp');
+    if (postLogin.bootId !== pre.bootId) reasons.push('post-login:boot-id-changed');
+    if (postLogin.capturedAt >= postReboot.capturedAt || postLogin.capturedAt <= pre.capturedAt) reasons.push('post-login:non-monotonic-timestamp');
 
     // Owner key fingerprint must persist across login and reboot (and match expectedSha256 if given).
     const expectedSha = options.expectedSha256 ? String(options.expectedSha256).toLowerCase() : null;
-    if (expectedSha && !SHA256_RE.test(expectedSha)) {
+    if (!expectedSha || !SHA256_RE.test(expectedSha)) {
       reasons.push('invalid-expected-sha256');
     }
     const baseFp = expectedSha ?? pre.ownerKey?.fingerprint;
@@ -407,27 +417,13 @@ export function evaluateAcceptance(snapshots, options = {}) {
     }
   }
 
-  const allReal = Boolean(
-    allPresent &&
-    pre.realAcceptanceRun === true &&
-    postLogin.realAcceptanceRun === true &&
-    postReboot.realAcceptanceRun === true &&
-    pre.executionMode === 'disposable-guest-readonly' &&
-    postLogin.executionMode === 'disposable-guest-readonly' &&
-    postReboot.executionMode === 'disposable-guest-readonly',
-  );
-
-  const criteriaSatisfied = reasons.length === 0;
   return {
     schemaVersion: SCHEMA_VERSION,
-    passed: criteriaSatisfied && allReal,
-    criteriaSatisfied,
-    realAcceptanceExecuted: allReal,
-    evidenceStatus: !allReal
-      ? 'not-run-real-guest'
-      : criteriaSatisfied
-        ? 'real-guest-verified'
-        : 'real-guest-failed',
+    passed: false,
+    releaseAuthorized: false,
+    criteriaSatisfied: reasons.length === 0,
+    realAcceptanceExecuted: false,
+    evidenceStatus: 'not-run-real-guest',
     reasons,
     summary: allPresent
       ? {
@@ -441,4 +437,15 @@ export function evaluateAcceptance(snapshots, options = {}) {
         }
       : null,
   };
+}
+
+// Snapshot-only callers can assess criteria but cannot promote measurements to authenticated acceptance.
+export async function verifyGuestAcceptance(snapshots, options = {}) {
+  const result = evaluateAcceptance(snapshots, options);
+  if (!result.criteriaSatisfied) return result;
+  if (!await authenticatedGuest(snapshots, options.expectedSha256, options.proof)) {
+    result.reasons.push('independent-attestation-required');
+    return result;
+  }
+  return { ...result, passed: true, realAcceptanceExecuted: true, evidenceStatus: 'real-guest-verified' };
 }

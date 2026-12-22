@@ -46,15 +46,15 @@ describe('the board in a bot\'s details', () => {
     item(4, { title: 'Dropped idea', status: 'cancelled', closedAt: 6 })],
   { text: 'Ship the release first.', version: 3, changes: [{ at: 900, by: 'person', why: 'You asked for speed.' }, { at: 800, by: id(1), why: 'The build broke.' }] });
 
-  it('shows previous item numbers and plan history separately, with edits only on the current board', async () => {
+  it('ignores a previous board supplied by an older client even when item numbers overlap', async () => {
     const save = vi.fn(async () => ({ items: [] }));
-    const container = await render(<BoardList choice={choice(board([item(1, { title: 'Canvas' })]), { save, previous: [{ id: 'old', board: rich }] })} />);
-    const previous = container.querySelector('[data-previous-board]')!;
-    expect(previous.textContent).toContain('#1 Release 2.0');
-    expect(previous.textContent).toContain('You asked for speed.');
-    await expand(previous, 1);
-    expect(button(previous, 'Edit')).toBeUndefined();
-    expect(button(previous, 'New item')).toBeUndefined();
+    const legacy = { ...choice(board([item(1, { title: 'Canvas' })]), { save }), previous: [{ id: 'old', board: rich }] };
+    const container = await render(<BoardList choice={legacy} />);
+    expect(container.textContent).not.toContain('Previous board');
+    expect(container.textContent).not.toContain('Release 2.0');
+    expect(container.textContent).not.toContain('You asked for speed.');
+    await expand(container, 1);
+    expect(button(container, 'Edit item')).toBeDefined();
     expect(row(container, 1).textContent).toContain('Canvas');
     expect(button(container, 'New item')).toBeDefined();
   });

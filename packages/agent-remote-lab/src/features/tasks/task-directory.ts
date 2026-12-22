@@ -116,8 +116,6 @@ export function taskDirectory(tasks: readonly Team[] | undefined, open: (worker:
       .sort((a, b) => b.lastAt - a.lastAt),
     workLog: botId => [...inbox(botId)?.inbox?.worklog ?? []].reverse(),
     boardOf: botId => inbox(botId)?.inbox?.board,
-    previousBoards: botId => (tasks ?? []).flatMap(team => team.status === 'archived' && team.inbox?.botId === botId && team.inbox.board
-      ? [{ id: team.id, board: team.inbox.board }] : []),
     botName: botId => standing().find(bot => bot.botId === botId)?.name ?? subSession(botId)?.task?.title,
     // The bot's standing staff, and its live sub-sessions (the ones its main session owns).
     assignees: botId => {

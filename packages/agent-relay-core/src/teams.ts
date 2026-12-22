@@ -307,17 +307,12 @@ export class TeamBroker {
    * committed Teams and their members' current sessions are the same; any change to either writes it anew.
    */
   clientTeamsBody(shown: (team: SavedTeam) => boolean): string {
-    const visible = this.ports.read().filter(shown);
-    const current = visible.filter(team => !team.inbox || team.status === 'active');
-    const owners = new Set(current.flatMap(team => team.inbox ? [team.inbox.botId] : []));
-    const previous = visible.filter(team => team.status === 'archived' && team.inbox?.board && owners.has(team.inbox.botId));
-    const saved = [...current, ...previous], views = saved.map(team => this.project(team));
+    const saved = this.ports.read().filter(team => (!team.inbox || team.status === 'active') && shown(team));
+    const views = saved.map(team => this.project(team));
     const sessions = views.map(view => view.members.map(item => `${item.providerId}\n${item.nativeSessionId ?? ''}`).join('\t'));
     const kept = this.clientBody;
     if (kept && kept.teams.length === saved.length && kept.teams.every((team, index) => team === saved[index] && kept.sessions[index] === sessions[index])) return kept.body;
-    // Older clients expect the active inbox first. Only board history survives in the archived snapshot.
-    const body = JSON.stringify({ teams: views.map((view, index) => index < current.length ? view
-      : { ...view, messages: [], inbox: { botId: view.inbox!.botId, board: view.inbox!.board } }) });
+    const body = JSON.stringify({ teams: views });
     if (saved.every(team => Object.isFrozen(team))) this.clientBody = { teams: saved, sessions, body };
     return body;
   }

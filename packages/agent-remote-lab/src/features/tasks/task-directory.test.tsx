@@ -146,15 +146,13 @@ describe('the sub-session directory', () => {
       expect(send).toHaveBeenCalledTimes(1);
     });
 
-    it('ignores a retired seat in the cached phone roster even when listed first', () => {
+    it.each(['archiving', 'archived'] as const)('ignores a seat marked %s in the cached phone roster even when listed first', status => {
       const stale = inbox(1, 'previous', [item(1, 'waiting', 1)]);
-      stale.status = 'archiving';
+      stale.status = status;
       const directory = taskDirectory([stale, inbox(1, 'chief', [item(2, 'working', 2)])], () => {}, undefined, groups);
       expect(directory.boardOf!(id(1))?.items.map(entry => entry.key)).toEqual([2]);
       expect(directory.board!({ providerId: 'claude', nativeSessionId: 'previous' })).toEqual([]);
-      stale.status = 'archived';
-      expect(directory.previousBoards!(id(1))).toEqual([{ id: stale.id, board: stale.inbox!.board }]);
-      expect(directory.previousBoards!(id(2))).toEqual([]);
+      expect(taskDirectory([stale], () => {}, undefined, groups).boardOf!(id(1))).toBeUndefined();
     });
 
     it('gives a standing bot\'s whole board by its id, and its items newest first by its session', () => {

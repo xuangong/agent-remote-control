@@ -322,7 +322,6 @@ export const conversation: AreaMessages<typeof english> = {
   'details.boardField.plan': '计划说明',
   'details.boardConflict': '看板已变化，本次修改未保存。请刷新页面，核对事项后重新编辑。',
   'details.boardSaveFailed': '看板没有保存成功。',
-  'details.boardPrevious': '旧看板（只读）',
   'details.boardNew': '新建事项',
   'details.boardParent': '所属事项',
   'details.boardNoParent': '无上级事项',

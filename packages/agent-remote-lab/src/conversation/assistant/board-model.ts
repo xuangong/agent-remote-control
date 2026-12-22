@@ -3,8 +3,6 @@ import { boardItemOpen, type Board, type BoardItem, type BoardItemEdit, type Boa
 /** The board of a standing bot as its details show and edit it. */
 export interface BoardChoice {
   readonly board: Board;
-  readonly historical?: boolean;
-  readonly previous?: readonly { id: string; board: Board }[];
   /** The name of a bot an item names as its assignee. */
   name(botId: string): string;
   /** The bots an item may be assigned to besides the bot itself. */

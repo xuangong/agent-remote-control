@@ -51,6 +51,13 @@ A release is cut on `main` after the last merge's `pnpm postmerge` (README,
 pnpm release:controller 0.3.9 --summary "what changed" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]
 ```
 
+Use `--controller-only` for an authorized GitHub publication without a Relay deployment.
+First verify compatibility with the deployed Relay and meet the independent owner requirements above.
+The command omits step e entirely, keeps the release commit and scope across retries, and accepts a fresh
+gate run or matching JSON receipts. It cannot take a Team drain plan. A GitHub release makes the
+version discoverable to owners. It neither installs the package on Hosts nor publishes to npm.
+A later deployment still compares against the deployed Relay tag.
+
 It runs explicit steps and checks each one's precondition first; `--dry-run` prints every command and
 simulates effects using local Git refs only. Preview output cannot establish current remote state or a gate pass. Progress is kept in
 the git directory (`arc-release-<version>.json`), so after a failure the same command skips the
@@ -79,7 +86,7 @@ gh workflow run publish-controller.yml --ref controller-v0.1.0
 ## Scoped release gate
 
 `pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...] [--serial] [--max-parallel N] [--reserve-gib N]` decides what to run from the files changed
-since the commit production runs (default base: the newer, by commit date, of the newest `controller-v*` and `relay-deployed-*` tag, after `git fetch --tags origin`) and
+since the commit production runs (default base: the newest `relay-deployed-*` tag, falling back to the newest `controller-v*` tag when no deployment tag exists, after `git fetch --tags origin`) and
 `architecture/modules.json`, prints the plan with the reason for each tier, runs the tiers (see below for which run together), and after a failure starts nothing new, lets the
 running tiers finish and prints the failed logs (`.artifacts/gate-release/<time>/<tier>.log`).
 `--plan` only prints; `--full` runs every tier. After a known flake, `--from <tier>` resumes at that

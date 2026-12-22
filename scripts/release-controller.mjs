@@ -1,5 +1,5 @@
 // pnpm deploy:relay [--yes] [--dry-run] runs only the Relay deploy step (rollback target, builds, wrangler deploy, readiness, tag).
-// pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]
+// pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--controller-only] [--yes] [--dry-run]
 // Cuts a Controller release from main (docs/controller-npm-release.md). The steps are scripts/lib/release-controller.mjs. Pushing,
 // deploying and creating the GitHub release each need --yes or an interactive yes; --dry-run prints every command and runs none.
 // Progress is kept in the git directory, so rerunning the same command skips finished steps and continues.
@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { checkedDrain, Refusal, runRelayDeploy, runRelease } from './lib/release-controller.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'team-drain-plan': { type: 'string' }, 'check-team-drain': { type: 'boolean' }, summary: { type: 'string' }, 'gate-passed': { type: 'string' }, yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'relay-only': { type: 'boolean' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'controller-only': { type: 'boolean' }, 'team-drain-plan': { type: 'string' }, 'check-team-drain': { type: 'boolean' }, summary: { type: 'string' }, 'gate-passed': { type: 'string' }, yes: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'relay-only': { type: 'boolean' } } });
 const [version] = positionals;
 const dry = Boolean(values['dry-run']);
 const spawnIn = (argv, extra) => spawnSync(argv[0], argv.slice(1), { cwd: root, encoding: 'utf8', timeout: argv[1] === 'fetch' ? 60_000 : undefined, ...extra });
@@ -76,6 +76,9 @@ const ctx = {
     writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/("version":\s*")[^"]+(")/, `$1${next}$2`));
   },
 };
+if (values['controller-only'] && (values['relay-only'] || values['check-team-drain'])) {
+  console.error('Choose either Controller publication or Relay maintenance.'); process.exit(1);
+}
 if (values['check-team-drain']) {
   try {
     const drain = checkedDrain(ctx);
@@ -88,9 +91,9 @@ if (values['relay-only']) {
   try { await runRelayDeploy(ctx); } catch (error) { console.error(error instanceof Refusal ? error.message : error.stack ?? error); process.exit(1); }
   process.exit(0);
 }
-if (!version) { console.error('Usage: pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--yes] [--dry-run]'); process.exit(1); }
+if (!version) { console.error('Usage: pnpm release:controller <version> --summary "<text>" [--gate-passed <log>|<receipt.json>,<receipt.json>] [--controller-only] [--yes] [--dry-run]'); process.exit(1); }
 try {
-  await runRelease(ctx, { version, summary: values.summary, gatePassed: values['gate-passed'], dry });
+  await runRelease(ctx, { controllerOnly: values['controller-only'], version, summary: values.summary, gatePassed: values['gate-passed'], dry });
 } catch (error) {
   console.error(error instanceof Refusal ? error.message : error.stack ?? error);
   process.exit(1);

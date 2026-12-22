@@ -1,7 +1,7 @@
 // pnpm gate:release [--base <ref>] [--plan] [--full] [--from <tier>] [--only <tier>,...] [--browsers all|chromium|webkit] [--workers <tier>=N,...]
 //   [--serial] [--max-parallel N] [--reserve-gib N] [--max-cores N]:
-// the release gate, scoped by what changed since the commit production runs (default base: the newer of the newest controller-v* and
-// relay-deployed-* tags). It prints the plan and runs the tiers; tiers whose measured memory and CPU fit the machine's current state run
+// the release gate, scoped by what changed since the commit production runs (default base: the newest relay-deployed-* tag, falling back
+// to the newest controller-v* tag). It prints the plan and runs the tiers; tiers whose measured memory and CPU fit the machine's current state run
 // at the same time (scripts/lib/gate-scheduler.mjs), `--serial` runs them one at a time. After a failure nothing new starts, the running
 // tiers finish, and the log path is printed. The planning is scripts/lib/release-gate.mjs.
 // `--browsers chromium` runs every part that needs no WebKit and leaves the WebKit parts to another machine; `--browsers webkit` runs

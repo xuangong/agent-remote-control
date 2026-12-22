@@ -77,8 +77,14 @@ function deployRelay(ctx) {
  * options: `version`, `summary`, `gatePassed` (a gate log path, or gate receipts `receipt.json` separated by commas), `dry`.
  */
 export async function runRelease(ctx, options, { only } = {}) {
-  checkedDrain(ctx);
-  const { version, summary } = options;
+  const { version, summary, controllerOnly = false } = options;
+  if (controllerOnly) {
+    if (ctx.teamDrainPlan !== undefined || ctx.directTeamDrain) refuse('Controller-only publication cannot use a Team drain plan.');
+    const receipts = gateEvidence(options.gatePassed);
+    if (options.gatePassed && (!receipts.length || receipts.some(path => !path.endsWith('.json')))) refuse('Controller-only publication requires a gate run or verified receipts.');
+  } else checkedDrain(ctx);
+  const progress = ctx.state.get();
+  if (progress.done?.length && !!progress.controllerOnly !== controllerOnly) refuse('Resume with the original release scope.');
   if (!VERSION.test(version ?? '')) refuse(`The version must look like 1.2.3; got ${JSON.stringify(version)}.`);
   const tag = `controller-v${version}`;
   const git = (...args) => ctx.read(['git', ...args]);
@@ -180,9 +186,15 @@ export async function runRelease(ctx, options, { only } = {}) {
   };
   const letter = id => String.fromCharCode(97 + STEPS.indexOf(id));
   for (const id of only ? [only] : STEPS) {
+    if (controllerOnly && id === 'deploy') continue;
     const step = steps[id];
     const done = ctx.state.get().done ?? [];
     if (done.includes(id) && !ctx.dry) { ctx.log(`${letter(id)}. ${id}: already done, skipped.`); continue; }
+    if (controllerOnly && !ctx.dry && done.includes('bump') &&
+        (ctx.state.get().releaseCommit !== out('rev-parse', 'HEAD') || !headIsRelease() || ctx.readVersion() !== version
+          || out('rev-parse', '--abbrev-ref', 'HEAD') !== 'main' || out('status', '--porcelain', '--untracked-files=no'))) {
+      refuse('Resume on clean main at the original release commit.');
+    }
     ctx.log(`${letter(id)}. ${id}`);
     try { step.check(); } catch (error) {
       if (!(error instanceof Refusal)) throw error;
@@ -192,7 +204,8 @@ export async function runRelease(ctx, options, { only } = {}) {
     if (step.external && ctx.dry) ctx.log(`   (dry run) would ask to ${step.external} (${tag})`);
     else if (step.external && !(await ctx.confirm(`${step.external} (${tag})`))) throw new Refusal(`${letter(id)}. ${id} needs confirmation: pass --yes or answer yes.`);
     await step.run();
-    remember({ done: [...done, id], summary: summary ?? ctx.state.get().summary });
+    remember({ done: [...done, id], summary: summary ?? ctx.state.get().summary,
+      ...(controllerOnly ? { controllerOnly, ...(id === 'bump' ? { releaseCommit: out('rev-parse', 'HEAD') } : {}) } : {}) });
   }
 }
 

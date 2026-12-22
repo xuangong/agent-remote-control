@@ -47,6 +47,21 @@ Controller checks the packaged launcher about a minute after registration and ca
 replace the bootstrap launcher file. The running supervisor adopts it only on the
 next service restart. Verify the actual installed and running launcher separately.
 
+Until the running launcher can correlate an activation with its operation ID,
+a subsequent update can stage its package but will refuse activation. Confirm
+the replacement file and arrange a supervised restart through independent
+management before retrying. An old launcher's completion can appear in live
+status when the candidate witnessed that transition. It does not establish
+ownership of that operation after a restart or authorize a clean reinstall.
+
+The local updater records the installation, operation ID, target version and
+clean flag before dispatch. Its read-only operation lookup reports `applied`
+for confirmed local activation, `absent` for known pre-activation failure and
+`unknown` for uncertain execution or missing evidence. It cannot certify an
+external effect or business health. Never replay an unknown operation.
+The files under `controller-updates/operations/` grow with distinct operations.
+Monitor free space. Automatic eviction would lose duplicate protection.
+
 ## Package contents
 
 The release package carries its dependencies (`bundleDependencies`) and declares nothing a registry must supply, so any npm install of it fetches nothing: this updater's `npm install --offline`, and also the online install of the updater in Controllers before 0.3.61, which is how Hosts stuck on 0.3.57 or 0.3.58 get past a slow or unreachable registry. It only needs the GitHub release download. The Copilot CLI's native runtime, a platform package of about 300 MB, is not in the package and no npm install of it fetches the runtime. The Controller prepares it in `<state>/copilot-runtime/<version>` the first time Copilot is needed: it copies a runtime of the pinned version from an earlier installation (the installed launcher's package or a release in `controller-updates/packages`), or fetches that one package with npm, using the Host's own npm configuration, in the background. Until it is ready, Copilot is unavailable with the reason **Preparing** (`runtime_preparing`); provider discovery looks again as soon as it is ready. A failed fetch shows npm's error (`runtime_failed`) and is retried after one minute, doubling up to an hour. A release that pins another Copilot version prepares that runtime the same way and removes the old one; no reinstall is needed. `agent-remote-controller copilot` waits for the runtime instead of failing.

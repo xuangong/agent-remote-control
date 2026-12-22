@@ -151,6 +151,11 @@ function nativeActivity(state: AgentSnapshotPayload | undefined, deliveries: rea
   return nativeRuns.length || deliveries.some(item => nativeNoticeKey(item.text)) ? { nativeRuns } : {};
 }
 
+function occupancyNotice({ record, message }: Delivery): boolean {
+  return !!record.seat.inbox && message.steer === true && message.from === message.to &&
+    parseTaskInputs(message.text)?.every(input => input.kind === 'busy') === true;
+}
+
 function idle(lease: RemoteHostSessionLease): boolean {
   const state = lease.agent.snapshot().payload;
   return state.status === 'idle' && state.activeTurn === null && !state.pendingInteractions.length && sessionOperationAvailability(state, 'send_message').allowed;
@@ -1149,6 +1154,24 @@ export class TeamRuntime implements SessionRole {
       return !key || nativeActivity(lease.agent.snapshot().payload, []).nativeRuns?.some(run => run.key === key);
     });
     if (!items.length || this.chainReports.blocked(target)) return;
+    // Keep advisory steering separate so a late answer cannot reject the person's input with it.
+    const ordinary = items.filter(item => !occupancyNotice(item));
+    if (ordinary.length) items = ordinary;
+    const advisory = ordinary.length === 0;
+    const state = advisory ? lease.agent.snapshot().payload : undefined;
+    const turn = state?.activeTurn?.turnId;
+    if (state) {
+      // A new turn can start between polls, before presence has retired the previous turn's notices.
+      const expired = !turn || (turnLength(state) ?? Infinity) < 30_000;
+      if (expired) {
+        for (const { record, team, message } of items) {
+          if (message.status === 'dispatching' && !nativeNoticeKey(message.text))
+            await this.settleUnsent(record, team.id, message.to, message, 'The main turn ended before its notice arrived.');
+        }
+        items = items.filter(item => nativeNoticeKey(item.message.text));
+      }
+      if (!items.length || lease.agent.isAnswering?.()) return;
+    }
     if (items.some(({ record }) => this.needsUsage(record) || this.unsaved.has(record))) return;
     const first = items[0]!, seat = first.record.seat;
     // Tasks, links, rooms and inboxes deliver between turns: steering races a turn that is ending, and their work does not need it. Input
@@ -1158,6 +1181,9 @@ export class TeamRuntime implements SessionRole {
     this.access.sessionRouting.assertCurrent(this.anchor(seat), target);
     const receipts: Array<{ item: Delivery; receipt: LocalSeat['receipts'][string] }> = [];
     const check = () => {
+      // A reply may start during a claim, receipt write or serialized native operation.
+      if (advisory && (lease.agent.isAnswering?.() || lease.agent.snapshot().payload.activeTurn?.turnId !== turn))
+        throw new AgentOperationRejectedError('team_not_ready', 'The occupancy notice no longer applies.');
       for (const { record } of items) {
         if (this.chainReports.blocked(target) || this.needsUsage(record) || this.unsaved.has(record)) throw new AgentOperationRejectedError('team_not_ready', 'Worker usage verification pending.');
         try { this.access.sessionRouting.assertCurrent(this.anchor(record.seat), target); }

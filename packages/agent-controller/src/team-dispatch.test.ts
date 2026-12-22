@@ -8,6 +8,7 @@ import type { AgentSnapshotPayload, NativeSessionRef, Team, TeamMessage } from '
 import { createOperationCache, createOperationExecutor, TeamRequestRefused, type SessionWireAgent } from '@orchardworks/agent-session-runtime';
 import { TeamBroker } from '@orchardworks/agent-relay-core/testing';
 import type { SavedTeam } from '@orchardworks/agent-relay-core/testing';
+import { attachScripted, boundary, item, ScriptedSession } from './test-utils/journal-scripted-session.js';
 import { TeamRuntime, type TeamRuntimeAccess } from './team.js';
 
 const pendingApproval: AgentSnapshotPayload['pendingInteractions'][number] = { requestId: 'approval', kind: 'tool_approval', toolCallId: 'call', toolName: 'shell', summary: 'Run', detail: { type: 'shell', command: 'pwd' }, allowedDecisions: ['allow', 'deny'], allowScopes: ['once'] };
@@ -103,6 +104,57 @@ async function fixture(options: { observe?: boolean; resident?: () => boolean; w
     async close() { await runtime.close(); await cache.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); },
   };
 }
+
+it.each(['direct', 'held', 'during claim'])('protects a streaming answer from both occupancy notices (%s)', async phase => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const start = Date.now();
+  const session = new ScriptedSession('fake', 'worker', [boundary()]);
+  session.capabilities.steer = true;
+  const manager = await attachScripted(session, 'worker');
+  const step = () => new Promise<void>(resolve => setImmediate(resolve));
+  const beginReply = async () => { session.push(item('live', 'answer', 'The **')); await step(); };
+  let claimed = false;
+  const c = await fixture({ resident: () => true, async claim(message) {
+    if (!claimed && phase === 'during claim') await beginReply();
+    claimed = true;
+    return message;
+  } });
+  try {
+    c.lastReportedBusy();
+    c.access.acquire = async () => ({ agent: manager, release() {} });
+    if (phase === 'direct') c.access.liveSnapshot = () => manager.snapshot().payload;
+    session.push({ type: 'observation', sourceKey: 'running', occurredAt: Date.now(), delivery: 'live',
+      event: { type: 'runtime_updated', provider: 'fake', runtimeInfo: { ...await session.runtimeInfo(), status: 'running' } } });
+    session.push({ type: 'observation', sourceKey: 'start', occurredAt: start, delivery: 'live',
+      event: { type: 'turn_started', provider: 'fake', turnId: 'turn-1' } });
+    await step();
+    if (phase !== 'during claim') await beginReply();
+    for (const elapsed of [0, 30_000, 60_000, 120_001]) {
+      vi.setSystemTime(start + elapsed);
+      await c.runtime.tick();
+      await c.runtime.tick();
+      if (elapsed === 30_000) session.push(item('live', 'answer', 'same'));
+      if (elapsed === 60_000) session.push(item('live', 'answer', ' same** answer.', { completes: true }));
+      await step();
+    }
+    expect(session.sent).toEqual([]);
+    expect(manager.fetchTimeline({ agentId: 'worker', requestId: 'read', direction: 'tail', limit: 10 }).payload.entries.map(row => row.item))
+      .toMatchObject([{ type: 'assistant_message', text: 'The **same same** answer.' }]);
+    expect(c.teams()[0]!.inbox!.busyViolations).toEqual([start]);
+    c.teams()[0]!.messages.push({ ...c.message, steer: true });
+    await c.runtime.tick();
+    expect(session.sent).toEqual([c.message.text]);
+    session.push({ type: 'observation', sourceKey: 'idle', occurredAt: Date.now(), delivery: 'live',
+      event: { type: 'runtime_updated', provider: 'fake', runtimeInfo: { ...await session.runtimeInfo(), status: 'idle' } } });
+    session.push({ type: 'observation', sourceKey: 'end', occurredAt: Date.now(), delivery: 'live',
+      event: { type: 'turn_completed', provider: 'fake', turnId: 'turn-1' } });
+    await step();
+    await c.runtime.tick();
+    await c.runtime.tick();
+    expect(session.sent).toHaveLength(1);
+    expect(c.teams()[0]!.messages.filter(m => m.status === 'queued')).toEqual([]);
+  } finally { vi.useRealTimers(); await c.close(); await manager.close(); }
+});
 
 it.each(['interaction without active turn', 'reconnecting', 'unsupported', 'starting', 'closed'] as const)('keeps %s recipients queued without poisoning the later native operation', async blocked => {
   const context = await fixture();

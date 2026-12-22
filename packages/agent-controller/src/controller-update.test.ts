@@ -286,3 +286,104 @@ it('rejects before download and rechecks before activation if the owner pin chan
     expect(beginRestart).not.toHaveBeenCalled();
   } finally { await updater.close(); }
 });
+
+it('keeps uncertain activation bound to its installation, version and install mode across later operations', async () => {
+  const stateDir = await directory();
+  const install = vi.fn(async () => {});
+  const options = { stateDir, installationId: 'installation-A', identity, install, beginRestart: () => true,
+    release: async (version: string) => ({ ...release, version }), restart: () => { throw new Error('Lost acknowledgement'); } };
+  const first = createControllerUpdater(options);
+  await first.request('0.2.0', 'uncertain-one');
+  await expect.poll(() => first.status()).toMatchObject({ phase: 'failed' });
+  await first.close();
+  const second = createControllerUpdater(options);
+  const path = join(stateDir, 'controller-updates/status.json');
+  const snapshot = await readFile(path, 'utf8');
+  expect(await second.operation('uncertain-one')).toMatchObject({ outcome: 'unknown', version: '0.2.0', clean: false });
+  expect(await readFile(path, 'utf8')).toBe(snapshot);
+  expect(await createControllerUpdater({ ...options, installationId: 'installation-B' }).operation('uncertain-one')).toEqual({ outcome: 'unknown' });
+  await second.request('0.3.0', 'later-operation');
+  await expect.poll(() => second.status()).toMatchObject({ phase: 'failed' });
+  await second.close();
+  const third = createControllerUpdater(options);
+  expect(await third.operation('uncertain-one')).toMatchObject({ outcome: 'unknown', version: '0.2.0' });
+  await expect(third.request('0.2.0', 'uncertain-one')).rejects.toThrow('unknown');
+  await expect(third.request('0.4.0', 'uncertain-one')).rejects.toThrow('different target');
+  await expect(third.request('0.2.0', 'uncertain-one', true)).rejects.toThrow('different target');
+  expect(install).toHaveBeenCalledTimes(2);
+});
+
+it('keeps confirmed success after a later refusal and allows explicit retry before activation', async () => {
+  const stateDir = await directory();
+  let now = 1;
+  const install = vi.fn(async () => {});
+  const options = { stateDir, identity, install, now: () => now, release: async (version: string) => ({ ...release, version }),
+    beginRestart: () => false, restart: vi.fn() };
+  const path = join(stateDir, 'controller-updates/status.json');
+  await mkdir(join(stateDir, 'controller-updates'));
+  await writeFile(path, JSON.stringify({ phase: 'succeeded', operationId: 'legacy-done', version: '0.2.0', updatedAt: 0 }));
+  const updater = createControllerUpdater(options);
+  await updater.request('0.3.0', 'refused-one');
+  await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed' });
+  await updater.close();
+  const next = createControllerUpdater(options);
+  expect(await next.operation('refused-one')).toMatchObject({ outcome: 'absent' });
+  expect(await next.operation('legacy-done')).toMatchObject({ outcome: 'applied' });
+  expect(await next.request('0.2.0', 'legacy-done')).toMatchObject({ phase: 'succeeded' });
+  now += RETRY_BASE_MS;
+  await next.request('0.3.0', 'refused-one');
+  await expect.poll(() => next.status()).toMatchObject({ phase: 'failed', failures: 2 });
+  await next.close();
+  expect(install).toHaveBeenCalledTimes(2);
+});
+
+it('writes intent before dispatch and retains it when another writer replaces the latest snapshot', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  const options = { stateDir, identity, installationId: 'installation-A', release: async () => release, install: vi.fn(),
+    beginRestart: () => true, restart: vi.fn(async () => {
+      await writeFile(path, JSON.stringify({ phase: 'idle', updatedAt: 1 }));
+    }) };
+  const updater = createControllerUpdater(options);
+  await updater.request(release.version, 'before-dispatch');
+  await expect.poll(() => options.restart.mock.calls.length).toBe(1);
+  await updater.close();
+  const restarted = createControllerUpdater(options);
+  expect(await restarted.operation('before-dispatch')).toEqual({ outcome: 'unknown', version: release.version, clean: false });
+  await expect(restarted.request(release.version, 'before-dispatch')).rejects.toThrow('unknown');
+  expect(options.install).toHaveBeenCalledTimes(1);
+});
+
+it('retains launcher success even when the acknowledgement is lost', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  const options = { stateDir, identity, installationId: 'installation-A', release: async () => release, install: vi.fn(),
+    beginRestart: () => true, restart: async () => {
+      const entry = JSON.parse(await readFile(path, 'utf8'));
+      await writeFile(path, JSON.stringify({ ...entry, phase: 'succeeded' }));
+      throw new Error('Lost acknowledgement');
+    } };
+  const updater = createControllerUpdater(options);
+  await updater.request(release.version, 'late-failure');
+  await expect.poll(() => updater.status()).toMatchObject({ phase: 'succeeded' });
+  await updater.close();
+  const restarted = createControllerUpdater(options);
+  expect(await restarted.operation('late-failure')).toEqual({ outcome: 'applied', version: release.version, clean: false });
+  const response = await restarted.request(release.version, 'late-failure');
+  expect(response.phase).toBe('succeeded');
+  expect(response).not.toHaveProperty('activation');
+  expect(options.install).toHaveBeenCalledTimes(1);
+});
+
+it('treats unreadable receipts as unknown without dispatching or changing the record', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  await mkdir(join(stateDir, 'controller-updates'));
+  await writeFile(path, '{');
+  const install = vi.fn();
+  const updater = createControllerUpdater({ stateDir, identity, install, beginRestart: () => true, restart: vi.fn() });
+  expect(await updater.operation('missing-record')).toEqual({ outcome: 'unknown' });
+  await expect(updater.request('0.2.0', 'missing-record')).rejects.toThrow();
+  expect(install).not.toHaveBeenCalled();
+  expect(await readFile(path, 'utf8')).toBe('{');
+});

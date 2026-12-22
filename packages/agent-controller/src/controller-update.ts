@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { controllerAssetUrl, controllerReleases, describedFetch, networkFailure } from '@orchardworks/agent-relay-core';
-import { atomicPrivate } from './autostart-state.js';
+import { publicStatus, updateHistory, type Activation } from './controller-update-history.js';
 import { publishControllerPackage } from './controller-package.js';
 const exec = promisify(execFile);
 export async function controllerIdentity(moduleUrl: string): Promise<ControllerIdentity | undefined> {
@@ -178,36 +178,58 @@ export async function refreshInstalledLauncher(options: { stateDir: string; runn
 /** The wait after a first failed attempt; it doubles with each further failure of the same version, up to an hour. */
 export const RETRY_BASE_MS = 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
+class ActivationRejected extends Error {}
 export function createControllerUpdater(options: {
+  installationId?: string;
   stateDir: string; identity: ControllerIdentity; checkOwnerKey?(): Promise<void>; release?: (version: string) => Promise<ControllerRelease>;
   install?: (release: ControllerRelease, clean?: boolean) => Promise<void>; beginRestart(): boolean; cancelRestart?(): void; restart(version: string, clean?: boolean): void | Promise<void>;
   now?: () => number;
 }) {
   const now = options.now ?? Date.now;
-  const path = join(options.stateDir, 'controller-updates/status.json');
-  let cleanInstall = false;
+  const installationId = options.installationId ?? '';
+  const history = updateHistory(options.stateDir, installationId);
+  let activation: Activation | undefined;
   let status: ControllerUpdateStatus = { phase: 'idle', updatedAt: now() };
   let initialized: Promise<void> | undefined, work: Promise<void> | undefined, closed = false, accepting = false;
   async function init() { return initialized ??= (async () => {
-    try { status = JSON.parse(await readFile(path, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+    const saved = await history.current();
+    if (!saved) return;
+    activation = saved.activation;
+    status = publicStatus(saved);
     if (status.phase === 'waiting' || status.phase === 'downloading') await save({ ...status, phase: 'failed', message: 'The previous update was interrupted. Retry to continue.' });
   })(); }
   async function refreshLauncherResult() {
     if (status.phase !== 'restarting' || work || accepting) return;
-    const saved = JSON.parse(await readFile(path, 'utf8')) as ControllerUpdateStatus;
+    const entry = await history.current();
+    if (!entry) return;
+    const saved = publicStatus(entry);
     if (status.phase === 'restarting' && !work && !accepting && saved.operationId === status.operationId
       && saved.version === status.version && ['succeeded', 'failed'].includes(saved.phase)) status = saved;
   }
-  async function save(value: ControllerUpdateStatus) { await mkdir(dirname(path), { recursive: true, mode: 0o700 }); status = { ...value, updatedAt: now() }; await atomicPrivate(path, JSON.stringify(status)); }
-  async function activate() {
+  async function save(value: ControllerUpdateStatus) {
+    const next = { ...value, updatedAt: now() };
+    await history.save(next, activation);
+    status = next;
+  }
+  async function activate(intent: Activation) {
     await options.checkOwnerKey?.();
     if (closed) return;
     if (!options.beginRestart()) throw new Error('Controller is already stopping. Retry the update after it reconnects.');
     try {
-      await save({ ...status, phase: 'restarting', message: undefined }); await options.restart(status.version!, ...(cleanInstall ? [true] as const : []));
-    } catch (error) { options.cancelRestart?.(); throw error; }
+      intent.dispatched = true;
+      await save({ ...status, phase: 'restarting', message: undefined });
+      await options.restart(status.version!, ...(intent.clean ? [true] as const : []));
+    } catch (error) {
+      if (error instanceof ActivationRejected) intent.dispatched = false;
+      options.cancelRestart?.();
+      throw error;
+    }
   }
   async function fail(error: unknown, previous: ControllerUpdateStatus) {
+    if (activation?.dispatched && status.operationId) {
+      const receipt = await history.lookup(status.operationId).catch(() => undefined);
+      if (receipt?.outcome === 'applied') { status = receipt.status; return; }
+    }
     // Each failure of the same version doubles the wait before the next attempt, so no caller can keep a Host reinstalling.
     const failures = (previous.phase === 'failed' && previous.version === status.version ? previous.failures ?? 0 : 0) + 1;
     const retryAfter = now() + Math.min(RETRY_BASE_MS * 2 ** (failures - 1), RETRY_MAX_MS);
@@ -215,33 +237,57 @@ export function createControllerUpdater(options: {
     catch { status = { ...status, phase: 'failed', message: 'Controller update failed and its status could not be saved. Check the Controller state directory before retrying.', failures, retryAfter, updatedAt: now() }; }
   }
   return {
-    async status() { await init(); if (status.phase === 'failed') return { ...status }; try { return JSON.parse(await readFile(path, 'utf8')) as ControllerUpdateStatus; } catch { return { ...status }; } },
+    async operation(operationId: string) {
+      const found = await history.lookup(operationId).catch(() => undefined);
+      return found ? { outcome: found.outcome, version: found.version, clean: found.clean } : { outcome: 'unknown' as const };
+    },
+    async status() {
+      await init();
+      if (status.phase !== 'failed') {
+        const saved = await history.current().catch(() => undefined);
+        if (saved) return publicStatus(saved);
+      }
+      return { ...status };
+    },
     async request(version: string, operationId: string, clean = false) {
       await init(); await refreshLauncherResult();
       if (!options.identity.remoteUpdate) throw new Error('Install the release launcher locally before using remote updates.');
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(operationId)) throw new Error('Invalid Controller update operation.');
+      function checkTarget(priorVersion?: string, priorClean?: boolean) {
+        if (version !== priorVersion || (priorClean !== undefined && clean !== priorClean)) throw new Error('Controller update operation has a different target.');
+      }
       if (accepting || work || ['waiting', 'restarting'].includes(status.phase)) {
-        if (status.version === version && status.operationId === operationId) return { ...status };
+        if (status.operationId === operationId) {
+          checkTarget(status.version, activation?.clean);
+          return { ...status };
+        }
         throw new Error('Another Controller update is already pending.');
       }
-      if (status.operationId === operationId && status.version === version && status.phase === 'succeeded') return { ...status };
-      // Until the back-off ends, a retry of the version that failed answers with that failure and its reason.
-      if (status.phase === 'failed' && status.version === version && (status.retryAfter ?? 0) > now()) return { ...status };
-      if (compareControllerVersions(version, options.identity.version) < (clean ? 0 : 1)) throw new Error('Only a newer Controller version can be installed.');
-      cleanInstall = clean;
       accepting = true;
       const previous = { ...status };
+      const intent = { installationId, clean, dispatched: false };
       try {
+        const prior = await history.lookup(operationId);
+        if (prior) {
+          checkTarget(prior.version, prior.clean);
+          if (prior.outcome === 'applied') return prior.status;
+          if (prior.outcome === 'unknown') throw new Error('Controller activation outcome is unknown. Check the installation before retrying.');
+        }
+        if (status.phase === 'failed' && status.version === version && (status.retryAfter ?? 0) > now()) return { ...status };
+        if (compareControllerVersions(version, options.identity.version) < (clean ? 0 : 1)) throw new Error('Only a newer Controller version can be installed.');
         await options.checkOwnerKey?.();
         if (closed) throw new Error('Controller is stopping.');
+        await history.preserve();
+        activation = intent;
         await save({ phase: 'downloading', version, operationId, updatedAt: now() });
       } finally { accepting = false; }
       work = (async () => {
         const release = await (options.release ?? controllerReleases.version)(version);
+        if (release.version !== version) throw new Error('Controller release does not match the requested version.');
         if (!releaseCoversHost(release, options.identity)) throw new Error('This release does not support this Host platform or Node version.');
         await (options.install ?? ((r, reinstall) => installControllerRelease(options.stateDir, r, fetch, reinstall)))(release, ...(clean ? [true] as const : []));
         if (closed) return;
-        await activate();
+        await activate(intent);
       })().catch(error => fail(error, previous)).finally(() => { work = undefined; });
       return { ...status };
     },
@@ -253,13 +299,13 @@ export function createControllerUpdater(options: {
 export async function requestLauncherRestart(version: string, clean = false): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 250));
   await new Promise<void>((resolve, reject) => {
-    if (!process.send || !process.connected) return reject(new Error('Controller launcher is disconnected.'));
+    if (!process.send || !process.connected) return reject(new ActivationRejected('Controller launcher is disconnected.'));
     const finish = (error?: Error) => { clearTimeout(timer); process.off('message', message); process.off('disconnect', disconnected); error ? reject(error) : resolve(); };
     const message = (value: unknown) => {
       const reply = value as { type?: string; version?: string } | null;
       if (reply?.version !== version) return;
       if (reply.type === 'controller-update-accepted') finish();
-      if (reply.type === 'controller-update-rejected') finish(new Error('Controller launcher could not activate the installed release.'));
+      if (reply.type === 'controller-update-rejected') finish(new ActivationRejected('Controller launcher could not activate the installed release.'));
     };
     const disconnected = () => finish(new Error('Controller launcher disconnected before accepting the update.'));
     const timer = setTimeout(() => finish(new Error('Controller launcher did not acknowledge the update.')), 10000);

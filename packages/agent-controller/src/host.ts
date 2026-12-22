@@ -152,7 +152,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   runtime.setRelayConnected(false);
   const maintenance = options.maintenance ? createHostMaintenanceRuntime(options.maintenance, { hostId: registeredHostId, ...runtime.maintenanceAccess }) : undefined;
   void maintenance?.settle();
-  const updater = options.controller ? createControllerUpdater({ ...options.controller, beginRestart: runtime.beginControllerRestart, cancelRestart: runtime.cancelControllerRestart }) : undefined;
+  const updater = options.controller ? createControllerUpdater({ ...options.controller, installationId: options.installationId, beginRestart: runtime.beginControllerRestart, cancelRestart: runtime.cancelControllerRestart }) : undefined;
   const codexDaemon = options.codexDaemon ? createCodexDaemonControl(options.codexDaemon) : undefined;
   const previews = options.preview ? createControllerPreviews(options.preview) : undefined;
   const vscodeTunnel = options.vscodeTunnel ? createVscodeTunnelManager({ ...options.vscodeTunnel, installationId: options.installationId }) : undefined;

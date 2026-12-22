@@ -188,6 +188,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
   const teamPending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   let teamSuccession = false;
   let tasks = false;
+  let aboutDecisions = false;
   let teamDeltas = false;
   let sendTeam: ((json: string) => void) | undefined;
   const outboxPending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
@@ -205,7 +206,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     outboxPending.clear();
     if (available) options.outbox?.onAvailable(false);
   };
-  const rejectTeam = () => { teamSuccession = false; tasks = false; teamDeltas = false; sendTeam = undefined; for (const pending of teamPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('Team transport disconnected; query the original operation before retrying.')); } teamPending.clear(); };
+  const rejectTeam = () => { teamSuccession = false; tasks = false; aboutDecisions = false; teamDeltas = false; sendTeam = undefined; for (const pending of teamPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('Team transport disconnected; query the original operation before retrying.')); } teamPending.clear(); };
   let remoteKey = options.remoteKey;
   let credentialWrite: Promise<void> | undefined;
   let closed = false;
@@ -260,7 +261,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     if (options.journal?.shown && options.journal.warm) endpoint.searchParams.set('journalWarm', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.presenceActions) endpoint.searchParams.set('presenceActions', '1');
     if (options.journal?.shown && options.journal.warm && options.journal.residentBudget) endpoint.searchParams.set('residentBudget', '1');
-    if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.teamDeltas) endpoint.searchParams.set('teamDeltas', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
+    if (options.teamManagement) { endpoint.searchParams.set('team', '1'); endpoint.searchParams.set('teamSuccession', '1'); if (options.teamDeltas) endpoint.searchParams.set('teamDeltas', '1'); if (options.tasks) { endpoint.searchParams.set('tasks', '1'); endpoint.searchParams.set('aboutDecisions', '1'); for (const providerId of options.coordinatorProviders ?? []) endpoint.searchParams.append('coordinatorProvider', providerId); } }
     const socket: UplinkSocket = (options.connect ?? connectWebSocket)(endpoint, { authorization: `Bearer ${remoteKey}`, maxPayload: UPLINK_MAX_FRAME_BYTES, handshakeTimeout: registrationTimeout });
     let registered = false;
     let registeredHostId: string | undefined;
@@ -400,6 +401,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
       if (registered && decoded.value.type === 'registered') {
         if ((decoded.value.successionEnrollment && JSON.stringify([successionAuthorityKey(decoded.value.successionEnrollment), decoded.value.successionEnrollmentVersion])) !== registeredEnrollmentIdentity || decoded.value.hostId !== registeredHostId
           || (!!options.outbox && decoded.value.outbox === 1) !== !!sendOutbox || (decoded.value.control === 1) !== sessionControl || (!!options.journal && decoded.value.journal === JOURNAL_VERSION) !== !!journalWriter || !!decoded.value.teamManagement !== !!sendTeam || (decoded.value.teamSuccession === 1) !== teamSuccession
+          || (tasks && decoded.value.aboutDecisions === 1) !== aboutDecisions
           || decoded.value.heartbeat?.intervalMs !== cloudHeartbeat?.intervalMs
           || decoded.value.heartbeat?.timeoutMs !== cloudHeartbeat?.timeoutMs) retire({ reason: 'protocol_error' });
         return;
@@ -411,6 +413,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
         registered = true;
         teamSuccession = options.teamManagement === true && decoded.value.teamManagement === true && decoded.value.teamSuccession === 1;
         tasks = teamSuccession && options.tasks === true && decoded.value.tasks === 1;
+        aboutDecisions = tasks && decoded.value.aboutDecisions === 1;
         teamDeltas = teamSuccession && options.teamDeltas === true && decoded.value.teamDeltas === 1;
         sendTeam = decoded.value.teamManagement ? json => { writer.send(json); } : undefined;
         sendUninstall = json => { writer.send(json); };
@@ -541,6 +544,12 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
       });
     },
     teamRequest(call) {
+      // Legacy Relays commit these same requests immediately. Refuse the whole
+      // review before sending anything if it includes an account-wide change.
+      if (!aboutDecisions && (call.action === 'remember_about_person' || call.action === 'forget_about_person'
+        || (call.action === 'record_review' && call.about?.length))) {
+        return Promise.reject(new Error('Update the Relay to support owner approval of shared facts. No changes sent.'));
+      }
       if (!tasks && taskActions.has(call.action)) return Promise.reject(new Error('Update the Relay to use tasks.'));
       if (!sendTeam || closed || teamPending.size >= 32) return Promise.reject(new Error('Team transport is unavailable.'));
       const requestId = randomUUID();

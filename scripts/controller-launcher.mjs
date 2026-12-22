@@ -69,9 +69,18 @@ if (saved && versionPattern.test(saved.version)) {
   catch { current = base; if (service) await status('failed', 'The saved Controller package is unavailable. The bootstrap version was restored.'); }
 }
 let child, stopping = false, candidate, previous, timer;
-async function status(phase, message) {
+function matchesActivation(head, request) {
+  if (!head || head.version !== request.version || head.operationId !== request.operationId) return false;
+  if (request.legacy) return !head.activation && ['waiting', 'restarting'].includes(head.phase);
+  return head.phase === 'restarting' && head.activation?.dispatched === true
+    && head.activation.clean === request.clean && head.activation.installationId === request.installationId;
+}
+async function status(phase, message, request) {
   const old = await read('status.json');
+  if (request && !matchesActivation(old, request)) return false;
+  if (!request && old?.activation && old.phase !== 'restarting') return false;
   await save('status.json', { ...old, phase, ...(message ? { message } : { message: undefined }), updatedAt: Date.now() });
+  return true;
 }
 function shutdown(running, signal = 'SIGTERM') {
   if (!running || running.exitCode !== null || running.signalCode !== null) return;
@@ -88,9 +97,10 @@ if (process.connected) {
 }
 function start(cli) {
   child = spawn(process.execPath, [cli, ...args], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true,
-    env: { ...process.env, AGENT_HOST_LAUNCHER: launcher, AGENT_HOST_LAUNCHER_PID: String(process.pid), AGENT_HOST_MANAGED_UPDATES: '1', AGENT_HOST_CLEAN_INSTALL: '1',
+    env: { ...process.env, AGENT_HOST_LAUNCHER: launcher, AGENT_HOST_LAUNCHER_PID: String(process.pid), AGENT_HOST_MANAGED_UPDATES: '1', AGENT_HOST_UPDATE_OPERATION: '1', AGENT_HOST_CLEAN_INSTALL: '1',
       ...(launcherVersion ? { AGENT_HOST_LAUNCHER_VERSION: launcherVersion } : {}) } });
   const running = child;
+  let admitting = false;
   running.on('message', message => { void (async () => {
     if (stopping || !service || running !== child) return;
     if (message?.type === 'controller-ready') {
@@ -99,20 +109,39 @@ function start(cli) {
       delete process.env.AGENT_HOST_REMOTE_KEY;
       delete process.env.AGENT_HOST_SERVER;
     }
-    if (message?.type === 'controller-update' && !candidate && versionPattern.test(message.version)) {
-      const target = cliFor(message.version);
-      await access(message.clean === true ? join(packageFor(message.version) + '.reinstall', 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js') : target);
-      previous = current; candidate = { cli: target, version: message.version, clean: message.clean === true, started: false };
-      await status('restarting'); running.send({ type: 'controller-update-accepted', version: message.version }); shutdown(running);
-      timer = setTimeout(() => running.kill('SIGKILL'), 15000);
+    if (message?.type === 'controller-update' && !candidate && !admitting && versionPattern.test(message.version)) {
+      admitting = true;
+      const { version, operationId } = message;
+      const reply = type => { if (running.connected) running.send({ type, version, operationId }, () => {}); };
+      try {
+        const head = await read('status.json');
+        // An older child has no operation tag. It may only claim an unbound legacy status.
+        const legacy = operationId === undefined && !head?.activation;
+        const request = { version, operationId: legacy ? head?.operationId : operationId, legacy,
+          installationId: head?.activation?.installationId, clean: message.clean === true };
+        if (!request.operationId || !matchesActivation(head, request)) return reply('controller-update-rejected');
+        const target = cliFor(version);
+        await access(request.clean ? join(packageFor(version) + '.reinstall', 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js') : target);
+        if (legacy && !await status('restarting', undefined, request)) return reply('controller-update-rejected');
+        if (stopping || running !== child || !matchesActivation(await read('status.json'), request)) return reply('controller-update-rejected');
+        previous = current;
+        candidate = { ...request, cli: target, started: false };
+        reply('controller-update-accepted');
+        shutdown(running);
+        timer = setTimeout(() => running.kill('SIGKILL'), 15000);
+      } catch (error) {
+        if (candidate) throw error;
+        reply('controller-update-rejected');
+      } finally { admitting = false; }
     } else if (message?.type === 'controller-ready' && candidate?.started) {
       if (message.version !== candidate.version) throw new Error('Updated Controller reported the wrong version.');
       clearTimeout(timer);
+      if (!matchesActivation(await read('status.json'), candidate)) throw new Error('Controller update ownership changed.');
       await save('current.json', { version: candidate.version });
       const completed = candidate;
       if (completed.clean) await rm(join(updates, 'reinstall.json'), { force: true });
       current = candidate.cli; candidate = undefined;
-      await status('succeeded');
+      await status('succeeded', undefined, completed);
       if (completed.clean) {
         try {
           await rm(packageFor(completed.version) + '.clean-backup', { recursive: true, force: true });
@@ -125,17 +154,25 @@ function start(cli) {
         } catch { console.error('Clean install completed; an inactive runtime backup could not be removed.'); }
       }
     }
-  })().catch(async error => { console.error('Controller update:', error.message); await status('failed', 'Controller update could not be activated.'); if (candidate?.started) shutdown(running); else { candidate = undefined; running.send({ type: 'controller-update-rejected', version: message?.version }); } }); });
+  })().catch(async error => {
+    console.error('Controller update:', error.message);
+    if (candidate?.started) shutdown(running);
+  }); });
   running.once('error', error => { console.error(error.message); });
   running.once('exit', (code, signal) => { void (async () => {
     clearTimeout(timer);
     if (stopping) { process.exitCode = code ?? 0; if (process.connected) process.disconnect(); return; }
     if (candidate && !candidate.started) {
+      if (!matchesActivation(await read('status.json'), candidate)) {
+        candidate = undefined;
+        start(current); return;
+      }
       if (candidate.clean) {
         try { await prepareClean(candidate.version); }
         catch (error) {
-          await restoreClean(); candidate = undefined; current = previous;
-          await status('failed', 'Clean install could not replace the runtime. The previous Controller was restored.');
+          await restoreClean(); current = previous;
+          await status('failed', 'Clean install could not replace the runtime. The previous Controller was restored.', candidate);
+          candidate = undefined;
           start(current); return;
         }
       }
@@ -144,8 +181,9 @@ function start(cli) {
     }
     if (candidate?.started) {
       if (candidate.clean) await restoreClean();
-      candidate = undefined; current = previous;
-      await status('failed', 'The new Controller did not register. The previous version was restored.');
+      current = previous;
+      await status('failed', 'The new Controller did not register. The previous version was restored.', candidate);
+      candidate = undefined;
       start(current); return;
     }
     process.exitCode = code ?? (signal ? 1 : 0);

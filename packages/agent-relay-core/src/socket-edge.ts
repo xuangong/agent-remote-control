@@ -158,7 +158,7 @@ export function createSocketEdge(ports: SocketEdgePorts) {
         const asked = (name: string) => url.searchParams.get(name) === '1';
         const enrollment = url.searchParams.get('successionEnrollment');
         register(client, key, context, hash!, { enrollmentRequested: enrollment === '3' ? 3 : enrollment === '2' ? 2 : enrollment === '1' ? 1 : undefined,
-          teamRequested: asked('team'),
+          teamRequested: asked('team'), aboutDecisionsRequested: asked('aboutDecisions'),
           statesRequested: !asked('sessionStates') ? false : asked('sessionReplyFacts') ? asked('sessionBackground') ? 3 : 2 : 1, successionRequested: asked('teamSuccession'),
           tasksRequested: asked('tasks') && namedProviders(url.searchParams.getAll('coordinatorProvider')), statusRequested: asked('hostStatus'), summaryRequested: asked('hostSummary'), incidentsRequested: asked('incidents'), maintenanceRequested: asked('maintenance'), endProgramRequested: asked('endProgram'), outboxRequested: asked('outbox'),
           journalRequested: url.searchParams.get('journal') === String(JOURNAL_VERSION) ? JOURNAL_VERSION : 0, journalStartRequested: asked('journalStart'), shownRequested: asked('journalShown'), warmRequested: asked('journalWarm'), presenceActionsRequested: asked('presenceActions'), residentBudgetRequested: asked('residentBudget'), controlRequested: asked('control'), earlyFileReadsRequested: asked('earlyFileReads'), teamDeltasRequested: asked('teamDeltas') });

@@ -112,6 +112,9 @@ test('the real uplink commits exactly one conditional edit and refuses an observ
     close.push(() => host.close()); await host.ready; return host;
   };
   const host = await connect();
+  await expect(host.teamRequest({ action: 'remember_about_person', owner, text: 'Use metric.', tier: 'profile' }))
+    .resolves.toMatchObject({ pending: true });
+  expect(current.snapshot()?.library?.about).toEqual([]);
   await host.teamRequest({ action: 'update_board', owner, items: [{ title: 'Canvas', status: 'working' }] });
   const read = { action: 'board', owner, item: 1 } as const;
   const before = await host.teamRequest(read) as { ifCurrent: string };
@@ -133,7 +136,9 @@ test('the real uplink commits exactly one conditional edit and refuses an observ
 test('current Relay acknowledges Team succession only when offered', async () => {
   const f = await currentRelay();
   expect((await f.connect()).packets[0].teamSuccession).toBeUndefined();
-  expect((await f.connect(true)).packets[0].teamSuccession).toBe(1);
+  const registered = (await f.connect(true)).packets[0];
+  expect(registered.teamSuccession).toBe(1);
+  expect(registered.aboutDecisions).toBeUndefined();
 }, 10000);
 
 test('the Controller offers Team succession and learns from each registration whether the Relay supports it', async () => {

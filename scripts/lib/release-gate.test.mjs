@@ -131,10 +131,10 @@ const gitStub = ({ controller = '', relay = '', times = {} }) => (...args) => {
   return null;
 };
 
-test('the base is the newer of the newest relay-deployed tag and the newest controller tag', () => {
+test('a Controller-only release cannot hide site or Relay changes since the last deployment', () => {
   const tags = { controller: 'controller-v0.3.9\ncontroller-v0.3.8', relay: 'relay-deployed-20261126\nrelay-deployed-20261120' };
   assert.equal(releasedBase(gitStub({ ...tags, times: { 'controller-v0.3.9': 10, 'relay-deployed-20261126': 20 } })), 'relay-deployed-20261126');
-  assert.equal(releasedBase(gitStub({ ...tags, times: { 'controller-v0.3.9': 30, 'relay-deployed-20261126': 20 } })), 'controller-v0.3.9');
+  assert.equal(releasedBase(gitStub({ ...tags, times: { 'controller-v0.3.9': 30, 'relay-deployed-20261126': 20 } })), 'relay-deployed-20261126');
 });
 
 test('the base is whichever kind of tag exists, or nothing', () => {

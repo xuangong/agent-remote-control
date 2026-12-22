@@ -294,3 +294,26 @@ test('invalid first-cutover inputs fail before fetching tags, building, releasin
     assert.deepEqual(h.fetches, []);
   }
 });
+
+test('Controller-only publication gates the exact commit and leaves Relay deployment outstanding', async () => {
+  const h = harness({ changed: ['packages/agent-relay-core/src/teams.ts'], repo: { relayTags: 'relay-deployed-20261126' } });
+  await runRelease(h.ctx, { ...options, controllerOnly: true });
+  assert.deepEqual(h.state.done, STEPS.filter(step => step !== 'deploy'));
+  assert.equal(h.state.deployed, undefined);
+  assert.ok(h.commands().includes('pnpm gate:release'));
+  assert.ok(h.commands().includes('git push origin main'));
+  assert.ok(h.commands().some(command => command.startsWith('gh release create') && command.includes('--target bbb')));
+  assert.ok(!h.commands().some(command => /wrangler|deploy-readiness|git tag|npm publish/.test(command)));
+  await assert.rejects(runRelease(h.ctx, options), /scope/);
+});
+
+test('Controller-only publication refuses changed release commits and conflicting plans', async () => {
+  const h = harness({ yes: false });
+  const scoped = { ...options, controllerOnly: true };
+  await assert.rejects(runRelease({ ...h.ctx, teamDrainPlan: 'plan' }, scoped), /plan/);
+  for (const gatePassed of ['check.log', ',']) await assert.rejects(runRelease(h.ctx, { ...scoped, gatePassed }), /receipts/);
+  await assert.rejects(runRelease(h.ctx, scoped), /confirmation/);
+  h.facts.head = 'another';
+  await assert.rejects(runRelease({ ...h.ctx, confirm: async () => true }, scoped), /commit/);
+  assert.ok(!h.commands().some(command => command.startsWith('git push')));
+});

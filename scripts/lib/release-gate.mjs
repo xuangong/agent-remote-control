@@ -139,15 +139,11 @@ export function selectTiers(plan, { from, only } = {}) {
   };
 }
 
-/**
- * The newest ref of what production runs: the newer, by commit date, of the newest `relay-deployed-*` tag (a Relay deploy without a
- * Controller release) and the newest `controller-v*` tag. `git(...args)` returns trimmed stdout or null; `exclude` is a tag to ignore.
- */
+/* Only the deployment tag proves which site and Relay changes shipped.
+ * Repositories predating deployment tags fall back to their Controller tags. */
 export function releasedBase(git, { exclude } = {}) {
   const newest = (pattern, sort) => git('tag', '--list', pattern, `--sort=${sort}`)?.split('\n').find(name => name && name !== exclude);
-  return [newest('controller-v*', '-v:refname'), newest('relay-deployed-*', '-refname')].filter(Boolean)
-    .map(name => ({ name, time: Number(git('log', '-1', '--format=%ct', `${name}^{commit}`)) || 0 }))
-    .sort((a, b) => b.time - a.time)[0]?.name;
+  return newest('relay-deployed-*', '-refname') ?? newest('controller-v*', '-v:refname');
 }
 
 /**

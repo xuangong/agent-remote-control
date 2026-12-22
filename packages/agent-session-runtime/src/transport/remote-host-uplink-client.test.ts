@@ -535,3 +535,47 @@ describe('telling the Relay the Controller is uninstalled', () => {
     await expect(client.uninstalling()).rejects.toThrow('not registered');
   });
 });
+
+it('requires owner decisions on this connection before sending shared facts, even after a downgrade', async () => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  closeables.push(() => new Promise<void>(resolve => { for (const socket of server.clients) socket.terminate(); server.close(() => resolve()); }));
+  const sent: string[] = [], states: string[] = [];
+  let socket!: WebSocket, support = false;
+  server.on('connection', (peer, request) => {
+    socket = peer;
+    const offered = new URL(request.url!, 'http://localhost').searchParams.get('aboutDecisions') === '1';
+    peer.on('message', data => {
+      const message = JSON.parse(data.toString());
+      if (message.type === 'register') peer.send(JSON.stringify({ uplinkVersion: 2, type: 'registered', hostId: 'host',
+        heartbeat: { intervalMs: 30000, timeoutMs: 10000 }, teamManagement: true, teamSuccession: 1, tasks: 1,
+        ...(support && offered ? { aboutDecisions: 1 } : {}) }));
+      if (message.type === 'team_request') {
+        sent.push(message.call.action);
+        peer.send(JSON.stringify({ uplinkVersion: 2, type: 'team_response', requestId: message.requestId, status: 200, body: '{}' }));
+      }
+    });
+  });
+  const relay = createAgentRemoteRelay({ providers: [] }); closeables.push(() => relay.close());
+  const client = createRemoteHostUplinkClient({ relay, installationId: 'host', name: 'Host', remoteKey: 'key', providers: [],
+    teamManagement: true, tasks: true, url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/ws/remote-host`,
+    resolveSession: () => undefined, control: () => ({ status: 404, body: '{}' }), reconnectBaseDelayMs: 5, reconnectMaxDelayMs: 10,
+    onStateChange: state => states.push(state) });
+  closeables.push(() => client.close()); await client.ready;
+  const owner = { providerId: 'codex', nativeSessionId: 'chief' };
+  const shared = () => client.teamRequest({ action: 'remember_about_person', owner, text: 'Metric' });
+  await expect(shared()).rejects.toThrow('owner approval');
+  await expect(client.teamRequest({ action: 'remember_about_person', owner, text: 'Metric', replace: 'Units' })).rejects.toThrow('owner approval');
+  await expect(client.teamRequest({ action: 'forget_about_person', owner, fact: 'Units' })).rejects.toThrow('owner approval');
+  await expect(client.teamRequest({ action: 'record_review', owner, memory: [{ text: 'Private' }],
+    about: [{ text: 'Metric', quote: 'Metric' }] })).rejects.toThrow('owner approval');
+  await client.teamRequest({ action: 'record_review', owner, memory: [{ text: 'Private' }] });
+  expect(sent).toEqual(['record_review']);
+  support = true; socket.terminate();
+  await until(() => states.filter(state => state === 'registered').length === 2);
+  await shared();
+  support = false; socket.terminate();
+  await until(() => states.filter(state => state === 'registered').length === 3);
+  await expect(shared()).rejects.toThrow('owner approval');
+  expect(sent).toEqual(['record_review', 'remember_about_person']);
+});

@@ -1509,7 +1509,10 @@ it('activates an owner update over the real uplink while an approval is pending'
       version: '0.2.0', operationId: 'confirmed-update',
     })).status).toBe(202);
     await expect.poll(() => restart.mock.calls.length).toBe(1);
-    expect(restart).toHaveBeenCalledWith('0.2.0');
+    expect(restart).toHaveBeenCalledWith('0.2.0', false, 'confirmed-update');
+    expect(JSON.parse(await readFile(join(stateDir, 'controller-updates/status.json'), 'utf8'))).toMatchObject({
+      operationId: 'confirmed-update', activation: { installationId: 'installation', clean: false, dispatched: true },
+    });
     const status = await broker.rpc('GET', '/remote/controller-update');
     expect(JSON.parse(status.body)).toMatchObject({ phase: 'restarting', operationId: 'confirmed-update' });
     const rejected = await broker.rpc('POST', '/remote/create', 'late', { providerId: 'codex', operationId: operationId('update-late-create') });

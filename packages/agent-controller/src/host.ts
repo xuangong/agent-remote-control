@@ -91,7 +91,7 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   codexDaemon?: { stateDir: string; restart(operationId: string): Promise<void> };
   /** The fixed maintenance actions (machine status, restart, end a process, diagnostics); a Controller without it does not declare the capability. */
   maintenance?: HostMaintenanceOptions;
-  controller?: { identity: ControllerIdentity; stateDir: string; checkOwnerKey?(): Promise<void>; restart(version: string, clean?: boolean): void | Promise<void>;
+  controller?: { identity: ControllerIdentity; stateDir: string; checkOwnerKey?(): Promise<void>; restart(version: string, clean: boolean, operationId: string): void | Promise<void>;
     /** Where the update reads and installs a release; the defaults are GitHub and the Controller's package directory. */
     release?: (version: string) => Promise<ControllerRelease>; install?: (release: ControllerRelease, clean?: boolean) => Promise<void> };
   vscodeTunnel?: Omit<VscodeTunnelOptions, 'installationId'>;
@@ -152,7 +152,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
   runtime.setRelayConnected(false);
   const maintenance = options.maintenance ? createHostMaintenanceRuntime(options.maintenance, { hostId: registeredHostId, ...runtime.maintenanceAccess }) : undefined;
   void maintenance?.settle();
-  const updater = options.controller ? createControllerUpdater({ ...options.controller, beginRestart: runtime.beginControllerRestart, cancelRestart: runtime.cancelControllerRestart }) : undefined;
+  const updater = options.controller ? createControllerUpdater({ ...options.controller, installationId: options.installationId, beginRestart: runtime.beginControllerRestart, cancelRestart: runtime.cancelControllerRestart }) : undefined;
   const codexDaemon = options.codexDaemon ? createCodexDaemonControl(options.codexDaemon) : undefined;
   const previews = options.preview ? createControllerPreviews(options.preview) : undefined;
   const vscodeTunnel = options.vscodeTunnel ? createVscodeTunnelManager({ ...options.vscodeTunnel, installationId: options.installationId }) : undefined;

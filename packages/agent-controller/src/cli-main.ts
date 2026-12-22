@@ -342,7 +342,18 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   process.once('SIGTERM', stopDaemon);
   process.once('SIGINT', stopDaemon);
   watchLauncherShutdown(stopDaemon);
-  void registered.then(() => { process.send?.({ type: 'controller-ready', version: identity?.version }); }).catch(() => undefined);
+  void registered.then(async () => {
+    // Older launchers commit as soon as they receive ready. During the first upgrade
+    // let the candidate survive startup before releasing that launcher's rollback guard.
+    if (identity?.remoteUpdate) {
+      const { status } = await host.controllerInfo();
+      if (process.env.AGENT_HOST_READY_GRACE !== '1' && status?.phase === 'restarting' && status.version === identity.version) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        if (host.state !== 'registered') return;
+      }
+    }
+    if (!stopping && process.connected) process.send?.({ type: 'controller-ready', version: identity?.version });
+  }).catch(() => undefined);
   if (identity?.remoteUpdate) {
     // The launcher commits the running release after readiness; act on installed files only once that is durable.
     const record = (value: Record<string, unknown>) => writeDiagnostic(JSON.stringify({ ...value, timestamp: new Date().toISOString(), pid: process.pid }), diagnosticSecrets);

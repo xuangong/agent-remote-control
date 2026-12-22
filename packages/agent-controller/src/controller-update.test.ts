@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { RETRY_BASE_MS, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
+import { requestLauncherRestart, RETRY_BASE_MS, commandFailure, ControllerUpdateStepError, controllerNpm, createControllerUpdater, installControllerRelease, pruneControllerPackages, refreshInstalledLauncher, removeUnusedClaudeRuntime } from './controller-update.js';
 const roots: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 async function directory() { const root = await mkdtemp(join(tmpdir(), 'controller-update-')); roots.push(root); return root; }
@@ -18,7 +18,7 @@ it.each(['darwin-arm64', 'win32-x64', 'linux-x64', 'linux-arm64'])('activates a 
   try {
     await updater.request('0.2.0', 'operation-one');
     await expect.poll(() => restart.mock.calls.length).toBe(1);
-    expect(restart).toHaveBeenCalledWith('0.2.0');
+    expect(restart).toHaveBeenCalledWith('0.2.0', false, 'operation-one');
     expect(beginRestart).toHaveBeenCalledTimes(1);
     await updater.request('0.2.0', 'operation-one');
     await expect(updater.request('0.2.0', 'operation-two')).rejects.toThrow('already pending');
@@ -106,17 +106,19 @@ it('keeps the Controller running when a failed update cannot persist its status'
     expect(restart).not.toHaveBeenCalled();
   } finally { await updater.close(); }
 });
-it('accepts a later version after the launcher settles a candidate observed while restarting', async () => {
+it.each(['', 'bound-installation'])('accepts a later version after observing legacy activation on %s', async installationId => {
   const stateDir = await directory(); const path = join(stateDir, 'controller-updates/status.json');
   await mkdir(join(stateDir, 'controller-updates'));
   const prior = { phase: 'restarting', version: '0.2.0', operationId: 'previous-update', updatedAt: Date.now() };
   await writeFile(path, JSON.stringify(prior));
-  const updater = createControllerUpdater({ stateDir, identity: { ...identity, version: '0.2.0' },
+  const updater = createControllerUpdater({ stateDir, installationId, identity: { ...identity, version: '0.2.0' },
     release: async () => ({ ...release, version: '0.3.0' }), install: async () => {}, beginRestart: () => true, restart: () => {} });
   try {
     expect((await updater.status()).phase).toBe('restarting');
     await writeFile(path, JSON.stringify({ ...prior, phase: 'succeeded' }));
     expect((await updater.status()).phase).toBe('succeeded');
+    expect((await updater.operation(prior.operationId)).outcome).toBe('unknown');
+    await expect(updater.request(prior.version, prior.operationId, true)).rejects.toThrow('unknown');
     expect((await updater.request('0.3.0', 'next-update')).version).toBe('0.3.0');
     await expect.poll(async () => (await updater.status()).phase).toBe('restarting');
   } finally { await updater.close(); }
@@ -143,7 +145,7 @@ it('clean install activates fresh files immediately even for the current version
     await updater.request(release.version, 'clean-install-intent', true);
     await expect.poll(() => restart.mock.calls.length).toBe(1);
     expect(install).toHaveBeenCalledWith(release, true);
-    expect(restart).toHaveBeenCalledWith(release.version, true);
+    expect(restart).toHaveBeenCalledWith(release.version, true, 'clean-install-intent');
     expect((await updater.status()).phase).toBe('restarting');
   } finally { await updater.close(); }
 });
@@ -158,7 +160,7 @@ it('installs across a session protocol change while retaining platform checks', 
     await updater.request(release.version, 'protocol-upgrade');
     await expect.poll(async () => (await updater.status()).phase).toBe('restarting');
     await expect.poll(() => restart.mock.calls.length).toBe(1);
-    expect(restart).toHaveBeenCalledWith(release.version);
+    expect(restart).toHaveBeenCalledWith(release.version, false, 'protocol-upgrade');
   } finally { await updater.close(); }
 });
 
@@ -285,4 +287,176 @@ it('rejects before download and rechecks before activation if the owner pin chan
     await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed', operationId: 'second-request', message: 'owner key mismatch' });
     expect(beginRestart).not.toHaveBeenCalled();
   } finally { await updater.close(); }
+});
+
+it('keeps uncertain activation bound to its installation, version and install mode across later operations', async () => {
+  const stateDir = await directory();
+  const install = vi.fn(async () => {});
+  const options = { stateDir, installationId: 'installation-A', identity, install, beginRestart: () => true,
+    release: async (version: string) => ({ ...release, version }), restart: () => { throw new Error('Lost acknowledgement'); } };
+  const first = createControllerUpdater(options);
+  await first.request('0.2.0', 'uncertain-one');
+  await expect.poll(() => first.status()).toMatchObject({ phase: 'failed' });
+  await first.close();
+  const second = createControllerUpdater(options);
+  const path = join(stateDir, 'controller-updates/status.json');
+  const snapshot = await readFile(path, 'utf8');
+  expect(await second.operation('uncertain-one')).toMatchObject({ outcome: 'unknown', version: '0.2.0', clean: false });
+  expect(await readFile(path, 'utf8')).toBe(snapshot);
+  expect(await createControllerUpdater({ ...options, installationId: 'installation-B' }).operation('uncertain-one')).toEqual({ outcome: 'unknown' });
+  await second.request('0.3.0', 'later-operation');
+  await expect.poll(() => second.status()).toMatchObject({ phase: 'failed' });
+  await second.close();
+  const third = createControllerUpdater(options);
+  expect(await third.operation('uncertain-one')).toMatchObject({ outcome: 'unknown', version: '0.2.0' });
+  await expect(third.request('0.2.0', 'uncertain-one')).rejects.toThrow('unknown');
+  await expect(third.request('0.4.0', 'uncertain-one')).rejects.toThrow('different target');
+  await expect(third.request('0.2.0', 'uncertain-one', true)).rejects.toThrow('different target');
+  expect(install).toHaveBeenCalledTimes(2);
+});
+
+it('keeps an unbound legacy record after a later refusal and allows explicit retry before activation', async () => {
+  const stateDir = await directory();
+  let now = 1;
+  const install = vi.fn(async () => {});
+  const options = { stateDir, identity, install, now: () => now, release: async (version: string) => ({ ...release, version }),
+    beginRestart: () => false, restart: vi.fn() };
+  const path = join(stateDir, 'controller-updates/status.json');
+  await mkdir(join(stateDir, 'controller-updates'));
+  await writeFile(path, JSON.stringify({ phase: 'succeeded', operationId: 'legacy-done', version: '0.2.0', updatedAt: 0 }));
+  const updater = createControllerUpdater(options);
+  await updater.request('0.3.0', 'refused-one');
+  await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed' });
+  await updater.close();
+  const next = createControllerUpdater(options);
+  expect(await next.operation('refused-one')).toMatchObject({ outcome: 'absent' });
+  expect(await next.operation('legacy-done')).toMatchObject({ outcome: 'unknown', version: '0.2.0' });
+  await expect(next.request('0.2.0', 'legacy-done')).rejects.toThrow('unknown');
+  now += RETRY_BASE_MS;
+  await next.request('0.3.0', 'refused-one');
+  await expect.poll(() => next.status()).toMatchObject({ phase: 'failed', failures: 2 });
+  await next.close();
+  expect(install).toHaveBeenCalledTimes(2);
+});
+
+it('writes intent before dispatch and retains it when another writer replaces the latest snapshot', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  const options = { stateDir, identity, installationId: 'installation-A', release: async () => release, install: vi.fn(),
+    beginRestart: () => true, restart: vi.fn(async () => {
+      await writeFile(path, JSON.stringify({ phase: 'idle', updatedAt: 1 }));
+    }) };
+  const updater = createControllerUpdater(options);
+  await updater.request(release.version, 'before-dispatch');
+  await expect.poll(() => options.restart.mock.calls.length).toBe(1);
+  await updater.close();
+  const restarted = createControllerUpdater(options);
+  expect(await restarted.operation('before-dispatch')).toEqual({ outcome: 'unknown', version: release.version, clean: false });
+  await expect(restarted.request(release.version, 'before-dispatch')).rejects.toThrow('unknown');
+  expect(options.install).toHaveBeenCalledTimes(1);
+});
+
+it('retains launcher success even when the acknowledgement is lost', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  const options = { stateDir, identity, installationId: 'installation-A', release: async () => release, install: vi.fn(),
+    beginRestart: () => true, restart: async () => {
+      const entry = JSON.parse(await readFile(path, 'utf8'));
+      await writeFile(path, JSON.stringify({ ...entry, phase: 'succeeded' }));
+      throw new Error('Lost acknowledgement');
+    } };
+  const updater = createControllerUpdater(options);
+  await updater.request(release.version, 'late-failure');
+  await expect.poll(() => updater.status()).toMatchObject({ phase: 'succeeded' });
+  await updater.close();
+  const restarted = createControllerUpdater(options);
+  expect(await restarted.operation('late-failure')).toEqual({ outcome: 'applied', version: release.version, clean: false });
+  const response = await restarted.request(release.version, 'late-failure');
+  expect(response.phase).toBe('succeeded');
+  expect(response).not.toHaveProperty('activation');
+  expect(options.install).toHaveBeenCalledTimes(1);
+});
+
+it('treats unreadable receipts as unknown without dispatching or changing the record', async () => {
+  const stateDir = await directory();
+  const path = join(stateDir, 'controller-updates/status.json');
+  await mkdir(join(stateDir, 'controller-updates'));
+  await writeFile(path, '{');
+  const install = vi.fn();
+  const updater = createControllerUpdater({ stateDir, identity, install, beginRestart: () => true, restart: vi.fn() });
+  expect(await updater.operation('missing-record')).toEqual({ outcome: 'unknown' });
+  await expect(updater.request('0.2.0', 'missing-record')).rejects.toThrow();
+  expect(install).not.toHaveBeenCalled();
+  expect(await readFile(path, 'utf8')).toBe('{');
+});
+
+it.each(['succeeded','failed','bogus'])('does not trust a %s head that contradicts a recorded dispatch', async phase => {
+  const stateDir = await directory();
+  const install = vi.fn();
+  const options = { stateDir, installationId: 'original-installation', identity, install, release: async () => release, beginRestart: () => true, restart: vi.fn() };
+  const first = createControllerUpdater(options);
+  await first.request(release.version, 'recorded-dispatch');
+  await expect.poll(() => options.restart.mock.calls.length).toBe(1);
+  await first.close();
+  const path = join(stateDir, 'controller-updates/status.json');
+  const head = JSON.parse(await readFile(path,'utf8'));
+  head.activation.dispatched = false;
+  head.phase = phase;
+  await writeFile(path, JSON.stringify(head));
+  const next = createControllerUpdater(options);
+  expect(await next.operation('recorded-dispatch')).toMatchObject({ outcome: 'unknown' });
+  await expect(next.request(release.version, 'recorded-dispatch')).rejects.toThrow();
+  expect(install).toHaveBeenCalledTimes(1);
+});
+
+it('never adopts an unbound legacy success into another installation or clean reinstall', async () => {
+  const stateDir = await directory();
+  await mkdir(join(stateDir, 'controller-updates'));
+  await writeFile(join(stateDir, 'controller-updates/status.json'), JSON.stringify({ phase: 'succeeded', operationId: 'legacy-done', version: release.version, updatedAt: 9 }));
+  const install = vi.fn();
+  const updater = createControllerUpdater({ stateDir, installationId: 'new-installation', identity, install, release: async () => release, beginRestart: () => true, restart: vi.fn() });
+  expect((await updater.status()).phase).toBe('idle');
+  expect(await updater.operation('legacy-done')).toMatchObject({ outcome: 'unknown', version: release.version });
+  await expect(updater.request(release.version,'legacy-done',true)).rejects.toThrow();
+  expect(install).not.toHaveBeenCalled();
+});
+
+it('does not settle a second same-version dispatch with a timed-out or untagged reply', async () => {
+  vi.useFakeTimers();
+  const send = Object.getOwnPropertyDescriptor(process,'send');
+  const connected = Object.getOwnPropertyDescriptor(process,'connected');
+  const sent = vi.fn();
+  const reply = (operationId?: string) => process.emit('message', { type: 'controller-update-rejected', version: release.version, operationId }, undefined);
+  try {
+    vi.stubEnv('AGENT_HOST_UPDATE_OPERATION','1');
+    Object.defineProperty(process,'connected',{ configurable:true, value:true });
+    Object.defineProperty(process,'send',{ configurable:true, value:sent });
+    const first = expect(requestLauncherRestart(release.version,false,'old-operation')).rejects.toThrow('did not acknowledge');
+    await vi.advanceTimersByTimeAsync(10250);
+    await first;
+    const finished = vi.fn();
+    const second = requestLauncherRestart(release.version,false,'new-operation').then(()=>finished('accepted'),()=>finished('rejected'));
+    await vi.advanceTimersByTimeAsync(250);
+    reply('old-operation');
+    reply();
+    await vi.advanceTimersByTimeAsync(1);
+    process.emit('message',{type:'controller-update-accepted',version:release.version,operationId:'new-operation'},undefined);
+    await second;
+    expect(finished).toHaveBeenCalledWith('accepted');
+    expect(sent.mock.calls.map(call=>call[0].operationId)).toEqual(['old-operation','new-operation']);
+  } finally {
+    vi.unstubAllEnvs();
+    if(send) Object.defineProperty(process,'send',send); else Reflect.deleteProperty(process,'send');
+    if(connected) Object.defineProperty(process,'connected',connected); else Reflect.deleteProperty(process,'connected');
+  }
+});
+
+it('does not send an operation to a launcher without tagged acknowledgements', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('AGENT_HOST_UPDATE_OPERATION',undefined);
+  try {
+    const refused = expect(requestLauncherRestart(release.version,false,'new-operation')).rejects.toThrow('operation-aware');
+    await vi.advanceTimersByTimeAsync(250);
+    await refused;
+  } finally { vi.unstubAllEnvs(); }
 });

@@ -8,11 +8,13 @@ import { expect, it } from 'vitest';
 const cli = 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js';
 const status = { version: '0.3.66', operationId: 'first-activation', phase: 'restarting', updatedAt: 10 };
 
-it.each(['early-exit', 'pointer', 'committed'])('selects the last confirmed package after %s', async scenario => {
+it.each(['early-exit', 'tagged-exit', 'pointer', 'committed'])('selects the last confirmed package after %s', async scenario => {
   const root = await mkdtemp(join(tmpdir(), 'launcher-recovery-'));
   const updates = join(root, 'controller-updates');
   const launcher = join(root, 'launcher.mjs');
-  const early = scenario === 'early-exit';
+  const tagged = scenario === 'tagged-exit';
+  const early = tagged || scenario === 'early-exit';
+  const activation = tagged ? { installationId: 'fixture', clean: false, dispatched: true } : undefined;
   const committed = scenario === 'committed';
   try {
     await cp(new URL('../../../scripts/controller-launcher.mjs', import.meta.url), launcher);
@@ -24,9 +26,9 @@ it.each(['early-exit', 'pointer', 'committed'])('selects the last confirmed pack
         const path = state + '/controller-updates/status.json';
         fs.appendFileSync(state + '/starts', '${version}\\n');
         if (${early} && !fs.existsSync(path)) {
-          fs.writeFileSync(path, JSON.stringify(${JSON.stringify(status)}));
+          fs.writeFileSync(path, JSON.stringify(${JSON.stringify({ ...status, activation })}));
           process.on('message', m => { if (m.type === 'controller-shutdown') process.exit(0); });
-          process.send({ type: 'controller-update', version: '0.3.66' });
+          process.send({ type: 'controller-update', version: '0.3.66', operationId: ${JSON.stringify(tagged ? status.operationId : undefined)} });
           setTimeout(() => process.exit(11), 3000);
         } else if (${early && version === '0.3.66'}) {
           process.send({ type: 'controller-ready', version: '0.3.66' });

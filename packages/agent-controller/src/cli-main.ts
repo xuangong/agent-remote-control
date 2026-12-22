@@ -345,9 +345,9 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   void registered.then(async () => {
     // Older launchers commit as soon as they receive ready. During the first upgrade
     // let the candidate survive startup before releasing that launcher's rollback guard.
-    if (identity?.remoteUpdate && process.env.AGENT_HOST_READY_GRACE !== '1') {
+    if (identity?.remoteUpdate) {
       const { status } = await host.controllerInfo();
-      if (status?.phase === 'restarting' && status.version === identity.version) {
+      if (process.env.AGENT_HOST_READY_GRACE !== '1' && status?.phase === 'restarting' && status.version === identity.version) {
         await new Promise(resolve => setTimeout(resolve, 3000));
         if (host.state !== 'registered') return;
       }

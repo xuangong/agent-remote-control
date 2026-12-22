@@ -139,3 +139,56 @@ it('checks a launcher against the installation without starting a Controller or 
       { env: { ...process.env, AGENT_HOST_STATE_DIR: root }, timeout: 10000, windowsHide: true }, error => error ? fail(error) : done(undefined)))).rejects.toBeTruthy();
   } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 }, 15000);
+
+it('ignores a delayed request after another operation takes the same version', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'launcher-delayed-'));
+  const updates = join(root, 'controller-updates');
+  const launcher = join(root,'launcher.mjs');
+  const target = join(updates,'packages/0.2.0/node_modules/@orchardworks/agent-remote-controller/dist');
+  await mkdir(target, { recursive:true });
+  await writeFile(join(target,'cli.js'),'process.exit(1);');
+  await cp(fileURLToPath(new URL('../../../scripts/controller-launcher.mjs',import.meta.url)),launcher);
+  const head = JSON.stringify({ operationId:'new-operation', version:'0.2.0', phase:'restarting', updatedAt: 1,
+    activation:{ installationId:'local-install', clean:false, dispatched:true } });
+  await writeFile(join(root,'cli.js'), `
+    const fs=require('node:fs'), root=process.env.AGENT_HOST_STATE_DIR;
+    fs.writeFileSync(root+'/controller-updates/status.json',${JSON.stringify(head)});
+    process.on('message', reply=>{fs.writeFileSync(root+'/reply',JSON.stringify(reply));process.exit(0)});
+    process.send({type:'controller-update',version:'0.2.0',operationId:'old-operation'});
+    setTimeout(()=>process.exit(1),3000);`);
+  await writeFile(join(root,'package.json'),'{"type":"commonjs"}');
+  const child=spawn(process.execPath,[launcher,'foreground'],{env:{HOME:root,AGENT_HOST_STATE_DIR:root},stdio:'ignore',timeout:5000});
+  try {
+    await expect.poll(async()=>JSON.parse(await readFile(join(root,'reply'),'utf8'))).toMatchObject({operationId:'old-operation',type:'controller-update-rejected'});
+    expect(await readFile(join(updates,'status.json'),'utf8')).toEqual(head);
+  } finally { await stopLauncher(child); await rm(root,{recursive:true,force:true}); }
+},8000);
+
+it('does not commit a late candidate over a newer same-version operation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'launcher-late-ready-'));
+  const updates = join(root,'controller-updates');
+  const launcher = join(root,'launcher.mjs');
+  const target = join(updates,'packages/0.2.0/node_modules/@orchardworks/agent-remote-controller/dist');
+  const entry = { operationId:'old-operation', version:'0.2.0', phase:'restarting', updatedAt:1,
+    activation:{ installationId:'local-install', clean:false, dispatched:true } };
+  const newer = JSON.stringify({ ...entry, operationId:'new-operation' });
+  await mkdir(target,{recursive:true});
+  await cp(fileURLToPath(new URL('../../../scripts/controller-launcher.mjs',import.meta.url)),launcher);
+  await writeFile(join(root,'package.json'),'{"type":"commonjs"}');
+  const prefix = `const fs=require('node:fs'), root=process.env.AGENT_HOST_STATE_DIR;
+    const status=root+'/controller-updates/status.json';
+    process.on('message',m=>{if(m.type==='controller-shutdown')process.exit(0)});process.on('disconnect',()=>process.exit(0));setTimeout(()=>process.exit(1),4000);`;
+  await writeFile(join(root,'cli.js'), prefix+`
+    if(fs.existsSync(status)){fs.writeFileSync(root+'/returned','yes'); process.exit(0);}
+    fs.writeFileSync(status,${JSON.stringify(JSON.stringify(entry))});
+    process.send({type:'controller-update',version:'0.2.0',operationId:'old-operation'});`);
+  await writeFile(join(target,'cli.js'),prefix+`
+    fs.writeFileSync(status,${JSON.stringify(newer)});
+    process.send({type:'controller-ready',version:'0.2.0'});`);
+  const child=spawn(process.execPath,[launcher,'foreground'],{env:{HOME:root,AGENT_HOST_STATE_DIR:root},stdio:'ignore',timeout:6000});
+  try {
+    await expect.poll(()=>readFile(join(root,'returned'),'utf8')).toBe('yes');
+    expect(await readFile(join(updates,'status.json'),'utf8')).toBe(newer);
+    await expect(readFile(join(updates,'current.json'))).rejects.toMatchObject({code:'ENOENT'});
+  } finally { await stopLauncher(child); await rm(root,{recursive:true,force:true}); }
+},8000);

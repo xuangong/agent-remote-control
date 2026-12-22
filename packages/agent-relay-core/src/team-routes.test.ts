@@ -23,15 +23,19 @@ describe('Team routes', () => {
     expect(run.done).toEqual([]);
   });
 
-  it('returns the active seat first with only the previous board for the same bot, without old deliveries or settings', async () => {
+  it('returns only the active inbox while keeping archived non-inbox teams and stored boards', async () => {
     const run = routeFixture();
     const seat = (id: string, status: string, botId: string, hostId = 'h1') => ({ id, status, source: { hostId }, members: [], messages: ['private'],
       inbox: { botId, board: { items: [], next: 1 }, paused: true } });
     const rows = [seat('old', 'archived', 'a'), seat('unrelated', 'archived', 'b'), seat('current', 'active', 'a'), seat('hidden', 'archived', 'a', 'gone')];
-    const route = createTeamRoutes({ access: run.access, brokerState: { teams: rows } as never,
-      teams: new TeamBroker({ read: () => rows } as never) });
+    const { inbox: _inbox, ...room } = seat('room', 'archived', 'a');
+    const stored = [...rows, room];
+    const before = structuredClone(stored);
+    const route = createTeamRoutes({ access: run.access, brokerState: { teams: stored } as never,
+      teams: new TeamBroker({ read: () => stored } as never) });
     const response = await run.call(route, 'GET', '/v1/remote/teams');
-    expect(response.body).toEqual({ teams: [rows[2], { ...rows[0], messages: [], inbox: { botId: 'a', board: { items: [], next: 1 } } }] });
+    expect(response.body).toEqual({ teams: [rows[2], room] });
+    expect(stored).toEqual(before);
   });
 
   it('answers 404 for a Team that does not exist, and acts on one that does', async () => {

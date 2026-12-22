@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { readFile, mkdir, rename, writeFile, access, rm } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 const launcher = fileURLToPath(import.meta.url);
@@ -44,7 +45,7 @@ async function restoreClean() {
   else await rm(join(updates, 'current.json'), { force: true });
   await rm(join(updates, 'reinstall.json'));
 }
-async function prepareClean(version) {
+async function prepareClean(version, operationId) {
   const target = packageFor(version), backup = target + '.clean-backup';
   if (await read('reinstall.json')) throw Error('A prior reinstall journal needs recovery.');
   // A backup without a journal is from a committed reinstall whose cleanup was
@@ -53,15 +54,35 @@ async function prepareClean(version) {
   const prior = await read('current.json');
   if (prior?.version && !versionPattern.test(prior.version)) throw Error('Invalid saved Controller version.');
   if (prior?.version && prior.version !== version) await rm(packageFor(prior.version) + '.clean-backup', { recursive: true, force: true });
-  await save('reinstall.json', { version, hadTarget: await exists(target), savedVersion: prior?.version });
+  await save('reinstall.json', { version, operationId, hadTarget: await exists(target), savedVersion: prior?.version });
   if (prior?.version && prior.version !== version && await exists(packageFor(prior.version))) await rename(packageFor(prior.version), packageFor(prior.version) + '.clean-backup');
   if (await exists(target)) await rename(target, backup);
   await rename(target + '.reinstall', target);
 }
-if (service && await read('reinstall.json')) {
-  await restoreClean();
-  await status('failed', 'Clean install was interrupted. The previous Controller was restored.');
+// The operation's success receipt is the commit point. Keep the previous pointer
+// until both the pointer and that receipt have been atomically replaced.
+async function recoverActivation() {
+  const clean = await read('reinstall.json');
+  const journal = clean ?? await read('activation.json');
+  if (!journal) return;
+  const head = await read('status.json');
+  if (!versionPattern.test(journal.version) || (journal.savedVersion !== undefined && !versionPattern.test(journal.savedVersion))) {
+    throw Error('Invalid Controller activation journal.');
+  }
+  const committed = journal.operationId && head?.operationId === journal.operationId
+    && head.version === journal.version && head.phase === 'succeeded';
+  if (clean && !committed) {
+    await restoreClean();
+    await status('failed', 'Clean install was interrupted. The previous Controller was restored.', journal.operationId ? journal : undefined);
+    return;
+  }
+  if (!committed && head?.operationId === journal.operationId && head?.version === journal.version) {
+    if (journal.savedVersion) await save('current.json', { version: journal.savedVersion });
+    else await rm(join(updates, 'current.json'), { force: true });
+  }
+  await rm(join(updates, clean ? 'reinstall.json' : 'activation.json'), { force: true });
 }
+if (service) await recoverActivation();
 let current = base;
 const saved = await read('current.json');
 if (saved && versionPattern.test(saved.version)) {
@@ -69,9 +90,11 @@ if (saved && versionPattern.test(saved.version)) {
   catch { current = base; if (service) await status('failed', 'The saved Controller package is unavailable. The bootstrap version was restored.'); }
 }
 let child, stopping = false, candidate, previous, timer;
-async function status(phase, message) {
+async function status(phase, message, operation) {
   const old = await read('status.json');
+  if (operation && (old?.operationId !== operation.operationId || old.version !== operation.version || old.phase !== 'restarting')) return false;
   await save('status.json', { ...old, phase, ...(message ? { message } : { message: undefined }), updatedAt: Date.now() });
+  return true;
 }
 function shutdown(running, signal = 'SIGTERM') {
   if (!running || running.exitCode !== null || running.signalCode !== null) return;
@@ -88,9 +111,10 @@ if (process.connected) {
 }
 function start(cli) {
   child = spawn(process.execPath, [cli, ...args], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true,
-    env: { ...process.env, AGENT_HOST_LAUNCHER: launcher, AGENT_HOST_LAUNCHER_PID: String(process.pid), AGENT_HOST_MANAGED_UPDATES: '1', AGENT_HOST_CLEAN_INSTALL: '1',
+    env: { ...process.env, AGENT_HOST_LAUNCHER: launcher, AGENT_HOST_LAUNCHER_PID: String(process.pid), AGENT_HOST_MANAGED_UPDATES: '1', AGENT_HOST_CLEAN_INSTALL: '1', AGENT_HOST_READY_GRACE: '1',
       ...(launcherVersion ? { AGENT_HOST_LAUNCHER_VERSION: launcherVersion } : {}) } });
   const running = child;
+  let commit;
   running.on('message', message => { void (async () => {
     if (stopping || !service || running !== child) return;
     if (message?.type === 'controller-ready') {
@@ -102,17 +126,38 @@ function start(cli) {
     if (message?.type === 'controller-update' && !candidate && versionPattern.test(message.version)) {
       const target = cliFor(message.version);
       await access(message.clean === true ? join(packageFor(message.version) + '.reinstall', 'node_modules/@orchardworks/agent-remote-controller/dist/cli.js') : target);
-      previous = current; candidate = { cli: target, version: message.version, clean: message.clean === true, started: false };
+      const head = await read('status.json');
+      if (head?.version !== message.version || !head.operationId) throw Error('Controller update status changed.');
+      previous = current; candidate = { cli: target, operationId: head.operationId, version: message.version, clean: message.clean === true, started: false };
       await status('restarting'); running.send({ type: 'controller-update-accepted', version: message.version }); shutdown(running);
       timer = setTimeout(() => running.kill('SIGKILL'), 15000);
     } else if (message?.type === 'controller-ready' && candidate?.started) {
       if (message.version !== candidate.version) throw new Error('Updated Controller reported the wrong version.');
-      clearTimeout(timer);
-      await save('current.json', { version: candidate.version });
+      if (candidate.ready) return;
       const completed = candidate;
-      if (completed.clean) await rm(join(updates, 'reinstall.json'), { force: true });
-      current = candidate.cli; candidate = undefined;
-      await status('succeeded');
+      completed.ready = true;
+      clearTimeout(timer);
+      // Registration can immediately precede a fatal startup error.
+      await delay(3000, undefined, { ref: false });
+      if (stopping || running !== child || candidate !== completed || running.exitCode !== null || running.signalCode !== null) return;
+      commit = (async () => {
+        const head = await read('status.json');
+        if (head?.operationId !== completed.operationId || head.version !== completed.version || head.phase !== 'restarting') {
+          throw Error('Controller update status changed.');
+        }
+        const journal = completed.clean ? 'reinstall.json' : 'activation.json';
+        if (!completed.clean) {
+          const prior = await read('current.json');
+          await save(journal, { version: completed.version, savedVersion: prior?.version, operationId: completed.operationId });
+        }
+        await save('current.json', { version: completed.version });
+        if (running.exitCode !== null || running.signalCode !== null || stopping) throw Error('Controller exited before activation.');
+        if (!await status('succeeded', undefined, completed)) throw Error('Controller update status changed.');
+        current = completed.cli;
+        candidate = undefined;
+        await rm(join(updates, journal), { force: true }).catch(() => console.error('The committed activation journal could not be removed.'));
+      })();
+      await commit;
       if (completed.clean) {
         try {
           await rm(packageFor(completed.version) + '.clean-backup', { recursive: true, force: true });
@@ -125,14 +170,26 @@ function start(cli) {
         } catch { console.error('Clean install completed; an inactive runtime backup could not be removed.'); }
       }
     }
-  })().catch(async error => { console.error('Controller update:', error.message); await status('failed', 'Controller update could not be activated.'); if (candidate?.started) shutdown(running); else { candidate = undefined; running.send({ type: 'controller-update-rejected', version: message?.version }); } }); });
+  })().catch(async error => {
+    console.error('Controller update:', error.message);
+    if (candidate?.started) {
+      shutdown(running);
+      const deadline = setTimeout(() => running.kill('SIGKILL'), 15000);
+      deadline.unref();
+      return;
+    }
+    if (message?.type !== 'controller-update') return;
+    candidate = undefined;
+    if (running.connected) running.send({ type: 'controller-update-rejected', version: message.version }, () => {});
+  }); });
   running.once('error', error => { console.error(error.message); });
   running.once('exit', (code, signal) => { void (async () => {
     clearTimeout(timer);
+    await commit?.catch(() => {});
     if (stopping) { process.exitCode = code ?? 0; if (process.connected) process.disconnect(); return; }
     if (candidate && !candidate.started) {
       if (candidate.clean) {
-        try { await prepareClean(candidate.version); }
+        try { await prepareClean(candidate.version, candidate.operationId); }
         catch (error) {
           await restoreClean(); candidate = undefined; current = previous;
           await status('failed', 'Clean install could not replace the runtime. The previous Controller was restored.');
@@ -143,9 +200,11 @@ function start(cli) {
       timer = setTimeout(() => { child?.kill('SIGKILL'); }, 60000); return;
     }
     if (candidate?.started) {
-      if (candidate.clean) await restoreClean();
+      if (candidate.clean || commit) await recoverActivation();
+      const failed = candidate;
       candidate = undefined; current = previous;
-      await status('failed', 'The new Controller did not register. The previous version was restored.');
+      await status('failed', failed.ready ? 'The new Controller stopped during startup. The previous version was restored.'
+        : 'The new Controller did not register. The previous version was restored.', failed);
       start(current); return;
     }
     process.exitCode = code ?? (signal ? 1 : 0);

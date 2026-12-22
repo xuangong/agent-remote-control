@@ -18,7 +18,38 @@ Once an owner confirms an update, a verified installation activates immediately.
 
 The first installation of this launcher is manual for legacy Controllers. Updating the package manager installation later should continue to use the same state directory. Releases do not automatically publish to npm; npm publication remains a separate explicit workflow.
 
-The stable launcher itself remains at its bootstrap version and supervises versioned Controller children. A future incompatible launcher contract requires an explicit local bootstrap. The release package carries its dependencies (`bundleDependencies`) and declares nothing a registry must supply, so any npm install of it fetches nothing: this updater's `npm install --offline`, and also the online install of the updater in Controllers before 0.3.61, which is how Hosts stuck on 0.3.57 or 0.3.58 get past a slow or unreachable registry. It only needs the GitHub release download. The Copilot CLI's native runtime, a platform package of about 300 MB, is not in the package and no npm install of it fetches the runtime. The Controller prepares it in `<state>/copilot-runtime/<version>` the first time Copilot is needed: it copies a runtime of the pinned version from an earlier installation (the installed launcher's package or a release in `controller-updates/packages`), or fetches that one package with npm, using the Host's own npm configuration, in the background. Until it is ready, Copilot is unavailable with the reason **Preparing** (`runtime_preparing`); provider discovery looks again as soon as it is ready. A failed fetch shows npm's error (`runtime_failed`) and is retried after one minute, doubling up to an hour. A release that pins another Copilot version prepares that runtime the same way and removes the old one; no reinstall is needed. `agent-remote-controller copilot` waits for the runtime instead of failing.
+## Automatic startup recovery
+
+The service manager starts the launcher, which runs the Controller as its child.
+A candidate has 60 seconds to report durable registration. An exit before readiness,
+a missed deadline or an exit during the next three seconds causes one return to
+the previous package. While the switch is pending the status stays `restarting`.
+A journal retains the previous pointer until the success receipt is written.
+If the launcher dies during that switch, its next service start restores the last
+confirmed pointer. Clean reinstalls use their separate backup journal. The launcher
+does not retry the update or repeatedly restart a failed fallback.
+
+Verify the running version, revision, installation ID, management registration and
+update status after recovery. A failed activation can still have run candidate code.
+Reconcile pending work, confirm the old runtime is compatible with persisted state,
+and use a fresh operation ID for a separately approved update. Registration and a
+short survival check do not verify session or business health. Later failures,
+incompatible migrations, missing fallback files or an unavailable service manager
+require independent recovery. Network loss can prevent either version from
+registering. A disconnected machine cannot receive an online recovery request.
+
+The first upgrade still runs under the installed launcher. The 0.3.65 launcher
+commits immediately on readiness and lacks the ordinary activation journal. A new
+Controller running under such a launcher delays its candidate readiness by three
+seconds within the old deadline. It cannot repair an interruption between the old
+launcher's pointer and status writes. After a successful managed upgrade the
+Controller checks the packaged launcher about a minute after registration and can
+replace the bootstrap launcher file. The running supervisor adopts it only on the
+next service restart. Verify the actual installed and running launcher separately.
+
+## Package contents
+
+The release package carries its dependencies (`bundleDependencies`) and declares nothing a registry must supply, so any npm install of it fetches nothing: this updater's `npm install --offline`, and also the online install of the updater in Controllers before 0.3.61, which is how Hosts stuck on 0.3.57 or 0.3.58 get past a slow or unreachable registry. It only needs the GitHub release download. The Copilot CLI's native runtime, a platform package of about 300 MB, is not in the package and no npm install of it fetches the runtime. The Controller prepares it in `<state>/copilot-runtime/<version>` the first time Copilot is needed: it copies a runtime of the pinned version from an earlier installation (the installed launcher's package or a release in `controller-updates/packages`), or fetches that one package with npm, using the Host's own npm configuration, in the background. Until it is ready, Copilot is unavailable with the reason **Preparing** (`runtime_preparing`); provider discovery looks again as soon as it is ready. A failed fetch shows npm's error (`runtime_failed`) and is retried after one minute, doubling up to an hour. A release that pins another Copilot version prepares that runtime the same way and removes the old one; no reinstall is needed. `agent-remote-controller copilot` waits for the runtime instead of failing.
 
 ## Platform coverage
 

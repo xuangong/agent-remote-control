@@ -4,6 +4,14 @@ import { codexUsage } from './usage.js';
 import type { AgentTurnCounter } from '@orchardworks/agent-provider-sdk';
 
 export function terminalCounters(text: string, session: string): AgentTurnCounter[] | undefined {
+  return parseCounters(text, session, false);
+}
+
+const usageFields = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'total_tokens'];
+function parseCounters(text: string, session: string, live: boolean): AgentTurnCounter[] | undefined {
+  let checkpoint: Record<string, number> | undefined;
+  const matches = (data: Record<string, number>) => usageFields.every(field => data?.[field] === checkpoint?.[field]);
+  let awaitingEcho = false;
   if (!text.endsWith('\n')) return;
   const turns: AgentTurnCounter[] = [], ids = new Set<string>();
   let input: string | undefined, model: string | undefined, ambiguous = false;
@@ -14,7 +22,16 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
     if (header.type !== 'session_meta' || header.payload.id !== session || header.payload.forked_from_id) return;
     for (const line of rows) {
       const row = JSON.parse(line), p = row.payload;
-      if (row.type === 'session_meta' || row.type === 'compacted') return;
+      if (row.type === 'session_meta') return;
+      // Codex can replace context mid-turn while preserving the thread's cumulative usage.
+      // Require the same totals before, inside and after the marker, only for live accounting.
+      if (row.type === 'compacted') {
+        const record = p?.latest_token_usage_record;
+        if (!live || awaitingEcho || !active || !last || record?.thread_id !== session ||
+            record.turn_id !== active || !matches(record.thread_token_usage)) return;
+        awaitingEcho = ambiguous = true;
+        continue;
+      }
       if (row.type === 'turn_context' && p.turn_id !== active) return;
       if (row.type === 'turn_context' && typeof p.model === 'string') model = p.model;
       if (row.type !== 'event_msg') continue;
@@ -31,6 +48,9 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
       } else if (p.type === 'token_count' && p.info) {
         if (!active || p.turn_id && p.turn_id !== active) return;
         const data = p.info.total_token_usage;
+        if (awaitingEcho && !matches(data)) return;
+        awaitingEcho = false;
+        checkpoint = data;
         const u = codexUsage({ total: { inputTokens: data.input_tokens, cachedInputTokens: data.cached_input_tokens,
           cacheWriteInputTokens: data.cache_write_input_tokens, outputTokens: data.output_tokens, totalTokens: data.total_tokens } });
         if (!u || u.inputTokens === undefined || u.cachedInputTokens === undefined || u.cacheCreationInputTokens === undefined ||
@@ -40,7 +60,7 @@ export function terminalCounters(text: string, session: string): AgentTurnCounte
         if (before && Object.entries(parts).some(([key, value]) => value < before.parts[key as keyof typeof parts])) return;
         last = { id: active, tokens: u.totalTokens, parts };
       } else if (p.type === 'task_complete' || p.type === 'turn_aborted') {
-        if (!active || active !== p.turn_id || !last) return;
+        if (awaitingEcho || !active || active !== p.turn_id || !last) return;
         if (p.type === 'task_complete' && !ambiguous && input && typeof p.last_agent_message === 'string' && p.last_agent_message.trim())
           last.completion = { input, text: p.last_agent_message.trim(), ...(model ? { model } : {}) };
         turns.push(last); active = undefined;
@@ -75,7 +95,7 @@ export function adjacentCounters(header: string, rows: string, session: string, 
       }
     }
     if (begin < 0 || end < begin) return;
-    const pair = terminalCounters([header, ...lines.slice(begin, end + 1)].join('\n') + '\n', session);
+    const pair = parseCounters([header, ...lines.slice(begin, end + 1)].join('\n') + '\n', session, true);
     if (pair?.at(-1)?.id === endingAt && (!truncated || pair.length === 2)) return pair;
   } catch { return; }
 }

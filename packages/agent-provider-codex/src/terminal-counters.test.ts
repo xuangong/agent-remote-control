@@ -50,3 +50,21 @@ it('only associates a native final answer with a single input to that completed 
   expect(read([])).toBeUndefined();
   expect(read([event('user_message', { message: 'Check.', turn_id: 'other' })])).toBeUndefined();
 });
+
+it('proves live usage across an in-turn compaction only with matching counters on both sides', () => {
+  const checkpoint = turn('b', 1500, 75)[1]!;
+  const usage = { input_tokens: 1500, cached_input_tokens: 100, cache_write_input_tokens: 200, output_tokens: 75, total_tokens: 1575 };
+  const compact = (extra = {}) => ({ type: 'compacted', payload: {
+    latest_token_usage_record: { thread_id: 's', turn_id: 'b', thread_token_usage: usage, ...extra },
+  } });
+  const rows = (marker: object, after: object[]) => [...first, next[0]!, checkpoint, marker, ...after, ...next.slice(1)];
+  const pair = (data: object[]) => adjacentCounters(JSON.stringify(header), log(data), 's', 'b', true);
+  const valid = rows(compact(), [checkpoint]);
+  expect(pair(valid)?.map(t => t.tokens)).toEqual([1234, 1801]);
+  expect(terminalCounters(log([header, ...valid]), 's')).toBeUndefined();
+  for (const marker of [compact({ turn_id: 'other' }), compact({ thread_id: 'other' }), { type: 'compacted' },
+    compact({ thread_token_usage: { ...usage, cached_input_tokens: 101 } })])
+    expect(pair(rows(marker, [checkpoint]))).toBeUndefined();
+  expect(pair(rows(compact(), []))).toBeUndefined();
+  expect(pair(rows(compact(), [checkpoint, first[1]!]))).toBeUndefined();
+});

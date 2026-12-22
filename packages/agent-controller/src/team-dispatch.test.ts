@@ -652,3 +652,25 @@ it.each([false, true])('retries the same native receipt after restart only with 
     expect(c.deliveries).toHaveLength(1);
   } finally { await runtime?.close(); await c.close(); }
 }, 5000);
+
+it('delivers a result once after accounting recovers and the streaming reply finishes', async () => {
+  const context = await fixture();
+  try {
+    const blocked = vi.spyOn(context.runtime.chainReports, 'blocked').mockReturnValue(true);
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    expect(blocked).toHaveBeenCalledWith(context.recipient);
+    context.payload.status = 'running';
+    context.payload.activeTurn = { turnId: 'reply' };
+    context.payload.capabilities.steer = true;
+    context.payload.capabilities.queueMessage = true;
+    blocked.mockRestore();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([]);
+    context.payload.status = 'idle';
+    context.payload.activeTurn = null;
+    await context.runtime.tick();
+    await context.runtime.tick();
+    expect(context.deliveries).toEqual([{ text: context.message.text, delivery: 'immediate' }]);
+  } finally { await context.close(); }
+}, 5000);

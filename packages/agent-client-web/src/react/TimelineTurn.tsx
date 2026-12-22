@@ -6,7 +6,7 @@ import { WorkSummaryLine } from '../primitives/WorkSummaryLine.js';
 import { BackgroundActivityGroup } from './BackgroundActivityGroup.js';
 import { RuntimeNoticeGroup, type RuntimeNoticePresentation } from './RuntimeNoticeGroup.js';
 import { TimelineStepLevel } from './TimelineDisplay.js';
-import type { TimelineRenderEntry } from './timeline-render-model.js';
+import { blankAssistantMessage, type TimelineRenderEntry } from './timeline-render-model.js';
 import { useTranslate } from './locale.js';
 
 export interface TurnRowOptions extends RuntimeNoticePresentation {
@@ -23,7 +23,8 @@ export interface GroupDisclosure {
 
 const row = (entry: ProjectedTimelineEntry): TimelineRenderEntry => ({ entry, key: timelineEntryKey(entry) });
 /** Where a bubble sits in its answer's stack, so the stack reads as one reply. */
-const stackPosition = (index: number, length: number) => length === 1 ? 'single' as const : index === 0 ? 'first' as const : index === length - 1 ? 'last' as const : 'middle' as const;
+const stackPosition = (entry: ProjectedTimelineEntry, bubbles: readonly ProjectedTimelineEntry[]) =>
+  bubbles.length === 1 ? 'single' : entry === bubbles[0] ? 'first' : entry === bubbles.at(-1) ? 'last' : 'middle';
 
 /**
  * One turn of the conversation (I3 plan, section 4.8): a day line when the day changes or half an hour passed, the person's
@@ -64,6 +65,7 @@ function sameTurn(previous: TimelineTurnProps, next: TimelineTurnProps): boolean
 export const TimelineTurn = memo(function TimelineTurn({ turn: folded, disclosure, onToggle, renderEntry, promptEditable, latest, groups, separator, hidePrompt, after, exchanges }: TimelineTurnProps) {
   const t = useTranslate();
   const turn = disclosure.remarks === 'shown' ? withRemarksShown(folded) : folded;
+  const bubbles = turn.answer.filter(entry => !blankAssistantMessage(entry.item));
   const receipts = turn.work.filter(step => step.kind === 'interaction_receipt');
   const steps = turn.work.filter(step => step.kind !== 'interaction_receipt');
   const summary = workSummary(turn.work, t);
@@ -83,8 +85,9 @@ export const TimelineTurn = memo(function TimelineTurn({ turn: folded, disclosur
     </WorkSummaryLine> : null}
     {receipts.map(step => renderEntry(row(step.entries[0]!)))}
     {exchanges?.tail.length ? <ExchangeMarkers markers={exchanges.tail} /> : null}
-    {turn.answer.map((entry, index) => renderEntry({ ...row(entry), messageGroup: stackPosition(index, turn.answer.length) },
-      { foot: index === turn.answer.length - 1 ? latest ? 'avatar' : 'still' : 'space' }))}
+    {turn.answer.map(entry => blankAssistantMessage(entry.item) ? renderEntry(row(entry)) :
+      renderEntry({ ...row(entry), messageGroup: stackPosition(entry, bubbles) },
+        { foot: entry === bubbles.at(-1) ? latest ? 'avatar' : 'still' : 'space' }))}
     {turn.letters.map(entry => renderEntry(row(entry)))}
     {after}
   </div>;

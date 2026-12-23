@@ -1,6 +1,11 @@
 import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { timelineEntryKey } from '@orchardworks/agent-client';
 
+// Completion rows may carry no visible characters. Keep the original Markdown, including image-only replies.
+export function blankAssistantMessage(item: AgentTimelineItem): boolean {
+  return item.type === 'assistant_message' && !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(item.text);
+}
+
 export type MessageGroupPosition = 'single' | 'first' | 'middle' | 'last';
 
 export interface TimelineRenderEntry {

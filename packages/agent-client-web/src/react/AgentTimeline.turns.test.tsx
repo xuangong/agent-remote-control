@@ -94,6 +94,34 @@ describe('the timeline renders turns', () => {
     expect(lines(container).map(line => line.textContent)).toEqual(['Read README.md, wrote notes.md', 'Ran a command']);
   });
 
+  it('keeps the last words visible when an empty completion follows a tool', async () => {
+    const state = conversation(false, rows => {
+      rows.tool('Read', { type: 'read', filePath: '/w/report.md' });
+      rows.assistant('');
+    });
+    const container = await render(<AgentTimeline state={state} processMode="process" />);
+    expect(container.querySelector('[data-entry-key="a2"] .agent-message-assistant')?.textContent).toBe('All green.');
+  });
+
+  it('keeps files and image-only messages while skipping blank assistant rows before grouping', async () => {
+    const state = conversation(false, rows => {
+      rows.user('', { content: [{ type: 'image', label: 'Screenshot', locator: 'input-image:upload' }] });
+      rows.assistant('---', { key: 'rule' });
+      rows.assistant('\u200b\uFEFF', { key: 'invisible' });
+      rows.assistant('', { key: 'attachment' }).resources.push({ locator: 'report.pdf', resourceId: 'report', status: 'pending' });
+      rows.assistant(' ', { key: 'tail' });
+    });
+    const container = await render(<AgentTimeline state={state} assistant={{ name: 'Chief', avatar: <span data-testid="avatar" /> }} />);
+    const last = container.querySelector('.agent-turn:last-of-type')!;
+    expect(last.querySelector('.agent-image-tag')?.textContent).toContain('Screenshot');
+    expect(last.querySelector('[data-entry-key="attachment"] .agent-resources')).not.toBeNull();
+    expect(last.querySelectorAll('.agent-message-assistant')).toHaveLength(1);
+    expect(last.querySelector('[data-message-group="single"] hr')).not.toBeNull();
+    expect(last.querySelector('[data-entry-key="rule"] [data-testid="avatar"]')).not.toBeNull();
+    expect(shownKeys(container)).not.toContain('tail');
+    expect(shownKeys(container)).not.toContain('invisible');
+  });
+
   it('moves only the latest answer\'s avatar, so a long conversation does not move dozens of them', async () => {
     const Probe = () => <span data-testid="avatar" data-still={String(useMotionState().reducedMotion)} />;
     const port = { read: () => ({ reducedMotion: false, pageVisible: true }), subscribe: () => () => {} };

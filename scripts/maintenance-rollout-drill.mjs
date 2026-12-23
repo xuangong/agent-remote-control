@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { maintenanceStack } from './local/maintenance-stack.mjs';
+import { createJournal, startJournal, finishJournal } from './lib/owner-fleet.mjs';
 import { begin, createRelease, finish } from './lib/owner-release.mjs';
 import { maintenanceStage, reconcileApplied } from './lib/maintenance-rollout.mjs';
 
@@ -44,4 +45,30 @@ test('two Controllers reconnect to a restarted Relay and a rejected canary keeps
     } else assert.equal(await run(), 'complete');
   }
   assert.deepEqual(machines.map(m => m.installs), [1, 1]);
+});
+
+test('ordinary dispatch reaches both Controllers before either restart, lost receipts do not repeat installation', { timeout: 12000 }, async t => {
+  const { plan, ports, start, call, find, machines } = await maintenanceStack(t);
+  await start();
+  const journal = createJournal(plan, digest('parallel'));
+  ports.once = async (request, view, body) => {
+    const { id } = find(request.host);
+    if (body.action === 'authorize_update') return call('teams/maintenance/' + id, body);
+    const result = await call('hosts/' + id + '/controller-update', body);
+    assert.equal(result.operationId, body.operationId);
+    await Promise.all(machines.map(machine => machine.restart.promise));
+    throw Error('lost receipt');
+  };
+  await Promise.all(startJournal(journal, 'resume').map(async request => {
+    const write = finishJournal(journal, request, proof(request));
+    const receipt = await maintenanceStage(plan, write, ports);
+    assert.equal(receipt.failureReason, 'observation-failed');
+    finishJournal(journal, write, receipt);
+  }));
+  assert.deepEqual(machines.map(machine => machine.installs), [1, 1]);
+  for (const index of [0, 1]) {
+    const [check] = startJournal(journal, 'resume', index);
+    assert.equal(check.stage, 'reconcile');
+    assert.equal(check.pendingOperationId, journal.installations[index].uncertain);
+  }
 });

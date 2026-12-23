@@ -37,6 +37,30 @@ from the intended infrastructure. Match the full Host and installation
 identifiers against the approved inventory. Display names and machine names
 cannot establish either identity.
 
+### Source required for every deployment and device update
+
+For a requested routine release or update, the assistant owns commits, merge,
+push and remote verification. No separate manual commit confirmation is needed.
+Ask the owner only when a real risk requires a decision, such as a launcher
+transition or an irreversible migration. Preserve all installation approvals
+and isolate uncertain operations without replay.
+
+Merge all intended runtime and operator changes into `main`. Follow the
+[merge procedure](../README.md#merging-into-main), including `pnpm postmerge`
+and an authorized ordinary push. Before deployment or updating any device,
+fetch the remote branch and verify each approved source commit, including the
+release commit after any version bump and the independent executor revision.
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor "$approved_commit" origin/main
+```
+
+Record the remote tip and the commits checked. Require a successful ancestry
+check for each. A local commit, a tag or a temporary gate branch alone cannot
+authorize deployment or updates. Keep the published artifact tied to its exact
+approved commit even when the operator tooling has advanced.
+
 ### Before any live change
 
 1. Confirm owner authorization for the exact scope. Keep the release operator,
@@ -45,8 +69,7 @@ cannot establish either identity.
    manifest and artifact hashes as available, current Worker ID, bindings,
    assets, recovery build and the full reviewed inventory. Update the record
    with the actual release commit after the version bump and before push.
-   Include offline registrations and alternate consumers. Select a low-impact
-   leaf first. Capture the checks below before changing anything.
+   Include offline registrations and alternate consumers. Capture the checks below before changing anything.
 2. Follow [Team maintenance](team-maintenance.md) for writer isolation, the
    first protected transition and cross-version checks. Round-trip representative
    saved state between forward and protected recovery builds across restart.
@@ -59,7 +82,7 @@ cannot establish either identity.
    lose normal management configuration and prove unauthorized repair fails.
    Recover through the separately provisioned owner console, recheck identity,
    control and business behavior, then test compatible reversal. Retain the
-   authenticated evidence privately. Require fresh per-target preflight too.
+   authenticated evidence privately. Require fresh preflight for each target.
    [Local approval and review](team-owner-review.md) depend on installed
    capabilities. A review summary cannot authorize a write. The old daemon
    cannot use a signing feature from the candidate to approve installing it.
@@ -97,10 +120,47 @@ Keep original identifiers in private records. Exclude credentials and content.
   task, verify claim, execution, terminal result and acknowledgement on both
   sides, and reconcile its accounting. Keep probe IDs across interruptions.
   Read back an uncertain probe before doing anything else.
-- Require all checks on the canary before the next command. Repeat for each
-  single-installation batch. The last resume also runs final automatically.
-  Reread the entire inventory and repeat business checks across the fleet.
+- Each eligible installation proceeds independently. Final acceptance waits
+  for every installation to pass verification and for a fresh inventory check.
   Offline, omitted or substituted registrations leave acceptance incomplete.
+
+## Ordinary Controller updates
+
+For a new ordinary plan, omit `risk`. One authorized `resume` starts every
+pending installation concurrently. No first machine or manual batch boundary
+is required. The approved inventory stays fixed. Every installation still
+needs fresh management, recovery and compatibility evidence. A missing
+recovery path blocks that installation. Never infer launcher readiness from
+the Controller version. Check the running supervisor, fallback package,
+restart path and [first upgrade limitations](controller-updates.md#automatic-startup-recovery).
+
+The driver must support simultaneous requests, keeping active attempts, probes
+and evidence separate by installation. Check the plan and risk assessment
+against independent owner configuration before admitting work. If the release
+changes the launcher itself, migrates data irreversibly or requires an exception
+for insufficient recovery, review that risk separately. Set the top-level
+`risk` to `launcher`, `irreversible-migration` or `insufficient-recovery` for
+guarded execution. An exception never waives recovery or compatibility checks.
+Previously initialized single-cursor journals retain their original behavior.
+
+Ordinary status lists `installations` in inventory order. Events include the
+zero-based cursor. A bound `offline` preflight leaves the installation pending.
+Keep the independent executor running. Every 15 seconds it requests a new
+preflight for that installation, rechecking registration and authority on
+return. The release shows `waiting` once only offline work remains active.
+After executor loss inspect the journal, stop the old attempt, establish
+quiescence and resume. Only preflight polls automatically. A lost write
+receipt keeps its original operation uncertain until reconciliation.
+
+Use `node scripts/owner-release.mjs ACTION "$private" INDEX` to resume a failed
+installation, recover its management path or explicitly roll it back. Recover
+and rollback require a single index. A confirmed `business-failed` verification
+automatically requests the failed installation's compatibility check. Only
+signed approval, quiescence and baseline compatibility allow rollback, followed
+by restored business checks. A missing receipt remains isolated. Peers keep
+their results and continue. A rolled-back installation leaves the release
+failed. A global `stop` fences all pending attempts. Only `complete` means the
+fleet check passed. Review every row even when the summary still says running.
 
 ## Operator workflow
 
@@ -137,7 +197,9 @@ installation (unique lowercase SHA-256 registration digests), generation
 baselineCommit (full Git SHA-1). Bind the original inventory in the driver's
 independent reviewed configuration. Refuse overlapping releases at the target.
 
-Resume authorizes at most one host. The first is the canary. Read status and
+### Guarded plans and existing single-cursor journals
+
+In this mode resume authorizes at most one host. Read status and
 explicitly resume for each subsequent host. A successful command may leave
 the release paused or stopped. Only complete means the final business gate
 passed. Failed stages preserve the cursor. Status and stop work without the
@@ -152,7 +214,7 @@ with a fresh compatibility check and restored business checks. Resume continues
 that direction. Never roll back to a build unable to interpret live holds,
 session permissions, queued work or the current data format.
 
-### Restart and failure decisions
+### Guarded restart and failure decisions
 
 On restart read `status` and `events` first, match the release, driver,
 cursor (zero-based), stage, direction, attempt and pending operation against
@@ -213,7 +275,9 @@ no detached writers and no secret output. For lengthy operations use an
 independently supervised service and report uncertainty until reconciled.
 Each request contains version 1, releaseId, targetCommit, host, installation,
 generation, baselineCommit, stage, operationId and attemptId. Echo every field,
-including pendingOperationId on reconcile. The operation ID stays stable
+including pendingOperationId on reconcile and `independent: true` for ordinary
+parallel journals. Match the row's attemptId and activeOperation with its
+request in history. Other installations may append events concurrently. The operation ID stays stable
 through retries. Each accepted execution command gets a fresh attempt ID.
 Bind every observation to that attempt and re-read current facts. Never cache
 admission checks. The driver must fence stale generations and serialize writes
@@ -246,7 +310,7 @@ Preserve original delivery, task, operation and queue IDs and their progress.
 Undelivered notifications, pending acknowledgements and failed reports alone
 must never prevent an upgrade or repair. Quarantine uncertain business effects
 without replay. Verify queue preservation and isolation separately from new
-business probes. Failed probes still stop expansion.
+business probes. Failed probes block acceptance for the affected installation.
 
 The history doubles as a durable notification outbox. A separate notifier
 reads events as NDJSON from an inclusive zero-based offset, deduplicates by
@@ -288,12 +352,14 @@ and restored behavior. It is included again in the state suite below.
 timeout 15 node --test --test-timeout=1000 scripts/lib/release-controller.test.mjs
 timeout 20 node --test --test-timeout=1000 scripts/lib/owner-release.test.mjs scripts/team-owner-review.test.mjs
 timeout 25 node --test --test-timeout=20000 scripts/owner-release-drill.mjs
+timeout 10 node --test --test-timeout=1000 scripts/lib/owner-fleet.test.mjs scripts/lib/maintenance-rollout.test.mjs
+timeout 36 node --test --test-timeout=32000 scripts/owner-fleet-drill.mjs
 ```
 
-Require all three commands to exit zero with no failures or skips. Expect
-23 release tests, six state tests, fifteen owner review tests and one process
-drill at this revision. The drill
-uses a temporary directory and two synthetic installations. Missing management
+Require all commands to exit zero with no failures or skips. The ordinary
+process drill holds the first two updates at a barrier until both arrive,
+reverses one failed installation and admits a third after an offline check.
+The guarded process drill uses a temporary directory and two synthetic installations. Missing management
 blocked admission. SIGKILL after the first write left a durable running record.
 Stop and an unsuccessful resume retained the first host. Missing independent
 authority denied repair. Restoring that authority permitted offline repair.

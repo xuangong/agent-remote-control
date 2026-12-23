@@ -43,6 +43,7 @@ async function drill(t, rollback) {
     },
   });
   const { root, plan, machines, find } = stack;
+  plan.risk = 'launcher';
   const ports = owner.ports(stack, controls);
   const readQueue = await probeOutbox(root, machines);
   const queue = async () => [...await readQueue(), ...ports.queue()];

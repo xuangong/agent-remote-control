@@ -30,6 +30,7 @@ export async function ownerStage(plan, request, ports) {
   };
   try {
     await active();
+    if (request.independent && plan.risk) return refused('guarded-release');
     if (['maintain', 'verify', 'final'].includes(stage)) {
       return await maintenanceStage(plan, request, { ...ports, probe });
     }
@@ -43,6 +44,12 @@ export async function ownerStage(plan, request, ports) {
       await ports.rollback(request);
       const { binding, open, baselineRestored } = await ports.restored(request);
       return { ...request, evidence: { binding, open, baselineRestored }, failureReason: null };
+    }
+    if (stage === 'preflight' && request.independent) {
+      const view = await ports.read(host);
+      if (view.host !== host || view.installation !== row.installation) return refused('registration-changed');
+      if (view.online === false) return refused('offline');
+      if (view.online !== true) return refused('unknown-availability');
     }
     const reports = {};
     if (stage !== 'preflight') reports.ownerAuthorized = await ports.approval(request);

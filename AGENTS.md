@@ -19,6 +19,8 @@ Write code, comments, and documentation in English. Respond to the user in Chine
 
 ## Mandatory release and recovery workflow
 
+Before every deployment or device update, merge all intended changes into `main`, run `pnpm postmerge`, push `main` and verify that the fetched `origin/main` contains the exact release and rollout commits. Never deploy or update from an unmerged branch or a local-only commit. A request for a routine release or update authorizes the assistant to handle the necessary commits, merge, push and remote verification without asking the owner to confirm each step. Escalate only actual risk decisions outside the approved scope.
+
 Follow [independent release control](docs/owner-release.md#start-here) for every Controller release and Relay deployment. **Full isolated acceptance requires both drills to pass.** Use only synthetic data in rehearsals. For a focused rehearsal run just the requested drill and report partial coverage.
 
 - [Offline drill](docs/owner-release.md#isolated-acceptance-drill) — With Node 24 and a POSIX shell, test the release journal and simulated decisions. Stop after recording the test results.
@@ -27,8 +29,8 @@ Follow [independent release control](docs/owner-release.md#start-here) for every
 End rehearsals before any live action. For a live rollout, verify the full Host and installation identifiers independently of display names. Require separate evidence from a reviewed driver and independent recovery authority on the intended infrastructure. No production driver ships here.
 
 1. Before the first live change, record the exact source, artifacts, deployed Worker, installations and work in progress. Prove a compatible protected fallback and exercise authorized control and recovery across restart from outside Team and the affected Controllers.
-2. Admit one canary. After each installation verify the live version and full revision, registration, installation, operation, generation, pins, locks, queues and accounting. Resume an existing Codex session, check effective permissions and history, exchange messages both ways and finish a Team task. Require fresh evidence before each explicit one-Host advance and again across the entire fleet.
-3. On failure or missing evidence, stop expansion, isolate uncertain effects and recover independently. After interruption read the same journal and reconcile before continuing or reversing. Preserve original work and progress. Undelivered messages, pending acknowledgements and lost reports alone never block upgrade or recovery. Never replay work on silence.
+2. For ordinary Controller updates admit all eligible approved installations in parallel and catch up offline installations on reconnect. Assess launcher changes, irreversible migrations and insufficient recovery separately. After each installation verify the live version and full revision, registration, installation, operation, generation, pins, locks, queues and accounting. Resume an existing Codex session, check effective permissions and history, exchange messages both ways and finish a Team task. Require fresh evidence for each installation and again across the entire fleet.
+3. On failure or missing evidence, isolate the affected installation and uncertain effects. Recover that installation independently under the approved rollback checks. After interruption read the same journal and reconcile before continuing or reversing. Preserve original work and progress. Undelivered messages, pending acknowledgements and lost reports alone never block upgrade or recovery. Never replay work on silence.
 4. Report artifacts, deployment, device state and business recovery separately. Only verified fleet behavior and the completed owner journal close a rollout. Never infer success from a command exit, a release tag, readiness, reconnection or a synthetic drill.
 
 ## Test layers

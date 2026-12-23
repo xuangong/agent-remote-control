@@ -39,7 +39,7 @@ socket.setTimeout(55000, () => process.exit(1));
   await once(service, 'listening');
   t.after(() => service.close());
   function start(command) {
-    const child = spawn(process.execPath, [cli, command, directory, planPath],
+    const child = spawn(process.execPath, [cli, command, directory, ...(command === 'init' ? [planPath] : [])],
       { stdio: ['ignore', 'pipe', 'pipe'], timeout: 85000, killSignal: 'SIGKILL' });
     let output = '', error = '';
     child.stdout.on('data', chunk => { output += chunk; });

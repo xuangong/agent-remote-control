@@ -66,6 +66,7 @@ function dispatch(state) {
   if (stage === 'maintain') state.touched = cursor + 1;
   const operationId = [releaseId, cursor, stage, state.hosts[cursor].generation].join('.');
   const request = { version, releaseId, targetCommit, ...state.hosts[cursor], stage, operationId, attemptId };
+  if (state.independent) request.independent = true;
   if (stage === 'reconcile') request.pendingOperationId = state.uncertain;
   if (stage === 'maintain' || stage === 'rollback') state.uncertain = operationId;
   state.history.push({ at: Date.now(), request });
@@ -100,14 +101,15 @@ export function finish(state, request, receipt) {
     delete state.recovering;
     state.status = 'stopped';
   } else if (stage === 'verify') {
-    if (state.cursor + 1 === state.hosts.length) state.stage = 'final';
+    if (state.independent) state.status = 'verified';
+    else if (state.cursor + 1 === state.hosts.length) state.stage = 'final';
     else {
       state.cursor++;
       state.stage = 'preflight';
       state.status = 'paused';
     }
   } else if (stage === 'restored') {
-    if (state.cursor === 0) state.status = 'rolledBack';
+    if (state.independent || state.cursor === 0) state.status = 'rolledBack';
     else {
       state.cursor--;
       state.stage = 'compatible';

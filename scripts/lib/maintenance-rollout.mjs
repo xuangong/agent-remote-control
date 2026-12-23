@@ -177,8 +177,11 @@ export async function maintenanceStage(plan, request, ports) {
     const { stage } = request;
     requireThat(['maintain', 'verify', 'final'].includes(stage), 'unsupported-stage');
     requireThat(stage !== 'final' || index === plan.hosts.length - 1, 'premature-final');
-    for (const previous of plan.hosts.slice(0, index)) {
-      checkOpen(plan, previous, await ports.read(previous.host));
+    requireThat(!request.independent || !plan.risk, 'guarded-release');
+    if (!request.independent || stage === 'final') {
+      for (const previous of plan.hosts.slice(0, index)) {
+        checkOpen(plan, previous, await ports.read(previous.host));
+      }
     }
     const view = stage === 'maintain' ? await maintain(plan, row, request, ports) : await ports.read(row.host);
     checkOpen(plan, row, view);
@@ -187,6 +190,12 @@ export async function maintenanceStage(plan, request, ports) {
     if (stage === 'maintain') evidence.updated = digest(view.completedUpdate);
     else {
       const result = await ports.probe(request);
+      if (request.independent) {
+        requireThat(same(request, result), 'unbound-probe');
+        // An unreachable observer cannot confirm a failed business check.
+        requireThat(result.failureReason === null || /^failed-(codex-resume|permissions|messages|team-task|history|queue-preserved)$/.test(result.failureReason),
+          'business-unconfirmed');
+      }
       requireThat(same(request, result) && result.failureReason === null, 'business-failed');
       for (const key of ['accounting', 'codexResume', 'permissions', 'messages', 'teamTask', 'history']) {
         requireThat(sha(result.evidence?.[key]), 'missing-business-evidence');

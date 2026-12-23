@@ -23,7 +23,7 @@ function checkBinding(request, approved) {
   const { version, releaseId, targetCommit, baselineCommit, host, installation, generation, stage, operationId, attemptId } = request;
   const cursor = operationId?.split('.')[1];
   requireFact(same(request, approved) && same(request, { version, releaseId, targetCommit, baselineCommit,
-    host, installation, generation, stage, operationId, attemptId }) && version === 1 && uuid(attemptId)
+    host, installation, generation, stage, operationId, attemptId, ...(request.independent === true && { independent: true }) }) && version === 1 && uuid(attemptId)
     && typeof releaseId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(releaseId)
     && [targetCommit, baselineCommit].every(v => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)) && targetCommit !== baselineCommit
     && validId(host) && validId(installation) && Number.isSafeInteger(generation) && generation > 0

@@ -1,9 +1,11 @@
 # Per-installation maintenance
 
 Use [independent release control](owner-release.md) with the reviewed registration
-binding installed in both protected builds. The owner cursor admits a single
-canary, pauses after business verification, then admits one installation per
-explicit resume. Never invoke a mutation from an untrusted request. The cursor
+binding installed in both protected builds. For ordinary releases the executor starts all eligible
+installations concurrently and polls offline preflights until reconnect.
+Each installation has a separate journal cursor. Bind the same reviewed risk
+classification in the owner and driver plans. Guarded releases retain ordered
+admission and check earlier installations before proceeding. Never invoke a mutation from an untrusted request. The cursor
 and the owner's independently authenticated driver are both required. No
 production transport, deployment or credential is included.
 
@@ -36,8 +38,7 @@ privately. Never include raw accounts, tokens or message contents.
   open pin use the protected pendingUpdate path. Generation 1 uses the
   first-load approval path. An unrelated drain or fence requires owner review.
 * probe(request) runs fresh business probes and echoes the bound request with
-  failureReason and the owner contract's evidence digests. Any failed probe
-  stops expansion. Final rereads all pins, generations, receipts and seat holds.
+  failureReason and the owner contract's evidence digests. A failed probe blocks acceptance for its installation. Final rereads all pins, generations, receipts and seat holds.
 * reconciliation(request) supplies fresh ownerAuthorized and quiescent proof
   for reconcileApplied(plan, request, ports). This read-only path can only
   attest a completed forward operation. Unknown effects remain isolated.
@@ -89,10 +90,13 @@ uses HTTP and WebSocket for updates and maintenance, saves Relay state in memory
 and restarts both runtimes after each interrupted update. Real Controller
 updaters persist status in temporary directories. The simulated launcher
 withholds success until the reconnected pin is observed fenced or the initial
-drain remains active. A matching success then opens generation 4. An injected
+drain remains active. A matching success then opens generation 4. In the guarded case an injected
 resume rejection leaves install counts at [1, 0]. Passing the retry pauses
 before the second machine. Explicit resume and reconciliation complete at
-[1, 1]. The installer, launcher acknowledgement, release manifest, progress,
+[1, 1]. The ordinary case requires both Controllers to reach their restart
+callbacks before either update returns. Losing both receipts leaves two
+independent reconciliation requests with exactly one install each.
+The installer, launcher acknowledgement, release manifest, progress,
 preflight and business probe results are fixtures. This drill exercises the
 maintenance transport and gate decisions. It cannot certify package installation,
 real user sessions, independent recovery authority or a live release.

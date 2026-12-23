@@ -115,13 +115,15 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
       const value = what === 'NeedYou' ? count.needsYou : what === 'Working' ? count.working : count.recent;
       return value ? [t(`timeline.delegated.${kind}${what}`, { count: value })] : [];
     }));
+    const verifying = tasks.counts.verifyingUsage;
+    if (verifying) parts.unshift(t('timeline.delegated.verifyingUsage', { count: verifying }));
     const group = (kind: DelegatedRow['kind'], title: string) => {
       const items = rows.filter(row => top.has(row) && row.kind === kind);
       return items.length ? <section className="agent-child-group" aria-label={title} data-group={kind === 'task' ? 'sub-sessions' : 'subagents'}>
         <p className="agent-child-group-title">{title}</p><ul>{items.map(renderCompact)}</ul></section> : null;
     };
     return <Container className="agent-child-sessions" aria-label={label} data-delegated="">
-      <Heading className="agent-child-heading" data-compact="" data-working={tasks.counts.working + counts.working > 0 || undefined}>{label}
+      <Heading className="agent-child-heading" data-compact="" data-verifying={verifying || undefined} data-working={tasks.counts.working + counts.working > 0 || undefined}>{label}
         {parts.length ? <>{' · '}<span className="agent-child-summary" data-delegated-count="">{parts.join(' · ')}</span></> : null}</Heading>
       {group('task', t('timeline.delegated.subSessions'))}
       {group('agent', t('timeline.delegated.subagents'))}
@@ -143,13 +145,15 @@ export function AgentChildSessionList({ children, childrenFor, label: labelProp,
 /** The fold shows at most this many rows before "Earlier N". */
 const DELEGATED_ROWS = 3;
 /** Needs you, then working, then the recently ended by recency: an idle child ranks as ended. */
-const RANK = { needs_you: 2, working: 1, idle: 0, ended: 0 } as const;
+const RANK = { needs_you: 3, verifying_usage: 2, working: 1, idle: 0, ended: 0 } as const;
 type DelegatedRow = { kind: 'task'; task: TaskView; facts: ChildListFacts } | { kind: 'agent'; node: ChildNode; facts: ChildListFacts };
 /** A sub-session row's tone and words follow the one rule of `subSessionFacts`; a failed result says so, and an idle one says for how long. */
 function taskTone(task: TaskView, facts: ChildListFacts) {
+  if (facts.state === 'verifying_usage') return 'verifying';
   return facts.state === 'working' ? 'running' : facts.state === 'needs_you' ? 'waiting' : task.result?.outcome === 'failed' ? 'failed' : 'closed';
 }
 function taskStatusWords(task: TaskView, facts: ChildListFacts, now: number, t: ReturnType<typeof useTranslate>): string {
+  if (facts.state === 'verifying_usage') return t('timeline.child.verifyingUsage');
   if (task.state === 'queued') return t('timeline.delegated.queued');
   if (facts.state === 'working') return t('timeline.child.running');
   if (facts.state === 'needs_you') return t('timeline.child.waiting');
@@ -166,7 +170,7 @@ function shortTime(at: number, now: number, locale: string): string {
 interface ChildNode { child: AgentChildSessionView; children: ChildNode[]; total: number; working: number; facts: ChildListFacts }
 /** A branch reads as its busiest member: it needs you or works when any child in it does, and its activity is its latest. */
 function childTree(children: readonly AgentChildSessionView[], childrenFor: AgentChildSessionListProps['childrenFor'], ancestors = new Set<string>()): ChildNode[] {
-  const rank = { needs_you: 3, working: 2, idle: 1, ended: 0 } as const;
+  const rank = { needs_you: 4, verifying_usage: 3, working: 2, idle: 1, ended: 0 } as const;
   return children.filter(child => !ancestors.has(child.nativeSessionId)).map(child => {
     const nested = childTree(childrenFor?.(child.nativeSessionId) ?? [], childrenFor, new Set([...ancestors, child.nativeSessionId]));
     const own = nativeChildFacts(child);

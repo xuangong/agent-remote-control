@@ -4,7 +4,7 @@
 // `?view=roster|header|details|fold` picks one (default roster), `?state=dormant|offline|online|abnormal` the record the details read,
 // `?width=<px>` the details' column. What the person asks of the status log is recorded on `window.presenceActions`.
 import { createRoot } from 'react-dom/client';
-import { createWindowView, type AgentChildSession, type PresenceRecord, type TaskView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
+import { USAGE_VERIFICATION_STEP, createWindowView, type AgentChildSession, type PresenceRecord, type TaskView, type WindowGroup } from '@orchardworks/agent-remote-protocol';
 import { delegatedWork, translator } from '@orchardworks/agent-client';
 import { AgentChildSessionList, LocaleProvider } from '@orchardworks/agent-client-web/react';
 import { MotionProvider } from '@orchardworks/agent-client-web/primitives';
@@ -105,6 +105,7 @@ function Fold() {
   // `?idle=1`: the guide's turn ended 20 minutes ago; it is live and holds its context, but does no work.
   const quiet = params.has('quiet'), idle = params.has('idle');
   const tasks = quiet ? subSessions.filter(item => item.state === 'ended')
+    : params.has('paused') ? subSessions.map(item => item.state === 'working' ? { ...item, updatedAt: minutesAgo(90), currentStep: USAGE_VERIFICATION_STEP } : item)
     : idle ? subSessions.map(item => item.state === 'working' ? { ...item, state: 'idle' as const, result: { outcome: 'finished' as const, text: 'Done.', at: minutesAgo(20) }, updatedAt: minutesAgo(20) } : item)
     : subSessions;
   const agents = quiet || idle ? [] : subagents;

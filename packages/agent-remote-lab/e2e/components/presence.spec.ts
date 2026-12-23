@@ -111,6 +111,23 @@ for (const locale of ['en-US', 'zh-CN'] as const) for (const scheme of ['light',
       expect(await page.evaluate(() => (window as unknown as { presenceActions: unknown[] }).presenceActions)).toEqual([{ subSession: 'docs' }, { subagent: 'review' }]);
     });
 
+    test('shows a usage pause and automatic retries without a working count or halo', async ({ page }) => {
+      await page.goto(`${FIXTURE}?view=fold&paused=1`);
+      const details = page.locator('details[data-delegated]');
+      await expect(details.locator('[data-delegated-count]')).toHaveText(locale === 'zh-CN'
+        ? '1 个子会话等待用量核验 · 2 个子代理刚结束' : '1 sub-session awaiting usage verification · 2 subagents ended recently');
+      await expect(page.locator('[data-case="fold"] [data-halo]')).toHaveCount(0);
+      await details.locator('summary').click();
+      const row = details.locator('[data-sub-session-id="docs"]');
+      await expect(row.locator('.agent-child-status')).toHaveText(locale === 'zh-CN'
+        ? '等待用量核验，自动重试' : 'Awaiting usage verification · Retrying automatically');
+      await expect(details.locator('[data-working]')).toHaveCount(0);
+      for (const node of [details.locator('summary'), row, row.locator('.agent-child-status')]) {
+        expect(await node.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await shoot(page, 'usage');
+    });
+
     test('a live sub-session whose turn ended reads idle for how long in the fold, and neither the fold nor the header counts it as working', async ({ page }) => {
       const want = locale === 'en-US'
         ? { title: "This session's sub-sessions and subagents", count: '1 sub-session ended recently', header: 'Online', word: 'Idle 20 min' }

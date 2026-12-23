@@ -258,6 +258,18 @@ describe('sub-sessions of a bot', () => {
     expect(validSavedTeam(f.sub())).toBe(true);
   });
 
+  it('reports a usage pause until the worker can send presence again', async () => {
+    const f = fixture();
+    await f.start('Collect logs');
+    const status = async () => (await f.call(f.as('chief'), 'get_sub_session_status')).sub_sessions[0];
+    const currentStep = 'Worker paused for usage verification. Check native counters and usage-reconciliation.json. Retrying automatically.';
+    await f.call(f.worker(), 'sub_update', { notice: 'blocked', currentStep });
+    expect(await status()).toMatchObject({ lifecycle: 'live', turn_in_flight: false, current_step: currentStep });
+    await f.broker.hostCall('mac', { action: 'presence', teamId: f.sub().id, memberId: f.sub().members[0]!.id, activity: 'busy' });
+    expect(await status()).toMatchObject({ turn_in_flight: true });
+    expect(await status()).not.toHaveProperty('current_step');
+  });
+
   it('reports its status to its bot: lifecycle, a turn in flight, the last work, step and result, and how long it has been idle', async () => {
     const f = fixture();
     await f.start('Collect logs');

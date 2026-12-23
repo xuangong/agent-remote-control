@@ -19,7 +19,7 @@ describe('splitChildList', () => {
   it('shows children that need you, work or ended within half an hour, the most recent activity first', () => {
     const split = splitChildList(items, item => item, now);
     expect(titles(split.shown)).toEqual(['working now', 'just ended', 'idle lately', 'needs you', 'working long']);
-    expect(split.counts).toEqual({ needsYou: 1, working: 2, recent: 2 });
+    expect(split.counts).toEqual({ verifyingUsage: 0, needsYou: 1, working: 2, recent: 2 });
   });
   it('puts older ended children and those with no known activity behind Earlier, the most recent first', () => {
     expect(titles(splitChildList(items, item => item, now).earlier)).toEqual(['ended at the edge', 'old ended', 'never said']);

@@ -5,7 +5,7 @@
  */
 
 /** A child as the rule reads it. `idle` holds its context but works on nothing; it counts as ended for showing. */
-export type ChildListState = 'needs_you' | 'working' | 'idle' | 'ended';
+export type ChildListState = 'verifying_usage' | 'needs_you' | 'working' | 'idle' | 'ended';
 export interface ChildListFacts { state: ChildListState; /** Its last activity, in milliseconds since the epoch, when known. */ activityAt?: number; title: string }
 
 /** An ended child stays in the default list this long after its last activity. */
@@ -17,7 +17,7 @@ export interface ChildListSplit<T> {
   /** The other ended children, the most recent activity first. */
   earlier: T[];
   /** What the shown ones are doing, for the heading's count. */
-  counts: { needsYou: number; working: number; recent: number };
+  counts: { verifyingUsage: number; needsYou: number; working: number; recent: number };
 }
 
 /** A native child session as the rule reads it: its status, and its last activity (`updatedAt`, else when it was created). */
@@ -31,13 +31,13 @@ export function nativeChildFacts(child: { title: string; status?: 'starting' | '
 export function splitChildList<T>(items: readonly T[], facts: (item: T) => ChildListFacts, now: number, keep?: (item: T) => boolean): ChildListSplit<T> {
   const read = items.map((item, index) => ({ item, index, facts: facts(item) }));
   read.sort((a, b) => (b.facts.activityAt ?? -Infinity) - (a.facts.activityAt ?? -Infinity) || a.index - b.index);
-  const shown: T[] = [], earlier: T[] = [], counts = { needsYou: 0, working: 0, recent: 0 };
+  const shown: T[] = [], earlier: T[] = [], counts = { verifyingUsage: 0, needsYou: 0, working: 0, recent: 0 };
   for (const { item, facts: { state, activityAt } } of read) {
-    const active = state === 'needs_you' || state === 'working';
+    const active = state === 'verifying_usage' || state === 'needs_you' || state === 'working';
     const recent = !active && activityAt !== undefined && now - activityAt < CHILD_RECENT_MS;
     if (!active && !recent && !keep?.(item)) { earlier.push(item); continue; }
     shown.push(item);
-    if (state === 'needs_you') counts.needsYou++; else if (state === 'working') counts.working++; else counts.recent++;
+    if (state === 'verifying_usage') counts.verifyingUsage++; else if (state === 'needs_you') counts.needsYou++; else if (state === 'working') counts.working++; else counts.recent++;
   }
   return { shown, earlier, counts };
 }

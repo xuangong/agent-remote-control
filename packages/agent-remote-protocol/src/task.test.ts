@@ -132,6 +132,15 @@ it('reads one activity for a sub-session: queued and working work, needs_input n
 });
 
 describe('a sub-session read with what its Host says now', () => {
+  it('distinguishes an explicit usage hold from ordinary steps and stale runtime activity', () => {
+    const currentStep = 'Worker paused for usage verification. Retrying automatically.';
+    const view = { state: 'working', currentStep } as const;
+    expect(liveSubSessionActivity(view, { state: 'running' })).toBe('verifying_usage');
+    expect(subSessionActivity({ ...view, currentStep: 'Testing usage verification' })).toBe('working');
+    expect(subSessionActivity({ ...view, state: 'needs_input' })).toBe('needs_you');
+    expect(subSessionActivity({ ...view, state: 'idle' })).toBe('idle');
+    expect(subSessionActivity({ ...view, state: 'ended' })).toBe('ended');
+  });
   it('works as soon as its session runs, before the Team record follows', () => {
     expect(liveSubSessionActivity({ state: 'idle' }, { host: 'online', state: 'running', resident: true })).toBe('working');
     expect(liveSubSessionActivity({ state: 'idle' }, { host: 'online', state: 'starting', resident: true })).toBe('working');

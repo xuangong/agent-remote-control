@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
+import { isUsageVerificationStep, routineSilent, parseTaskInput, goalView, itemTagText, subGoalText, nativeSessionRefKey, SUB_SESSION_LIVE_LIMIT, taskBriefText, taskResultText, taskSenderName, taskUpdateText, taskView, routineRunChain, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type Team, type TeamMessage,
   type TeamHostCall, type TeamMember, type TeamTask, type TaskGoalAsk, type TaskGoalReport, type TaskGoalView, type TaskOutcome, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { ACCOUNT_TEAM_LIMIT, assertTeamQueueCapacity, type SavedTeam } from './team-delivery.js';
 import { plain } from './drafts.js';
@@ -124,6 +124,11 @@ function approvalCleared(team: SavedTeam, self: TeamMember, item: TeamTask, wait
 export function taskPresence(team: SavedTeam, self: TeamMember, _before: TeamMember['activity'], interaction: string | undefined, now: number): void {
   const item = team.task;
   if (!item || self.role !== 'leader' || team.status !== 'active' || !live(item.state)) return;
+  // The Controller skips worker presence while usage is fenced. A fresh poll releases only its reserved step.
+  if (isUsageVerificationStep(item.currentStep)) {
+    delete item.currentStep;
+    touch(team, item, now);
+  }
   if (interaction && item.state !== 'needs_input') {
     wait(team, item, 'interaction', interaction, now);
     enqueue(team, self, owner(team), ['sub-interaction', team.id, now], taskUpdateText({ taskId: team.id, kind: 'needs_you', label: item.title, body: interaction }), now);

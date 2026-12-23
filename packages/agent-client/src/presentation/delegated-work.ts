@@ -9,7 +9,7 @@
 import { subSessionActivity, type DelegatedWork, type TaskView } from '@orchardworks/agent-remote-protocol';
 import { nativeChildFacts, type ChildListFacts } from './child-list.js';
 
-export function subSessionFacts(task: Pick<TaskView, 'state' | 'title' | 'updatedAt'>): ChildListFacts {
+export function subSessionFacts(task: Pick<TaskView, 'state' | 'currentStep' | 'title' | 'updatedAt'>): ChildListFacts {
   return { title: task.title, state: subSessionActivity(task), activityAt: task.updatedAt };
 }
 
@@ -20,6 +20,6 @@ export function idleFor(ms: number): string {
 }
 
 /** How many sub-sessions and subagents work now. */
-export function delegatedWork(subSessions: readonly Pick<TaskView, 'state' | 'title' | 'updatedAt'>[], subagents: readonly Parameters<typeof nativeChildFacts>[0][]): DelegatedWork {
+export function delegatedWork(subSessions: readonly Pick<TaskView, 'state' | 'currentStep' | 'title' | 'updatedAt'>[], subagents: readonly Parameters<typeof nativeChildFacts>[0][]): DelegatedWork {
   return { subSessions: subSessions.filter(task => subSessionFacts(task).state === 'working').length, subagents: subagents.filter(child => nativeChildFacts(child).state === 'working').length };
 }

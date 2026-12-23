@@ -51,6 +51,17 @@ async function run(f, mode, extra = {}) {
 }
 
 const options = { timeout: 10000, skip: process.platform === 'win32' };
+test('interrupting the flow suite fails even if the child handles the signal and exits cleanly', options, async t => {
+  const f = await fixture(t);
+  await f.executable('bin/pnpm', `
+    process.once('SIGTERM', () => process.exit(0));
+    process.kill(process.ppid, 'SIGTERM');
+    setTimeout(() => process.exit(1), 5000);
+  `);
+  const result = await run(f, 'e2e-flows');
+  assert.equal(result.code, 143, result.output);
+});
+
 test('an old explicit Claude executable blocks the local native runner before tests start', options, async t => {
   const f = await fixture(t); const selected = await f.executable('selected-claude', "console.log('2.1.128 (Claude Code)');");
   const result = await run(f, 'local', { AGENT_CLAUDE_TEST_EXECUTABLE: selected });

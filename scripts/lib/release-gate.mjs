@@ -87,10 +87,10 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
   if (selection === null || selection.length) {
     const filters = selection ? selection.map(name => `flows/${name.split('-')[0]}-`) : [];
     const flowsCommand = [...pnpm('test:e2e:flows'), ...[...new Set(filters)].sort()];
-    tiers.push({ id: 'e2e-chromium', why: flowWhy, steps: [flowsCommand], deadlineMs: 10 * 60_000 });
+    tiers.push({ id: 'e2e-chromium', why: flowWhy, steps: [flowsCommand], env: { ARC_RELEASE_FLOWS: '1' }, deadlineMs: 10 * 60_000 });
     // The Chromium-only flows (the bot flows) do not run in WebKit; a selection made of them alone leaves that tier nothing to run.
     const webkitFilters = selection ? [...new Set(selection.filter(name => !CHROMIUM_ONLY_FLOWS.includes(flowIdOf(name))).map(name => `flows/${name.split('-')[0]}-`))].sort() : [];
-    if (!selection || webkitFilters.length) tiers.push({ id: 'e2e-webkit', why: flowWhy, steps: [[...pnpm('test:e2e:flows'), ...webkitFilters]], env: { E2E_BROWSER: 'webkit' }, deadlineMs: 10 * 60_000 });
+    if (!selection || webkitFilters.length) tiers.push({ id: 'e2e-webkit', why: flowWhy, steps: [[...pnpm('test:e2e:flows'), ...webkitFilters]], env: { E2E_BROWSER: 'webkit', ARC_RELEASE_FLOWS: '1' }, deadlineMs: 10 * 60_000 });
   }
   const smokeChanged = changed.some(path => path.startsWith('packages/agent-e2e/smoke/') || path === 'scripts/run-smoke.mjs');
   if (force || touched.client || touched.relay || smokeChanged) {

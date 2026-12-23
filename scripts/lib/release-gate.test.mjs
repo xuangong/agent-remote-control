@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { compareBudgets, describeBudgets, describeGate, flowIdOf, partsOf, planGate, receiptProblems, relayDeployNeeded, releasedBase, scopeTiers, selectTiers, smokeEvidence, timingBudgets } from './release-gate.mjs';
+import { flowDeadlineMs } from './test-tiers.mjs';
 import { readModules } from './test-selection.mjs';
 
 const root = join(import.meta.dirname, '../..');
@@ -32,6 +33,16 @@ test('a client change runs every tier, with smoke', () => {
   assert.deepEqual(ids(result), ['verify', 'components', 'preview-browser', 'e2e-chromium', 'e2e-webkit', 'smoke']);
   assert.deepEqual(commands(result, 'e2e-chromium'), ['pnpm test:e2e:flows']);
   assert.equal(result.tiers.find(tier => tier.id === 'e2e-webkit').steps[0].env.E2E_BROWSER, 'webkit');
+});
+
+test('daily flows allow a full single-worker run while both release browsers retain both ten-minute deadlines', () => {
+  const result = plan(['packages/agent-client/src/a.ts']);
+  for (const browser of ['chromium', 'webkit']) {
+    assert.equal(flowDeadlineMs({ E2E_BROWSER: browser }), 40 * 60_000);
+    const tier = result.tiers.find(item => item.id === `e2e-${browser}`);
+    assert.equal(tier.deadlineMs, 600_000);
+    assert.equal(flowDeadlineMs(tier.steps[0].env), 600_000);
+  }
 });
 
 test('smoke changes exercise the gate itself, with journals and Codex on every step', () => {

@@ -7,6 +7,7 @@ import { DISPLAY_AWAKE_MODES, keepDisplayAwake } from './lib/display-awake.mjs';
 import { packageManager } from './lib/package-manager.mjs';
 import { verifyNativeTestVersions } from './lib/native-test-versions.mjs';
 import { describePlan, isUnitTest, packageFiles, planTests, readModules, setupTests, workspacePackages } from './lib/test-selection.mjs';
+import { flowDeadlineMs } from './lib/test-tiers.mjs';
 import { listFiles } from './lib/test-inventory.mjs';
 
 const mode = process.argv[2] ?? 'unit';
@@ -205,6 +206,8 @@ function start(runs) {
   });
 }
 function stop(signal) {
+  // A flow runner can handle a forwarded interrupt by exiting cleanly. The interrupted suite must still fail.
+  if (mode === 'e2e-flows') process.exitCode ||= signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 124;
   for (const child of children) {
     try {
       if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill(signal));
@@ -215,7 +218,7 @@ function stop(signal) {
   }
 }
 // The Playwright runs use one worker over several projects (desktop, phone, Safari); each has a global deadline below its outer one.
-const outerDeadlineMs = mode === 'native-browser' ? 1_500_000 : mode === 'components' ? 1_600_000 : mode === 'e2e-flows' ? 600_000 : mode === 'live-cache-browser' ? 150_000 : mode === 'devbox' ? 30_000 : mode === 'devbox-server' ? 80_000 : mode === 'opencode-server-native' ? 90_000 : successionEvidence || opencodeSuccessionEvidence ? 120_000 : 540_000;
+const outerDeadlineMs = mode === 'native-browser' ? 1_500_000 : mode === 'components' ? 1_600_000 : mode === 'e2e-flows' ? flowDeadlineMs(process.env) : mode === 'live-cache-browser' ? 150_000 : mode === 'devbox' ? 30_000 : mode === 'devbox-server' ? 80_000 : mode === 'opencode-server-native' ? 90_000 : successionEvidence || opencodeSuccessionEvidence ? 120_000 : 540_000;
 const deadline = setTimeout(() => {
   process.stderr.write(`${mode} suite exceeded its ${outerDeadlineMs / 1000} second deadline.\n`);
   stop('SIGKILL');

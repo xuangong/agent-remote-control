@@ -2,7 +2,13 @@
 
 For releases, apply [independent release control](owner-release.md) throughout. The actions below describe individual operations for the approved driver. For ordinary releases admit eligible installations in parallel. Recheck each returning installation against its own approval and generation.
 
-An account owner coordinates from outside the affected sessions and their Controller. The operator keeps an independent management connection and a record of full Host IDs, versions, scope, previous holds, queue IDs, receipts and balances. Treat multiple registrations, alternate consumers, replacement roles and shared native sessions as one ownership group until independently accounted for. Do not change roles, move bots or pair replacement Hosts during the window. A hold follows the specified Host ID only. Never infer drain from elapsed time, silence, a process count or a missing live snapshot.
+For a [routine website and Relay deployment](owner-release.md#routine-website-and-relay-deployment),
+reuse the existing reviewed plan after automated comparison with current registrations,
+the live v2 binding and both configurations. Age alone never invalidates the plan.
+Preserve existing holds and pins. The first protected transition and device maintenance
+have additional requirements below.
+
+For device maintenance an account owner coordinates from outside the affected sessions and their Controller. The operator keeps an independent management connection and a record of full Host IDs, versions, scope, previous holds, queue IDs, receipts and balances. Treat multiple registrations, alternate consumers, replacement roles and shared native sessions as one ownership group until independently accounted for. Do not change roles, move bots or pair replacement Hosts during the window. A hold follows the specified Host ID only. Never infer drain from elapsed time, silence, a process count or a missing live snapshot.
 
 ## Local owner approval
 

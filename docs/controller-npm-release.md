@@ -7,7 +7,8 @@ the repository root or the internal workspace package.
 
 ## Operational acceptance
 
-Before any live change, require the [independent owner control and recovery drill](owner-release.md).
+Follow the [routine website and Relay procedure](owner-release.md#routine-website-and-relay-deployment)
+for autonomous deployments. Device changes require the [independent owner control and recovery drill](owner-release.md).
 Before any deployment or device update, [verify the merged and pushed commits on
 origin/main](owner-release.md#source-required-for-every-deployment-and-device-update).
 For a routine release or update requested by the owner, the assistant commits,
@@ -58,7 +59,7 @@ pnpm release:controller 0.3.9 --summary "what changed" [--gate-passed <log>|<rec
 ```
 
 Use `--controller-only` for an authorized GitHub publication without a Relay deployment.
-First verify compatibility with the deployed Relay and meet the independent owner requirements above.
+First verify compatibility with the deployed Relay. Separate publication does not authorize device changes.
 The command omits step e entirely, keeps the release commit and scope across retries, and accepts a fresh
 gate run or matching JSON receipts. It cannot take a Team drain plan. A GitHub release makes the
 version discoverable to owners. It neither installs the package on Hosts nor publishes to npm.

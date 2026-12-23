@@ -16,7 +16,7 @@ import { InteractionPanel } from './InteractionPanel.js';
 import type { QuestionDraft } from './interactions/QuestionCard.js';
 import type { RendererRegistry } from './renderer-registry.js';
 import { ConversationEntry } from './ConversationEntry.js';
-import type { TimelineRenderEntry } from './timeline-render-model.js';
+import { blankAssistantMessage, type TimelineRenderEntry } from './timeline-render-model.js';
 import { useRuntimeNoticeDisclosure } from './RuntimeNoticeGroup.js';
 import type { PreviewController } from './PreviewActions.js';
 import { usePreviewController } from './PreviewContext.js';
@@ -183,9 +183,13 @@ export function AgentTimeline({
     }
     return prompts;
   }, [state.timeline.entries, state.timeline.hasOlder]);
-  // The fold reads every entry, so a turn keeps its key while letters are hidden; hidden letters only leave the screen.
-  const folded = useMemo(() => foldTurns(state.timeline.entries, state.agent?.activeTurn ?? null, state.agent?.status, state.pendingInteractions.length),
-    [state.timeline.entries, state.agent?.activeTurn, state.agent?.status, state.pendingInteractions.length]);
+  // Empty fragments cannot displace the answer before a final tool or create a narration step.
+  // Keep them in the replica for Trace and later deltas. Attachments and extensions render independently.
+  const folded = useMemo(() => {
+    const entries = state.timeline.entries.filter(({ item, resources }) =>
+      !blankAssistantMessage(item) || resources.length || registry?.render(item));
+    return foldTurns(entries, state.agent?.activeTurn ?? null, state.agent?.status, state.pendingInteractions.length);
+  }, [state.timeline.entries, state.agent?.activeTurn, state.agent?.status, state.pendingInteractions.length, registry, registry?.revision]);
   // Hidden letters leave the screen, except the one a search or a Trace target shows: the reader's choice holds in every view.
   const shownTurns = useMemo(() => lettersVisible ? folded : folded.map(turn => turn.letters.length ? { ...turn, letters: turn.letters.filter(entry => {
     const key = timelineEntryKey(entry);

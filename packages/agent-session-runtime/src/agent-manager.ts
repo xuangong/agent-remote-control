@@ -343,6 +343,11 @@ export class AgentManager {
     }
   }
 
+  private answeringTurn?: string;
+  isAnswering(): boolean {
+    return this.answeringTurn !== undefined && this.answeringTurn === this.state.payload.activeTurn?.turnId;
+  }
+
   /** Mutation facts only; subscribers and read-only history loading are not writes. */
   handoffAdmissionState() {
     const state = this.state.payload;
@@ -976,6 +981,12 @@ export class AgentManager {
         ...(observation.itemIdentity === undefined ? {} : { identity: observation.itemIdentity }),
       });
       if (result.status === 'duplicate') return;
+      // Keep the answer protected across pauses, usage reports and trailing item completions.
+      const active = this.state.payload.activeTurn?.turnId;
+      if (!historical && observation.delivery === 'live' && active && (!event.turnId || event.turnId === active)) {
+        if (event.item.type === 'assistant_message') this.answeringTurn = active;
+        if (event.item.type === 'tool_call' && event.item.status === 'running') this.answeringTurn = undefined;
+      }
       this.remember(observation);
       const acquisitions = discoverTimelineLocators(event.item)
         .map(({ locator, normalizedLocator }) => {

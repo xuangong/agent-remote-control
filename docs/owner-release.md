@@ -1,6 +1,6 @@
 # Independent release control v1
 
-The owner runs this CLI on a separate POSIX management machine with Node 24,
+For device operations the owner runs this CLI on a separate POSIX management machine with Node 24,
 durable local storage and an independent console. Keep the CLI, runtime, reviewed
 driver and authorized recovery materials available through a target restart.
 Never start it as a Team task or from the Controller being updated. The CLI
@@ -61,7 +61,30 @@ check for each. A local commit, a tag or a temporary gate branch alone cannot
 authorize deployment or updates. Keep the published artifact tied to its exact
 approved commit even when the operator tooling has advanced.
 
-### Before any live change
+### Routine website and Relay deployment
+
+After the source checks above, ARC can run a requested routine switch directly.
+No external driver, exclusive sign-off or separate control and recovery attestations
+across restart are required for this path. Device operations remain separate.
+
+1. Check the deployment history, current version and pending operations. Reconcile an
+   uncertain result before another write. Keep a compatible protected recovery build
+   and check saved state and holds across restart in both directions.
+2. Automatically compare all live registrations, including offline Hosts, against the
+   reviewed scope. Check installation matches through the active v2 guard and owner
+   maintenance reads. Compare holds, generations and pins. Account for build and
+   connectivity changes separately from identity changes.
+3. Compare the live Worker, origin, storage profile and exact v2 binding against
+   both builds. Run [the offline checks](team-maintenance.md#offline-deployment-preflight)
+   on each. Reuse a matching plan regardless of its date without another inventory
+   approval. Investigate actual drift and isolate its effects before proceeding.
+   Preserve all protections. Never deploy with a missing or empty binding.
+4. Run `pnpm deploy:relay --team-drain-plan FILE --yes`. Verify the active version,
+   tag, live binding, health, public assets, fresh Relay diagnostics, original
+   connections, maintenance state and acknowledged message delivery. Record
+   unresolved outcomes and never repeat a deployment on silence.
+
+### Before any device change
 
 1. Confirm owner authorization for the exact scope. Keep the release operator,
    journal and recovery channel outside the fleet. Record UTC time, release ID,

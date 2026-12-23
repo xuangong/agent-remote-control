@@ -1,6 +1,19 @@
 import type { AgentTimelineItem, ProjectedTimelineEntry } from '@orchardworks/agent-remote-protocol';
 import { timelineEntryKey } from '@orchardworks/agent-client';
 
+// Timeline items are immutable. Reuse the result across folds and renders until a delta replaces the item.
+const blankByMessage = new WeakMap<AgentTimelineItem, boolean>();
+
+// Completion rows may carry no visible characters. Keep the original Markdown, including image-only replies.
+export function blankAssistantMessage(item: AgentTimelineItem): boolean {
+  if (item.type !== 'assistant_message') return false;
+  const cached = blankByMessage.get(item);
+  if (cached !== undefined) return cached;
+  const blank = !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(item.text);
+  blankByMessage.set(item, blank);
+  return blank;
+}
+
 export type MessageGroupPosition = 'single' | 'first' | 'middle' | 'last';
 
 export interface TimelineRenderEntry {

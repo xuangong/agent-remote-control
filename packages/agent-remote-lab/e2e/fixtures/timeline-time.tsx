@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createReplicaState } from '@orchardworks/agent-client';
+import { buildSnapshot, TimelineRows } from '@orchardworks/agent-client/testing';
 import { AgentTimeline } from '@orchardworks/agent-client-web/react';
 import type { AgentTimelineItem } from '@orchardworks/agent-remote-protocol';
 import '@orchardworks/agent-client-web/theme.css';
@@ -40,4 +41,21 @@ function Fixture() {
   })) } }} />
 </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+function AnswerTail() {
+  const [ended, setEnded] = useState(new URLSearchParams(location.search).has('history'));
+  const [updated, setUpdated] = useState(false);
+  const rows = new TimelineRows('codex');
+  const turn = { turnId: 'reply' };
+  rows.user('Check the result.', turn);
+  rows.assistant('The report is ready.', turn);
+  rows.assistant(updated ? 'Read the summary.' : '', turn);
+  rows.assistant('  \n', turn);
+  const agent = buildSnapshot(ended ? {} : { status: 'running', activeTurn: turn });
+  return <>
+    <button onClick={() => setUpdated(true)}>Continue reply</button>
+    <button onClick={() => setEnded(true)}>Finish turn</button>
+    <AgentTimeline assistant={{ name: 'Chief', avatar: <span data-testid="chief">●</span> }}
+      state={{ ...state, agent, timeline: { ...state.timeline, epoch: 'tail', initialized: true, entries: rows.entries, nextSeq: rows.entries.length + 1 } }} />
+  </>;
+}
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('tail') ? <AnswerTail /> : <Fixture />);

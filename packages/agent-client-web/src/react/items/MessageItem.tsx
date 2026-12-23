@@ -10,7 +10,7 @@ import { parseTaskInputs, splitCutReply, splitSessionReferences, type AgentTimel
 import { TaskInputItem } from './TaskInputItem.js';
 import { MarkdownContent } from '../MarkdownContent.js';
 import { CommunicationContent } from '../CommunicationContent.js';
-import type { MessageGroupPosition } from '../timeline-render-model.js';
+import { blankAssistantMessage, type MessageGroupPosition } from '../timeline-render-model.js';
 import type { MarkdownResourceContext } from '../markdown-resources.js';
 import { SessionExcerptList, SessionReferenceNoteView, withoutSessionExcerpts, withoutSessionReferences } from '../SessionExcerpts.js';
 import { Bubble } from '../../primitives/Bubble.js';
@@ -34,6 +34,7 @@ export function UserMessageItem({ item, messageGroup, resourceContext }: Message
 }
 
 export function AssistantMessageItem({ item, messageGroup, resourceContext, foot }: MessageItemProps<Extract<Message, { type: 'assistant_message' }>>) {
+  if (blankAssistantMessage(item)) return null;
   return <MessageBubble item={item} messageGroup={messageGroup} resourceContext={resourceContext} foot={foot} />;
 }
 

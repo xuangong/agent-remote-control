@@ -43,6 +43,8 @@ export interface HandoffAdmissionState {
 export type InputSettlement = 'delivered' | 'not_delivered' | 'unknown';
 
 export interface SessionWireAgent {
+  /** The active turn has begun answering and has not moved on to a tool. */
+  isAnswering?(): boolean;
   handoffAdmissionState?(): HandoffAdmissionState;
   readonly agentId: string;
   runOperation?<T>(work: () => Promise<T>, beforeDispatch?: () => void, settingBeforeDispatch?: () => void): Promise<T>;

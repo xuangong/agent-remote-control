@@ -10,6 +10,10 @@ the repository root or the internal workspace package.
 Before any live change, require the [independent owner control and recovery drill](owner-release.md).
 Before any deployment or device update, [verify the merged and pushed commits on
 origin/main](owner-release.md#source-required-for-every-deployment-and-device-update).
+For a routine release or update requested by the owner, the assistant commits,
+merges, pushes and reads back `origin/main` without separate manual confirmation.
+Use `--yes` only when all external steps of that command are within scope.
+Escalate actual risk decisions to the owner.
 Keep rollout paused without a tested driver. Publication and Relay deployment
 are intermediate milestones. For ordinary releases update every eligible online Host in parallel,
 catch up offline Hosts on return and verify existing Codex sessions and Team

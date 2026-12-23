@@ -19,7 +19,7 @@ Write code, comments, and documentation in English. Respond to the user in Chine
 
 ## Mandatory release and recovery workflow
 
-Before every deployment or device update, merge all intended changes into `main`, run `pnpm postmerge`, push `main` with owner authorization and verify that the fetched `origin/main` contains the exact release and rollout commits. Never deploy or update from an unmerged branch or a local-only commit.
+Before every deployment or device update, merge all intended changes into `main`, run `pnpm postmerge`, push `main` and verify that the fetched `origin/main` contains the exact release and rollout commits. Never deploy or update from an unmerged branch or a local-only commit. A request for a routine release or update authorizes the assistant to handle the necessary commits, merge, push and remote verification without asking the owner to confirm each step. Escalate only actual risk decisions outside the approved scope.
 
 Follow [independent release control](docs/owner-release.md#start-here) for every Controller release and Relay deployment. **Full isolated acceptance requires both drills to pass.** Use only synthetic data in rehearsals. For a focused rehearsal run just the requested drill and report partial coverage.
 

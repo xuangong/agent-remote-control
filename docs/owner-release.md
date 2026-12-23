@@ -39,6 +39,12 @@ cannot establish either identity.
 
 ### Source required for every deployment and device update
 
+For a requested routine release or update, the assistant owns commits, merge,
+push and remote verification. No separate manual commit confirmation is needed.
+Ask the owner only when a real risk requires a decision, such as a launcher
+transition or an irreversible migration. Preserve all installation approvals
+and isolate uncertain operations without replay.
+
 Merge all intended runtime and operator changes into `main`. Follow the
 [merge procedure](../README.md#merging-into-main), including `pnpm postmerge`
 and an authorized ordinary push. Before deployment or updating any device,

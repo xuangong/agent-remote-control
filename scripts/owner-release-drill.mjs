@@ -16,7 +16,7 @@ test('owner survives executor death, lost configuration, uncertain writes and lo
   const root = mkdtempSync(join(tmpdir(), 'owner-drill-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const path = name => join(root, name);
-  const plan = { releaseId: 'drill', targetCommit: 'a'.repeat(40),
+  const plan = { risk: 'launcher', releaseId: 'drill', targetCommit: 'a'.repeat(40),
     hosts: [1, 2].map(i => ({ host: String(i).repeat(64), installation: String(i + 2).repeat(64),
       baselineCommit: 'b'.repeat(40), generation: i })) };
   writeFileSync(path('plan'), JSON.stringify(plan));
@@ -44,7 +44,7 @@ if (request.stage === 'recover') {
 console.log(JSON.stringify({ ...request, evidence, failureReason, outcome: 'applied' }));
 `, { mode: 0o700 });
   function run(command, expected = 0, discard = false) {
-    const result = spawnSync(process.execPath, [cli, command, root, path('plan')],
+    const result = spawnSync(process.execPath, [cli, command, root, ...(command === 'init' ? [path('plan')] : [])],
       { timeout: 3000, encoding: 'utf8', stdio: ['ignore', discard ? 'ignore' : 'pipe', 'pipe'] });
     assert.equal(result.status, expected, result.stderr);
     if (!discard) return JSON.parse(result.stdout);

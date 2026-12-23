@@ -95,6 +95,12 @@ test('mutually authenticated business channel, durable attempt reservation and f
     await listen();
     assert.equal((await probe()).failureReason, 'duplicate-observation');
     assert.equal(count, 4);
+    request.attemptId = randomUUID();
+    const guarded = structuredClone(plan);
+    request.independent = true;
+    assert.equal((await probe({ plan: guarded })).failureReason, 'wrong-target');
+    assert.equal((await probe()).failureReason, null);
+    assert.equal(count, 5);
   } finally {
     if (server?.listening) await new Promise(resolve => server.close(resolve));
     rmSync(root, { recursive: true, force: true });

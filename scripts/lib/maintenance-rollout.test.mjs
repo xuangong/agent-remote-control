@@ -181,3 +181,30 @@ test('actual owner cursor halts on a failed canary probe, reconciles on restart 
   assert.equal(await run(), 'complete');
   assert.equal(f.calls.length, 3);
 });
+
+test('an offline earlier installation does not block another ordinary update, but prevents fleet acceptance', async () => {
+  const f = fixture([2, 2]);
+  f.run = (stage, index) => maintenanceStage(f.plan, { ...f.request(stage, index), independent: true }, f.ports);
+  f.views[0].online = false;
+  assert.equal((await f.run('maintain', 1)).failureReason, null);
+  assert.equal((await f.run('verify', 1)).failureReason, null);
+  assert.equal((await f.run('final', 1)).failureReason, 'offline');
+  f.views[0].online = true;
+  assert.equal((await f.run('maintain', 0)).failureReason, null);
+  assert.equal((await f.run('final', 1)).failureReason, null);
+  assert.equal(f.calls.length, 2);
+});
+
+test('parallel business checks distinguish explicit failure from observation loss and respect driver risk', async () => {
+  const f = fixture();
+  const run = stage => maintenanceStage(f.plan, { ...f.request(stage), independent: true }, f.ports);
+  f.plan.risk = 'launcher';
+  assert.equal((await run('maintain')).failureReason, 'guarded-release');
+  assert.equal(f.calls.length, 0);
+  delete f.plan.risk;
+  assert.equal((await run('maintain')).failureReason, null);
+  for (const [reason, expected] of [['business-evidence-unavailable', 'business-unconfirmed'], ['failed-history', 'business-failed']]) {
+    f.ports.probe = request => ({ ...pass(request), failureReason: reason });
+    assert.equal((await run('verify')).failureReason, expected);
+  }
+});

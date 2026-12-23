@@ -3,12 +3,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { begin, createRelease, finish } from './lib/owner-release.mjs';
+import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createJournal, finishJournal, retryOffline, startJournal } from './lib/owner-fleet.mjs';
 
-function main([command, directory, plan]) {
+async function main([command, directory, plan]) {
   if (!directory || !['init', 'status', 'events', 'resume', 'stop', 'recover', 'rollback'].includes(command))
-    throw Error('Usage: node scripts/owner-release.mjs init|status|events|resume|stop|recover|rollback PRIVATE_DIRECTORY [PLAN]');
+    throw Error('Usage: node scripts/owner-release.mjs init|status|events|resume|stop|recover|rollback PRIVATE_DIRECTORY [PLAN|INDEX|OFFSET]');
   process.umask(0o077);
   const info = lstatSync(directory);
   if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077))
@@ -22,7 +23,7 @@ function main([command, directory, plan]) {
   db.exec('PRAGMA busy_timeout=3000');
   if (!readOnly) db.exec('PRAGMA synchronous=FULL');
   if (command === 'init') {
-    const state = createRelease(JSON.parse(readFileSync(plan, 'utf8')), fingerprint());
+    const state = createJournal(JSON.parse(readFileSync(plan, 'utf8')), fingerprint());
     db.exec('CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY CHECK(id=1), record TEXT NOT NULL)');
     db.prepare('INSERT INTO journal VALUES (1, ?)').run(JSON.stringify(state));
   }
@@ -41,21 +42,37 @@ function main([command, directory, plan]) {
     }
   }
   if (!readOnly && command !== 'init') {
-    let request = update(state => begin(state, command));
-    while (request) {
-      const current = read();
-      if (current.attemptId !== request.attemptId) throw Error('attempt stopped');
-      let receipt;
-      try {
-        if (fingerprint() === current.driverDigest) {
-          const result = spawnSync(driver, [], { cwd: resolve(directory), input: JSON.stringify(request),
-            encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 65536,
-            env: { PATH: '/usr/bin:/bin' } });
-          if (result.status === 0 && !result.error) receipt = JSON.parse(result.stdout);
+    if (plan !== undefined && !/^(0|[1-9][0-9]*)$/.test(plan)) throw Error('invalid installation index');
+    const requests = update(state => startJournal(state, command, plan === undefined ? undefined : Number(plan)));
+    async function run(request) {
+      while (request) {
+        const current = read();
+        const active = current.installations ?? [current];
+        if (!active.some(row => row.attemptId === request.attemptId)) throw Error('attempt stopped');
+        let receipt;
+        try {
+          if (fingerprint() === current.driverDigest) {
+            const output = await new Promise((resolveOutput, reject) => {
+              const child = execFile(driver, [], { cwd: resolve(directory), encoding: 'utf8',
+                timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 65536, env: { PATH: '/usr/bin:/bin' } },
+              (error, stdout) => error ? reject(error) : resolveOutput(stdout));
+              child.stdin.on('error', reject);
+              child.stdin.end(JSON.stringify(request));
+            });
+            receipt = JSON.parse(output);
+          }
+        } catch { /* Loss of the channel leaves the dispatched effect uncertain. */ }
+        const attempt = request.attemptId;
+        request = update(state => finishJournal(state, request, receipt));
+        if (!request && read().installations?.some(row => row.status === 'offline' && row.waitingFor === attempt)) {
+          await delay(15000);
+          request = update(state => retryOffline(state, attempt));
         }
-      } catch { /* Loss of the channel leaves the dispatched effect uncertain. */ }
-      request = update(state => finish(state, request, receipt));
+      }
     }
+    const results = await Promise.allSettled(requests.map(run));
+    const rejected = results.find(result => result.status === 'rejected');
+    if (rejected) throw rejected.reason;
   }
   const result = read();
   db.close();
@@ -71,7 +88,7 @@ function main([command, directory, plan]) {
   if (command !== 'status' && result.status === 'failed') process.exitCode = 1;
 }
 
-try { main(process.argv.slice(2)); }
+try { await main(process.argv.slice(2)); }
 catch (error) {
   console.error(error.message);
   process.exitCode = 1;

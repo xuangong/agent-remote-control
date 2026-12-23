@@ -9,11 +9,11 @@ the repository root or the internal workspace package.
 
 Before any live change, require the [independent owner control and recovery drill](owner-release.md).
 Keep rollout paused without a tested driver. Publication and Relay deployment
-are intermediate milestones. Advance one host at a time after existing Codex
-sessions and Team operations pass. Preserve queued work and original IDs.
+are intermediate milestones. For ordinary releases update every eligible online Host in parallel,
+catch up offline Hosts on return and verify existing Codex sessions and Team
+operations independently. Preserve queued work and original IDs.
 Pending delivery, acknowledgements or notification failures alone must never
-block upgrade or recovery. Isolate uncertain effects without replay. Stop
-expansion on failed business checks. Require final fleet verification for
+block upgrade or recovery. Isolate uncertain effects without replay. Isolate recovery to the failed installation. Require final fleet verification for
 operational completion.
 
 ## A self-contained package

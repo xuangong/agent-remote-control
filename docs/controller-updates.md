@@ -10,7 +10,7 @@ release cache and one-minute error cache. Concurrent checks share one discovery
 request. Automatic checks retain caching. While checking, the button is disabled;
 a failed check keeps the previous version visible and allows a manual retry.
 
-Hosts register their running Controller identity and update capability. Owners can confirm updates for their own Hosts; shared access never grants upgrade rights. Each Host updates independently when its platform, Node version and Relay protocol are compatible. Batch updates target eligible online Hosts; unsupported or offline Hosts never block the others. Frontend, Relay, Controller and native runtime do not need matching product versions. Legacy installations display a bootstrap instruction. Offline Hosts are reported as unavailable rather than silently queued indefinitely.
+Hosts register their running Controller identity and update capability. Owners can confirm updates for their own Hosts; shared access never grants upgrade rights. Each Host updates independently when its platform, Node version and Relay protocol are compatible. Website batch updates target eligible online Hosts; unsupported or offline Hosts never block the others. Frontend, Relay, Controller and native runtime do not need matching product versions. Legacy installations display a bootstrap instruction. The website reports offline Hosts as unavailable. The [independent owner executor](owner-release.md#ordinary-controller-updates) starts ordinary updates in parallel and catches up approved offline installations when they reconnect.
 
 A packaged stable launcher supervises the Controller process. Updates install into a new private directory, preserving the previous package, credentials, native configuration and installation ID. The launcher switches its child and commits the active package only after the new Controller registers. Failed startup rolls back; connection loss during upgrade is not itself proof of success. Docker requires the state directory to remain writable and persistent.
 
@@ -74,7 +74,7 @@ Releases are built on one macOS arm64 machine, so only macOS arm64 runs every ch
 - `pnpm test:setup` validates the shell installer, including fresh Linux installations with a simulated `uname`.
 - The package contains no native binaries and no package with an install script (`pnpm test:agent-remote-controller-package` checks both). Its JavaScript dependencies are bundled at build time, so every platform installs the same files. Koffi, the Copilot SDK's binding for running the CLI inside the process, is left out: the provider runs the CLI over stdio and never loads it.
 - On a Windows or Linux machine with a checkout, `pnpm test:platform:windows` or `pnpm test:platform:linux` runs the native profile from [native platform testing](platform-testing.md). Release notes state which platforms ran native tests for that release.
-- Updates stay owner-confirmed per Host and verify the package checksum. A Controller that fails to start rolls back to the previous package, which is kept. Update one Windows or Linux Host first and confirm its sessions work before updating the others.
+- Updates stay owner-confirmed per Host and verify the package checksum. A Controller that fails to start rolls back to the previous package, which is kept. Verify session behavior on each platform independently.
 
 ## Session protocol transitions
 

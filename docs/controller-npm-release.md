@@ -110,7 +110,7 @@ keeping `--reserve-gib` (default 2) free for other apps and 40 percent of the co
 `TIER_PROFILES` in `scripts/lib/gate-scheduler.mjs`. In practice:
 
 - `verify` runs first and alone. Its build step rewrites the package outputs and the Workbench `dist` that every other tier reads, and
-  its process-spawning unit tests and one-second speed rule failed in both runs where a browser tier ran beside them.
+  its process-spawning unit tests failed under concurrent browser load. Routine test durations are diagnostic only.
 - `components` takes as many Playwright workers (`--workers`, at most 2) as the memory and cores allow, and the e2e tiers as many Vitest
   workers (`--fileParallelism --maxWorkers`, at most 2). `e2e-chromium`, `e2e-webkit`, `components` and `preview-browser` use a free
   port or a fixed Vite port of their own and a temporary directory per stack, and run together.

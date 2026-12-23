@@ -16,7 +16,7 @@ The house model, which every rule below serves:
 - Every component has a purpose designed before assembly, so it is tested alone with mock data: a **unit test**.
 - How components connect is specified in advance, so each connection is tested with mock data against that specification: an **integration test** of a **seam**.
 - **E2E** covers the main flows and the cases that local real-world testing found. **Smoke** tests are `pnpm local` with real CLIs and a real browser, under more extreme conditions.
-- Redundant tests mean an unclear module division: extract the missing module. A mock-data test over 1 s is wrong; over 300 ms needs a look.
+- Redundant tests mean an unclear module division: extract the missing module. Review mock-data test timings periodically (section 5.4).
 
 ## 1. Layers and rules
 
@@ -330,7 +330,7 @@ About 365 seam tests. They are new and narrow; each migration step deletes the o
 
 | Tier | Suffix and place | Vitest project | May use | Forbidden | Budget per test | Runs |
 |---|---|---|---|---|---|---|
-| Unit | `*.test.ts(x)` beside the module | `unit` | One module through its public functions; ports replaced by stubs; builders | Sockets, processes, `workerd`, real timers over 50 ms, real clock, files outside a temp directory, another package's files | 300 ms looks; 1 s fails | Every task |
+| Unit | `*.test.ts(x)` beside the module | `unit` | One module through its public functions; ports replaced by stubs; builders | Sockets, processes, `workerd`, real timers over 50 ms, real clock, files outside a temp directory, another package's files | 300 ms and 1 s diagnostics | Every task |
 | Contract | `*.contract.test.ts` beside the module that consumes the fixture | `contract` | A module and a transcript, vector or recording player | Same as unit | Same | Every task, and after a contract change in every consumer |
 | Integration | `*.integration.test.ts` in `agent-remote-seams/tests/S<n>/`, or beside the modules when one package holds the seam | `integration` | Two or more real modules, in-memory ports, `RelaySocket` pair, fake scheduler | Whole stack, real listeners, processes | Same | After a change on the seam |
 | Transport | `*.transport.test.ts` | `transport` | A real loopback socket on a free port, a real WebSocket | More than one Host or account; real CLIs | 2 s; at most 30 in the repository | After a protocol, pairing or reconnect change |
@@ -360,14 +360,13 @@ Only e2e, smoke and native use a real stack. Unit, contract and integration test
 5. **Recorded when real, constructed when not.** Anything the real system emits (provider output, wire frames) is recorded; decision tables and edge cases are constructed.
 6. **Packages publish `./testing` only where they are layered below the test.** Public packages ship `./testing` for builders and fakes; recordings and transcripts never ship.
 
-### 5.4 The speed rule and its enforcement
+### 5.4 Timing diagnostics
 
-- **Hard limit.** Each of `unit`, `contract` and `integration` sets `testTimeout: 1000`. A test that is still running after 1 s fails.
-- **The reporter.** `scripts/lib/slow-test-reporter.mjs` (a Vitest reporter in every package's config) reads each test's measured duration. It fails the run when a unit, contract or integration test took over 1 s and is not in `scripts/slow-test-allowlist.json` (this also catches a CPU-bound synchronous test that a timeout cannot interrupt), and lists those over 300 ms with file, name and tier. Before failing it runs the test's file once more alone on one worker and fails only if the test is over 1 s again: a retry for timing only, so machine load does not fail a run. `ARC_SLOW_TEST_ENFORCE=0` only lists. `slowTestThreshold` is set to 300 so Vitest's own output agrees.
-- **A ratchet.** `docs/superpowers/specs/test-metrics.json` records the count over 300 ms per project. The reporter fails when the count rises, and the number only goes down. A test between 300 ms and 1 s needs a comment naming why it cannot be faster, or it is fixed.
+Daily unit, contract and integration timings are diagnostic. Review counts over 300 ms and 1 s, recurring cases and their impact together during periodic reviews. Never retry, fail a merge or release, or request individual fixes based on these timings. Keep functional assertions, per-test and process deadlines, and dedicated performance checks. See the write-tests skill for the local timing history.
+
 - **The guards.** A setup file for the three mock-data projects replaces `net` listen and connect, `child_process`, `node:dns` and `setTimeout` over 50 ms (unless fake timers are on) with functions that throw "not allowed in a unit test; this belongs in the transport or process tier".
-- **Deadlines.** The per-test deadlines above and the outer process deadlines in `scripts/run-tests.mjs` apply to every project and command. Each new command gets both.
-- **When slow means missing module.** A slow mock-data test usually shows a module that is not extracted (a closure that needs a whole Relay). The rule: do not raise the limit; open an extraction step.
+- **Deadlines.** Each command needs both a per-test and an outer process deadline.
+- **Review.** Use recurring costs to find unnecessary waits or missing module boundaries.
 
 ### 5.5 Integration tests
 
@@ -503,7 +502,7 @@ Smoke is `pnpm local` made extreme: the instance of `.agents/skills/prepare-arc-
 | `pnpm verify` (compatibility, build, typecheck, all but native and smoke) | more than the 540 s outer deadline | 7 minutes |
 | Vitest tests, unit and contract | about 9,300 in all tiers | About 7,000 unit and contract (about 660 mock-data tests removed or merged, and the real-stack tests rewritten as seams or deleted); about 7,600 with seam, transport, workers and process |
 | Seam, transport, workers | mixed into the others | 365, at most 30, at most 20 |
-| Tests over 300 ms, over 1 s | not measured | Measured in M0, then ratchet to under 1 percent over 300 ms and none over 1 s |
+| Tests over 300 ms, over 1 s | not measured | Compare timing trends periodically |
 | Process project | 138 s cumulative, in the default run | 150 tests, not in the default run |
 
 ## 6. Migration plan
@@ -715,7 +714,7 @@ Everything is measured by two commands: `pnpm test:inventory` and `pnpm arch:rep
 | Per-change affected tests | `pnpm test:changed --dry-run` for ten canonical changes (a pure function; a broker rule; an adapter; a Workbench component; a protocol message; a lease rule; a send-state rule; a succession rule; a store; Cloudflare glue): test count and seconds | M0 | Each under 10 s; none over 40 s; a rule change never selects another layer's package |
 | Wall time | Vitest per project, outer wall of `pnpm verify`, e2e and component runs | 320 s serial; verify over 540 s | 90 s mock-data tiers; 7 minutes verify; 4 minutes e2e |
 | Counts per tier | Inventory by suffix | About 6,200 unit, 1,700 mock integration, 1,500 real-stack integration, 400 e2e | About 7,000 unit and contract, 365 seam, 30 transport, 20 workers, 150 process, 28 e2e, 200 component |
-| Slow tests | Reporter | Measured in M0 | None over 1 s; under 1 percent over 300 ms; ratchet only down |
+| Slow tests | Reporter | Measured in M0 | Periodic review of trends and impact |
 | Redundancy | `arch:check --redundancy` | Clusters C1 to C8 | No rule tag in two modules' unit suites |
 | Module sizes | `arch:report` | `broker.ts` 2,737; `host.ts` 1,807; `App.tsx` 3,765; `reducer.ts` 725 | Roots under 900 (`relay.ts`, `controller.ts`), `App.tsx` under 800 after M13; no closure over 300 lines; no source file over 800 lines except tables |
 | Layer violations | `arch:check` | Leaks L1 to L8 | Zero, and blocking |

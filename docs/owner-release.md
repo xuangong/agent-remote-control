@@ -37,6 +37,24 @@ from the intended infrastructure. Match the full Host and installation
 identifiers against the approved inventory. Display names and machine names
 cannot establish either identity.
 
+### Source required for every deployment and device update
+
+Merge all intended runtime and operator changes into `main`. Follow the
+[merge procedure](../README.md#merging-into-main), including `pnpm postmerge`
+and an authorized ordinary push. Before deployment or updating any device,
+fetch the remote branch and verify each approved source commit, including the
+release commit after any version bump and the independent executor revision.
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor "$approved_commit" origin/main
+```
+
+Record the remote tip and the commits checked. Require a successful ancestry
+check for each. A local commit, a tag or a temporary gate branch alone cannot
+authorize deployment or updates. Keep the published artifact tied to its exact
+approved commit even when the operator tooling has advanced.
+
 ### Before any live change
 
 1. Confirm owner authorization for the exact scope. Keep the release operator,

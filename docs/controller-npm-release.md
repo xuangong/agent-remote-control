@@ -8,6 +8,8 @@ the repository root or the internal workspace package.
 ## Operational acceptance
 
 Before any live change, require the [independent owner control and recovery drill](owner-release.md).
+Before any deployment or device update, [verify the merged and pushed commits on
+origin/main](owner-release.md#source-required-for-every-deployment-and-device-update).
 Keep rollout paused without a tested driver. Publication and Relay deployment
 are intermediate milestones. For ordinary releases update every eligible online Host in parallel,
 catch up offline Hosts on return and verify existing Codex sessions and Team
@@ -157,7 +159,7 @@ the planned tiers, the parts it covers and the parts it left, the core cap it ra
 each tier's exit, time and log hash, and the machine with its Node and Playwright versions. A tier that never started fails the run, and the cut refuses a receipt
 that covers a part without a result for its tier.
 
-1. After step b, push the release commit to a branch (`git push origin HEAD:refs/heads/gate/controller-v<version>`), never to `main`.
+1. After step b, push the release commit to a branch (`git push origin HEAD:refs/heads/gate/controller-v<version>`) for testing only. After the gate passes, step d pushes the approved release commit to `main` before deployment.
 2. On the Linux Host, at exactly that commit: `pnpm gate:release --browsers chromium --workers components=8,e2e-chromium=16
    --max-cores 28`.
 3. On the Mac: `pnpm gate:release --browsers webkit`.

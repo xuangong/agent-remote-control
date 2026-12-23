@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { checkRelayReview, runReviewedRelayDeploy } from './reviewed-relay-deploy.mjs';
 import { initialDrainBinding } from '../../packages/agent-relay-cloudflare/scripts/initial-team-drain.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -316,4 +318,81 @@ test('Controller-only publication refuses changed release commits and conflictin
   h.facts.head = 'another';
   await assert.rejects(runRelease({ ...h.ctx, confirm: async () => true }, scoped), /commit/);
   assert.ok(!h.commands().some(command => command.startsWith('git push')));
+});
+
+function protectedRelay() {
+  const { h, plan, files, binding } = cutover();
+  const sha256 = value => createHash('sha256').update(value).digest('hex');
+  files.cutover = JSON.stringify(plan);
+  const review = { targetCommit: 'a'.repeat(40), recoveryCommit: 'b'.repeat(40), workerVersion: OLD,
+    planSHA256: sha256(files.cutover), bindingSHA256: sha256(binding) };
+  h.facts.head = h.facts.origin = review.targetCommit;
+  const recovery = harness({ repo: { head: review.recoveryCommit }, files: { ...files } });
+  const read = h.ctx.read;
+  h.ctx.read = argv => argv[1] === 'ls-remote' ? { status: 0, stdout: h.facts.origin + '\trefs/heads/main\n' } : read(argv);
+  const facts = { targetCommit: review.targetCommit, recoveryCommit: review.recoveryCommit, planSHA256: review.planSHA256,
+    active: [{ version: OLD, percentage: 100, bindingSHA256: review.bindingSHA256 }],
+    exclusive: true, inventoryVerified: true, recoveryVerified: true, reserved: true };
+  const attempts = [];
+  const reserve = ({ attemptId }) => {
+    attempts.push(attemptId);
+    return { attemptId, ...facts };
+  };
+  return { h, facts, recovery, review, files, attempts, reserve,
+    run: () => runReviewedRelayDeploy(h.ctx, recovery.ctx, review, reserve) };
+}
+
+test('offline Relay review checks both trees without fetching or exposing the plan', () => {
+  const { h, recovery, review } = protectedRelay();
+  assert.deepEqual(checkRelayReview(h.ctx, recovery.ctx, review), { count: 1, config: 'wrangler.journals-enabled.jsonc' });
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.fetches, []);
+  recovery.ctx.readText = () => '{}';
+  assert.throws(() => checkRelayReview(h.ctx, recovery.ctx, review), Refusal);
+});
+
+test('independent Relay deployment follows each approved commit without Controller release progress', async () => {
+  for (const commit of ['a'.repeat(40), 'd'.repeat(40)]) {
+    const { h, review, facts, run, attempts } = protectedRelay();
+    h.facts.head = h.facts.origin = facts.targetCommit = review.targetCommit = commit;
+    await run();
+    assert.equal(attempts.length, 1);
+    const writes = h.commands().filter(line => line.includes('wrangler deploy '));
+    assert.equal(writes.length, 1);
+    assert.match(writes[0], /--var AGENT_REMOTE_INITIAL_TEAM_DRAIN:v2:/);
+    assert.ok(h.commands().includes('git tag ' + h.state.relayTag + ' ' + commit));
+    assert.equal(h.state.deployed, NEW);
+    assert.equal(h.state.done, undefined);
+  }
+});
+
+test('independent Relay deployment stops before writes on missing or stale review and loss of protection', async () => {
+  for (const change of [
+    s => delete s.h.ctx.teamDrainPlan, s => s.h.ctx.directTeamDrain = true,
+    s => s.review.recoveryCommit = s.review.targetCommit, s => s.recovery.facts.dirty = 'dirty',
+    s => s.review.bindingSHA256 = '0'.repeat(64), s => s.review.workerVersion = NEW,
+    s => s.facts.active[0].percentage = 50, s => delete s.facts.active[0].bindingSHA256,
+    s => s.facts.active[0].version = NEW, s => s.facts.attemptId = 'old',
+    s => s.facts.exclusive = false, s => s.facts.inventoryVerified = false,
+    s => s.facts.recoveryVerified = false, s => s.facts.reserved = false,
+    s => s.facts.planSHA256 = '0'.repeat(64), s => s.facts.recoveryCommit = 'd'.repeat(40),
+  ]) {
+    const s = protectedRelay();
+    change(s);
+    await assert.rejects(s.run(), Refusal);
+    assert.ok(!s.h.commands().some(line => line.includes('wrangler deploy ') || line.startsWith('git push')));
+  }
+});
+
+test('a change during build stops independent dispatch before reservation', async () => {
+  for (const change of [
+    s => s.files.cutover += '\n', s => s.h.facts.origin = 'c'.repeat(40),
+    s => s.h.facts.head = 'c'.repeat(40), s => s.recovery.facts.head = 'c'.repeat(40),
+  ]) {
+    const s = protectedRelay();
+    s.h.ctx.exec = () => change(s);
+    await assert.rejects(s.run(), Refusal);
+    assert.deepEqual(s.attempts, []);
+    assert.ok(!s.h.commands().some(line => line.includes('wrangler deploy ')));
+  }
 });

@@ -70,6 +70,60 @@ cannot establish either identity.
    and ordered inventory before initializing the Host rollout. Do not launch
    parallel UI updates or issue manual writes alongside the driver.
 
+### Relay and website only on an already protected Worker
+
+Use the independent operator above. Keep the approved management checkout
+separate from the clean target and recovery trees. The management checkout
+can serve successive target revisions, including revisions predating this
+adapter. Review the tooling against each target. The ordinary CLI does not
+detect an existing live v2 binding from a post-transition Git tag. Running
+it without a plan can remove that binding.
+
+A reviewed owner driver can import `checkRelayReview` and
+`runReviewedRelayDeploy` from `scripts/lib/reviewed-relay-deploy.mjs`.
+The latter calls the same `runRelayDeploy` as `pnpm deploy:relay`, including
+confirmation, builds, readiness and Relay tag. It uses no Controller version,
+release checkpoint or Host journal. Do not run a second deploy command.
+
+1. Supply an independently approved object containing full Git SHA-1 strings
+   `targetCommit` and `recoveryCommit`, the single active Worker version UUID
+   `workerVersion`, and lowercase SHA-256 strings `planSHA256` (exact UTF-8
+   plan file including whitespace) and `bindingSHA256` (live v2 binding text
+   without a trailing newline). Refresh and review the complete inventory,
+   including alternate and offline writers, before approving each plan.
+2. Provide the command ports used by `scripts/release-controller.mjs` as a
+   plain object `ctx` rooted at the forward checkout with absolute
+   `teamDrainPlan`, isolated progress storage, private command output and
+   authenticated operator confirmation. Pin the account, origin, tools,
+   build inputs and environment. Keep plan contents and Wrangler arguments
+   private. Provide separate `read` and `readText` ports rooted at recovery.
+   Use `checkRelayReview(ctx, recovery, approval)` offline on both trusted
+   builds. It returns only writer count and config.
+3. Under independent exclusion call
+   `await runReviewedRelayDeploy(ctx, recovery, approval, reserve)`.
+   The synchronous owner port `reserve({review, attemptId})` runs immediately
+   before Wrangler writes. Recheck live identity, assets, storage bindings,
+   holds, full inventory, approved build hashes, active version and recovery
+   access under the lock. Refuse drift or an unresolved prior operation.
+   Durably reserve one dispatch in the external journal before returning
+   the following fields from verified facts. Never echo inputs as proof.
+
+```js
+{
+  attemptId, targetCommit, recoveryCommit, planSHA256,
+  active: [{ version, percentage: 100, bindingSHA256 }],
+  exclusive: true, inventoryVerified: true, recoveryVerified: true, reserved: true
+}
+```
+
+The adapter checks agreement and freshness of the attempt identifier.
+Only the independent driver can authenticate evidence, serialize operations
+and prevent replay. No production driver is bundled. Retain exclusion through
+readback of the tag, current Worker and binding, fresh diagnostics, public
+assets and views, original connection, acknowledged messages and preserved
+maintenance state. Reconcile any interruption before retrying. Use only the
+approved protected recovery build for reversal.
+
 ### Evidence for each installation
 
 Use fresh independent owner reads before dispatch and after reconnect. Keep

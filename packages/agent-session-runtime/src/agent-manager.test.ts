@@ -434,6 +434,32 @@ describe('AgentManager Timeline and Snapshot', () => {
     await manager.close();
   });
 
+  it('protects a live answer until its own turn starts more tool work', async () => {
+    const stream = new ManualProviderStream();
+    const manager = await AgentManager.attach({ agentId: 'a', provider: { providerId: 'codex', displayName: 'Codex' },
+      epoch: 'e', session: sessionFor(stream) });
+    try {
+      stream.push({ type: 'history_boundary' });
+      await manager.ready;
+      stream.push({ type: 'observation', sourceKey: 'start', occurredAt: 1, delivery: 'live',
+        event: { type: 'turn_started', provider: 'codex', turnId: 'a' } });
+      stream.push({ type: 'observation', sourceKey: 'reply', occurredAt: 2, delivery: 'live',
+        event: { type: 'timeline', provider: 'codex', item: { type: 'assistant_message', text: 'Checking' } } });
+      const tool = (turnId: string, status: 'running' | 'completed'): ProviderStreamItem => ({
+        type: 'observation', sourceKey: turnId + status, occurredAt: 3, delivery: 'live',
+        event: { type: 'timeline', provider: 'codex', turnId, item: { type: 'tool_call', name: 'read', callId: turnId + status,
+          status, error: null, detail: { type: 'other', description: 'Read' } } },
+      });
+      stream.push(tool('old', 'running'));
+      stream.push(tool('a', 'completed'));
+      await nextEventLoopTurn();
+      expect(manager.isAnswering()).toBe(true);
+      stream.push(tool('a', 'running'));
+      await nextEventLoopTurn();
+      expect(manager.isAnswering()).toBe(false);
+    } finally { await manager.close(); }
+  });
+
   it('records a canonical row before broadcast and keeps Timeline state out of Snapshot', async () => {
     const providerStream = new ManualProviderStream();
     const manager = await AgentManager.attach({

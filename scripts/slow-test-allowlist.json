@@ -1,5 +1,5 @@
 {
- "description": "Tests over 1 s in the unit, contract and integration tiers, each with the reason it is slow. An entry leaves when its test is fast; none is added without a reason and an owner step in the open items of the target architecture.",
+ "description": "Historical reasons for slow tests. The timing reporter does not consult this list.",
  "tests": [
   {
    "test": "packages/agent-relay-cloudflare/test/storage-incremental.test.ts > every commit of L stores exactly its complete encoding, and the caches agree with complete accounting",

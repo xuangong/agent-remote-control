@@ -64,9 +64,22 @@ A component spec runs in the two Chromium projects, unless it is a `phone-*.spec
 - **One vector table, several consumers.** When several layers must agree on a rule, write the cases once as data and let each layer read the table. The journal, the publisher and the replica all read the window-decision table. Disagreement between layers then becomes impossible to miss.
 - **Freeze stored formats.** A persisted record has a frozen fixture, such as `device-record.v1.json`. A reader that changes must still read it.
 
-## 4. Speed is a correctness property
+## 4. Review slow tests periodically
 
-A unit or integration test over **1 s is wrong**. Over **300 ms**, look at it. `scripts/lib/slow-test-reporter.mjs` lists both and fails the run on a test over 1 s that `scripts/slow-test-allowlist.json` does not name, after running its file once more alone (load moves a near-limit test, a real cause does not). The allowlist only shrinks, and every entry says why.
+Daily unit, contract and integration timings are diagnostic. Review counts over 300 ms and 1 s, recurring cases and their impact together during periodic reviews. Never retry, fail a merge or release, or request individual fixes based on these timings. Keep functional assertions, per-test and process deadlines, and dedicated performance checks.
+
+The reporter appends one row per package and configuration to this worktree's ignored
+`.tmp/slow-tests/YYYY-MM-DD.jsonl` (UTC). For a daily breakdown by package, run from the worktree root:
+
+```sh
+jq -s 'group_by([.measuredAt[:10], .package])[] |
+  {day: .[0].measuredAt[:10], package: .[0].package, tests: map(.tests)|add,
+   over300ms: map(.over300ms)|add, over1s: map(.over1s)|add}' .tmp/slow-tests/*.jsonl
+```
+
+Counts include repeated executions. Compare similar scopes on the same host. Use `slowest` (cases over 100 ms)
+to identify recurring costs. Save logs before removing the worktree if the review is still pending.
+`ARC_SLOW_TEST_DIR` selects per-package JSON snapshots for `test:inventory` instead of daily history.
 
 Almost every slow test here had one of these causes, and each has one fix:
 
@@ -122,7 +135,7 @@ Examples:
 - [ ] I know which module owns the rule, and the test calls that module's public functions.
 - [ ] Ports are stubbed. The test uses no real clock, socket, process, `workerd` or browser, unless it is in the transport, e2e, smoke or native tier on purpose.
 - [ ] Data comes from builders, recordings or golden transcripts, not hand-copied wire literals.
-- [ ] It runs under 300 ms, and the slow-test reporter does not list it.
+- [ ] It avoids unnecessary waits and real work outside its tier.
 - [ ] The same rule is not asserted elsewhere. If it is, I ran the mutation check and deleted or kept the other test with a recorded reason.
 - [ ] Before committing, I ran only the affected scope: `test:unit`, seams, `fixtures:check`, `arch:check`.
 

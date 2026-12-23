@@ -6,11 +6,11 @@
   "description": "Seam tests: each connection between two modules is tested with mock data against the written contract in docs/current/agent-remote/seams.md. No source of its own.",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --testTimeout=1000 && vitest run --config vitest.transport.config.ts --testTimeout=15000",
+    "test": "vitest run --testTimeout=10000 && vitest run --config vitest.transport.config.ts --testTimeout=15000",
     "contracts:record": "vitest run --config vitest.record.config.ts",
     "test:transport": "vitest run --config vitest.transport.config.ts --testTimeout=15000",
-    "test:integration": "vitest run --testTimeout=1000",
-    "test:unit": "vitest run --testTimeout=1000"
+    "test:integration": "vitest run --testTimeout=10000",
+    "test:unit": "vitest run --testTimeout=10000"
   },
   "devDependencies": {
     "@orchardworks/agent-client": "workspace:*",

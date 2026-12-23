@@ -182,6 +182,8 @@ export const timeline = {
   'timeline.delegated.label': "This session's sub-sessions and subagents",
   'timeline.delegated.subSessions': 'Sub-sessions',
   'timeline.delegated.subagents': 'Subagents',
+  'timeline.child.verifyingUsage': 'Awaiting usage verification · Retrying automatically',
+  'timeline.delegated.verifyingUsage': { one: '{count} sub-session awaiting usage verification', other: '{count} sub-sessions awaiting usage verification' },
   'timeline.delegated.subSessionsWorking': { one: '{count} sub-session working', other: '{count} sub-sessions working' },
   'timeline.delegated.subSessionsNeedYou': { one: '{count} sub-session needs you', other: '{count} sub-sessions need you' },
   'timeline.delegated.subSessionsRecent': { one: '{count} sub-session ended recently', other: '{count} sub-sessions ended recently' },

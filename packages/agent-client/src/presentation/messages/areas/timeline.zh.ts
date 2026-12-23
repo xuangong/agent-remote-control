@@ -182,6 +182,8 @@ export const timeline: AreaMessages<typeof english> = {
   'timeline.delegated.label': '这段会话的子会话和子代理',
   'timeline.delegated.subSessions': '子会话',
   'timeline.delegated.subagents': '子代理',
+  'timeline.child.verifyingUsage': '等待用量核验，自动重试',
+  'timeline.delegated.verifyingUsage': '{count} 个子会话等待用量核验',
   'timeline.delegated.subSessionsWorking': '{count} 个子会话在工作',
   'timeline.delegated.subSessionsNeedYou': '{count} 个子会话等你处理',
   'timeline.delegated.subSessionsRecent': '{count} 个子会话刚结束',

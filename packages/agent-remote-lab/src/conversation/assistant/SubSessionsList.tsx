@@ -30,6 +30,7 @@ export function SubSessionsList({ subSessions, now = Date.now() }: { subSessions
     state: subSessionActivity(item) }), now);
   const groups: Array<[string, TaskView[]]> = [
     [t('state.needsYou'), shown.filter(item => subSessionActivity(item) === 'needs_you')],
+    [t('timeline.child.verifyingUsage'), shown.filter(item => subSessionActivity(item) === 'verifying_usage')],
     [t('state.working'), shown.filter(item => subSessionActivity(item) === 'working')],
     [t('details.subSessionsIdle'), shown.filter(item => subSessionActivity(item) === 'idle')],
     [t('details.subSessionsEnded'), shown.filter(item => subSessionActivity(item) === 'ended')],

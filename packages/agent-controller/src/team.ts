@@ -16,7 +16,7 @@ import { botInstructions, executionInstructions } from './bot-instructions.js';
 import { collectPatch, prepareWorktree, removeWorktree, repositoryRoot, worktreePath } from './worktrees.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { RESTORE_DELIVERY_HOLD, readTeamPollDelta, nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
+import { USAGE_VERIFICATION_STEP, RESTORE_DELIVERY_HOLD, readTeamPollDelta, nativeNoticeKey, runningNativeChildren, COMMUNICATION_REPORT, isNativeSessionRef, joinTaskInputs, nativeSessionRefKey, parseTaskInputs, TASK_SUMMARY_LIMIT, TASK_TOLD_LIMIT, type AgentSnapshotPayload, type NativeSessionRef, type TaskGoal, isTeamSeat, isTeamHostCall, readTeam, sessionOperationAvailability, type Team, type TeamHostCall, type TeamMember, type TeamMessage, type TeamSeat } from '@orchardworks/agent-remote-protocol';
 import { READ_HELP, READ_PAGE_LIMIT, READ_PROPERTIES, ReadCursors, readCursorKey, readQuery, readSession, type FetchReadPage } from './session-reading.js';
 import { OperationCacheError, TeamRequestRefused, type AgentManagerEvent, type RemoteHostSessionLease, type SessionWireOperationExecutor } from '@orchardworks/agent-session-runtime';
 
@@ -367,7 +367,7 @@ export class TeamRuntime implements SessionRole {
       if (this.warned.has(record)) return;
       this.warned.add(record);
       const m = record.seat.member;
-      const currentStep = 'Worker paused for usage verification. Check native counters and usage-reconciliation.json. Retrying automatically.';
+      const currentStep = USAGE_VERIFICATION_STEP;
       console.warn(currentStep, record.seat.teamId, m.id);
       if (record.pendingUsageId) return; // The result already records the unresolved charge.
       void this.request({ action: 'sub_update', owner: { providerId: m.providerId, nativeSessionId: m.nativeSessionId! },

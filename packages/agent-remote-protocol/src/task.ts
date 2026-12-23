@@ -179,8 +179,15 @@ export function taskView(team: Team): TaskView {
  * What a sub-session is doing now, the one rule for every reader of a `TaskView`: the page's fold and its count, the bot's presence and halo, and
  * `get_sub_session_status` (`turn_in_flight` is `working`, `idle_for_ms` is given when `idle`). Queued and held by background work count as working.
  */
-export type SubSessionActivity = 'working' | 'needs_you' | 'idle' | 'ended';
-export const subSessionActivity = (view: Pick<TaskView, 'state'>): SubSessionActivity =>
+export type SubSessionActivity = 'verifying_usage' | 'working' | 'needs_you' | 'idle' | 'ended';
+
+/** The Controller's reserved step while it holds delivery for usage verification. Accept both forms with and without diagnostic guidance. */
+export const USAGE_VERIFICATION_STEP = 'Worker paused for usage verification. Check native counters and usage-reconciliation.json. Retrying automatically.';
+export const isUsageVerificationStep = (step: string | undefined) =>
+  step === USAGE_VERIFICATION_STEP || step === 'Worker paused for usage verification. Retrying automatically.';
+type ActivityView = Pick<TaskView, 'state' | 'currentStep'>;
+export const subSessionActivity = (view: ActivityView): SubSessionActivity =>
+  view.state === 'working' && isUsageVerificationStep(view.currentStep) ? 'verifying_usage' :
   view.state === 'working' || view.state === 'queued' ? 'working' : view.state === 'needs_input' ? 'needs_you' : view.state === 'idle' ? 'idle' : 'ended';
 
 /** What a reader knows now of a sub-session's own session from its Host: whether the Host is connected, the session's state and whether its runtime is resident. */
@@ -191,13 +198,13 @@ export interface SubSessionLive {
 }
 /**
  * A sub-session's activity read with what its Host says of its session now, which reaches readers within seconds while the Team's record follows the Controller's
- * team poll. A turn running or a request pending at the CLI wins at once. A sub-session the Team still shows working is not working once its session is quiet
+ * team poll. A usage hold takes precedence over stale runtime state until the worker reports presence again. A sub-session the Team still shows working is not working once its session is quiet
  * (idle, failed, closed) unless background work it started holds it (`held`), and not once its process is gone: its Host is away (past its grace) or its runtime
  * is not resident. A queued one has no session yet, and an ended one stays ended.
  */
-export function liveSubSessionActivity(view: Pick<TaskView, 'state'>, live: SubSessionLive | undefined, held = false): SubSessionActivity {
+export function liveSubSessionActivity(view: ActivityView, live: SubSessionLive | undefined, held = false): SubSessionActivity {
   const recorded = subSessionActivity(view);
-  if (!live || recorded === 'ended' || view.state === 'queued') return recorded;
+  if (!live || recorded === 'verifying_usage' || recorded === 'ended' || view.state === 'queued') return recorded;
   const hostAway = live.host === 'offline' || live.host === 'uninstalled';
   if (!hostAway && (live.state === 'running' || live.state === 'starting')) return 'working';
   if (!hostAway && live.state === 'waiting') return 'needs_you';

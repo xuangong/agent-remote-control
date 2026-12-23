@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { controllerNpm, installControllerRelease } from './controller-update.js';
 
 /**
- * The real npm installs a release package built the way `scripts/build-agent-host.mjs` builds one, with its dependencies bundled.
+ * Install a release package built the way `scripts/build-agent-host.mjs` builds one, with its dependencies bundled.
  * The registry fails every request and the npm cache is empty.
  */
 const exec = promisify(execFile);
@@ -25,8 +25,9 @@ async function releasePackage(root: string, options: { bundleDependency?: boolea
   const stage = join(root, 'package-stage');
   const write = async (path: string, content: string) => { await mkdir(join(stage, path, '..'), { recursive: true }); await writeFile(join(stage, path), content); };
   await write('package.json', JSON.stringify({ name: '@orchardworks/agent-remote-controller', version: '0.2.0', type: 'module',
-    dependencies: { 'release-dependency': '1.0.0' }, bundleDependencies: ['release-dependency'], files: ['dist', 'build-info.json'] }));
+    bin: { 'agent-remote-controller': 'dist/launcher.js' }, dependencies: { 'release-dependency': '1.0.0' }, bundleDependencies: ['release-dependency'], files: ['dist', 'build-info.json'] }));
   await write('build-info.json', JSON.stringify({ version: '0.2.0', revision, dirty: false }));
+  await write('dist/launcher.js', "#!/usr/bin/env node\nimport './cli.js';\n");
   await write('dist/cli.js', "import { version } from 'release-dependency';\nconsole.log(version);\n");
   if (options.bundleDependency !== false) {
     await write('node_modules/release-dependency/package.json', JSON.stringify({ name: 'release-dependency', version: '1.0.0', type: 'module', exports: './index.js' }));
@@ -63,22 +64,44 @@ it('installs a release without asking the registry anything (it fails every requ
   expect(registryRequests).toEqual([]);
 });
 
-it('reports the start check with the error the new Controller printed when a dependency is missing', { timeout: 60000 }, async () => {
+it('rejects missing dependencies during bundle validation or npm startup', { timeout: 60000 }, async () => {
   const root = await directory();
   const { bytes, release } = await releasePackage(root, { bundleDependency: false });
   await unreachableRegistry(root);
   const state = join(root, 'state');
   const failure = installControllerRelease(state, release, (async () => new Response(bytes)) as typeof fetch);
-  await expect(failure).rejects.toThrow(/^Controller update failed at start check: exit code 1\n[\s\S]*Cannot find package 'release-dependency'/);
+  await expect(failure).rejects.toThrow(process.platform === 'win32' ? /^Controller update failed at install:/ : /^Controller update failed at start check: exit code 1\n[\s\S]*Cannot find package 'release-dependency'/);
   await expect(stat(join(state, 'controller-updates/packages/0.2.0'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it("reports the install step with npm's own error", { timeout: 60000 }, async () => {
+it("reports corrupt downloads at the install step", { timeout: 60000 }, async () => {
   const root = await directory();
   const bytes = Buffer.from('not a package archive');
   await unreachableRegistry(root);
   const release = { protocolVersion: '1.8.0', version: '0.2.0', revision, asset: 'orchardworks-agent-remote-controller-0.2.0.tgz',
     sha256: createHash('sha256').update(bytes).digest('hex'), nodeMajor: 22, platforms: [`${process.platform}-${process.arch}`] };
   await expect(installControllerRelease(join(root, 'state'), release, (async () => new Response(bytes)) as typeof fetch))
-    .rejects.toThrow(/^Controller update failed at install: exit code \d+\n[\s\S]*npm error/);
+    .rejects.toThrow(process.platform === 'win32' ? /^Controller update failed at install: incorrect header/ : /^Controller update failed at install: exit code \d+\n[\s\S]*npm error/);
+});
+
+it('publishes a checked Windows bundle without npm and removes the stage after a failed identity check', { timeout: 60000 }, async () => {
+  const root = await directory();
+  const { bytes, release } = await releasePackage(root);
+  const requests = await unreachableRegistry(root);
+  const state = join(root, 'state with spaces');
+  const packages = join(state, 'controller-updates/packages');
+  const fetcher = (async () => new Response(bytes)) as typeof fetch;
+  await expect(installControllerRelease(state, { ...release, revision: 'c'.repeat(40) }, fetcher, false, 'win32'))
+    .rejects.toThrow(/failed at identity check/);
+  expect(await readdir(packages)).toEqual([]);
+  await installControllerRelease(state, release, fetcher, false, 'win32');
+  const installed = join(packages, release.version);
+  expect(await readdir(installed)).toEqual(['node_modules']);
+  const command = join(installed, 'node_modules/.bin/agent-remote-controller');
+  for (const suffix of ['', '.cmd', '.ps1']) expect((await stat(command + suffix)).size).toBeGreaterThan(0);
+  const { stdout } = process.platform === 'win32'
+    ? await exec(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${command}.cmd" --version"`], { windowsVerbatimArguments: true, timeout: 15000 })
+    : await exec(command, ['--version'], { timeout: 15000 });
+  expect(stdout.trim()).toBe(release.version);
+  expect(requests).toEqual([]);
 });

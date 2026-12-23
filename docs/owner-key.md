@@ -1,5 +1,7 @@
 # Persistent local owner verification
 
+New owner? [Create and back up a dedicated signer, then verify the first challenge](owner-first-use.md).
+
 The managed Controller reads `owner-public-key.spki` directly from the installation's existing
 `AGENT_HOST_STATE_DIR` at startup. Without an override the directory is
 `.agent-remote-control/agent-host` in the login user's home. The launchd job, systemd user unit,

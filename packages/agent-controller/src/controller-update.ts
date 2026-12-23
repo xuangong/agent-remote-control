@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { controllerAssetUrl, controllerReleases, describedFetch, networkFailure } from '@orchardworks/agent-relay-core';
 import { publicStatus, updateHistory, type Activation } from './controller-update-history.js';
+import { installWindowsBundle } from './controller-update-windows.js';
 import { publishControllerPackage } from './controller-package.js';
 const exec = promisify(execFile);
 export async function controllerIdentity(moduleUrl: string): Promise<ControllerIdentity | undefined> {
@@ -85,7 +86,7 @@ async function run(step: ControllerUpdateStep, args: string[], timeout: number):
   try { await exec(process.execPath, args, { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }); }
   catch (error) { throw new ControllerUpdateStepError(step, commandFailure(error, timeout), { cause: error }); }
 }
-export async function installControllerRelease(stateDir: string, release: ControllerRelease, fetcher: typeof fetch = fetch, clean = false): Promise<void> {
+export async function installControllerRelease(stateDir: string, release: ControllerRelease, fetcher: typeof fetch = fetch, clean = false, platform = process.platform): Promise<void> {
   const root = join(stateDir, 'controller-updates/packages'); await mkdir(root, { recursive: true, mode: 0o700 });
   const target = join(root, release.version + (clean ? '.reinstall' : ''));
   if (clean) await rm(target, { recursive: true, force: true });
@@ -109,10 +110,13 @@ export async function installControllerRelease(stateDir: string, release: Contro
       return Buffer.concat(chunks);
     });
     if (createHash('sha256').update(bytes).digest('hex') !== release.sha256) throw new ControllerUpdateStepError('checksum', 'Controller package checksum verification failed.');
-    const archive = join(stage, release.asset); await writeFile(archive, bytes, { mode: 0o600 });
-    const npm = await step('install', () => controllerNpm());
-    // The release package carries its dependencies, so npm only unpacks it and never asks a registry.
-    await run('install', [npm, 'install', '--prefix', stage, '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', archive], 240000);
+    const direct = platform === 'win32' && await step('install', () => installWindowsBundle(stage, bytes, release.version));
+    const archive = join(stage, release.asset);
+    if (!direct) {
+      await writeFile(archive, bytes, { mode: 0o600 });
+      const npm = await step('install', () => controllerNpm());
+      await run('install', [npm, 'install', '--prefix', stage, '--offline', '--no-update-notifier', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', archive], 240000);
+    }
     await step('install', () => removeUnusedClaudeRuntime(join(stage, 'node_modules')));
     const packageRoot = join(stage, 'node_modules/@orchardworks/agent-remote-controller');
     await step('identity check', async () => {
@@ -120,7 +124,7 @@ export async function installControllerRelease(stateDir: string, release: Contro
       if (info.version !== release.version || info.revision !== release.revision || info.dirty !== false) throw new Error('Installed Controller identity does not match the release.');
     });
     await run('start check', [join(packageRoot, 'dist/cli.js'), '--version'], 15000);
-    await step('publish', async () => { await rm(archive); await publishControllerPackage(stage, target); });
+    await step('publish', async () => { if (!direct) await rm(archive); await publishControllerPackage(stage, target); });
   } catch (error) {
     // Preserve the installation error if a lingering Windows handle also prevents cleanup.
     try { await rm(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* A retry uses a fresh staging directory. */ }

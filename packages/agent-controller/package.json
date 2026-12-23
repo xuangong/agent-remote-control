@@ -69,6 +69,7 @@
     "test:process": "vitest run --project process --testTimeout=10000 --maxWorkers=50%"
   },
   "dependencies": {
+    "@orchardworks/agent-platform": "workspace:*",
     "@orchardworks/agent-provider-claude": "workspace:*",
     "@orchardworks/agent-provider-codex": "workspace:*",
     "@orchardworks/agent-provider-copilot": "workspace:*",
@@ -78,16 +79,20 @@
     "@orchardworks/agent-relay-core": "workspace:*",
     "@orchardworks/agent-remote-journal": "workspace:*",
     "@orchardworks/agent-remote-protocol": "workspace:*",
-    "@orchardworks/agent-session-runtime": "workspace:*",
     "@orchardworks/agent-remote-tunnel": "workspace:*",
+    "@orchardworks/agent-session-runtime": "workspace:*",
+    "@orchardworks/agent-timeline": "workspace:*",
+    "cmd-shim": "^7.0.0",
     "qrcode": "1.5.4",
-    "ws": "^8.21.0",
-    "@orchardworks/agent-platform": "workspace:*",
-    "@orchardworks/agent-timeline": "workspace:*"
+    "semver": "^7.8.5",
+    "tar": "7.5.24",
+    "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@types/cmd-shim": "^5.0.2",
     "@types/node": "24.13.3",
     "@types/qrcode": "1.5.6",
+    "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.1",
     "jsqr": "1.4.0",
     "typescript": "5.9.3",

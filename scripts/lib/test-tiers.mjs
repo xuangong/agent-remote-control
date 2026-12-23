@@ -14,6 +14,9 @@ export function tierOf(file, project) {
 /** Tiers whose tests use real processes, browsers or CLIs; the speed rule for mock-data tests does not apply to them. */
 export const realStackTiers = new Set(['native', 'process', 'browser', 'transport', 'workers']);
 
+// Development runs the full suite on one worker by default. The release gate schedules multiple workers under its own ten-minute cap.
+export const flowDeadlineMs = env => (env.ARC_RELEASE_FLOWS === '1' ? 10 : 40) * 60_000;
+
 /** Counts per tier from measured tests `{ tier, durationMs }`: tests, over 300 ms and over 1 s. */
 export function countTiers(measured, warnMs = 300, failMs = 1000) {
   const tiers = {};

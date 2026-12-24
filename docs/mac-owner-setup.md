@@ -94,3 +94,81 @@ app, recovery after interruption and repeated verification after an app upgrade.
 selection, fingerprint display, loaded job detection, graceful stop, launchd recovery,
 status verification and reconnect against each version. Verify production account and
 browser trust separately. A build or mocked test cannot establish these results.
+
+## Distribution
+
+Run from the repository root on a Mac with Swift 6 and Apple Command Line Tools.
+The distribution entry point has no signing, upload or publication action. Work
+from a reviewed clean checkout. Use absolute paths. Build on the architecture
+you intend to ship and name the download accordingly.
+
+### Offline preflight
+
+Set `TEAM` and `PREFIX` to the public Team ID and App ID prefix from the approved
+Apple developer configuration. They can differ. No signing identity or credentials
+are needed for these checks.
+
+```sh
+tool=native/mac-owner/distribute.sh
+sh "$tool" preflight "$TEAM" "$PREFIX"
+```
+
+With no app path the command runs `build.sh` in a temporary directory. Expect
+**Distribution blocked** and a nonzero exit for its ad hoc build. A fourth argument
+selects an existing app. Preflight checks tools, bundle layout, displayed signature
+metadata, the actual entitlement values and the presence of profile and seal files.
+It never assesses trust, queries signing identities or contacts the notary service.
+Only the package step can produce the distribution ZIP.
+
+Run the fixture tests with `timeout 220 sh native/mac-owner/tests/distribution/check.sh`.
+They use synthetic metadata and an ad hoc build. No app is launched.
+
+### Release operator
+
+1. Register the explicit Mac App ID `org.orchardworks.arc.owner` and obtain its
+   Developer ID provisioning profile. Use a Developer ID Application identity on
+   the authorized signing Mac. Keep private keys and notarization credentials there.
+   Set `PROFILE` to the public provisioning profile path, `STAGE` to a new private
+   directory path, and `OUTPUT` to a new ZIP path outside the app.
+
+   ```sh
+   tool=native/mac-owner/distribute.sh
+   sh "$tool" prepare "$TEAM" "$PREFIX" "$PROFILE" "$STAGE"
+   app="$STAGE/ARC Owner Setup.app"
+   ```
+
+   Preparation builds the app, embeds the profile, checks its Mac distribution
+   scope, dates, team and App ID, and writes `OwnerSetup.entitlements` beside the
+   app. A profile can permit the prefix wildcard. The signed app must have exactly
+   one group equal to its complete App ID. Discard incomplete staging output after
+   any failure.
+
+2. In your approved signing process, sign the complete app using the generated
+   entitlements, hardened runtime and secure timestamp. The following operator
+   commands require separate signing and submission authority. `IDENTITY` names
+   the approved Developer ID Application identity. `NOTARY_PROFILE` names a
+   previously configured notary credentials profile. Stop on any failure.
+
+   ```sh
+   codesign --force --sign "$IDENTITY" --timestamp --options runtime \
+     --entitlements "$STAGE/OwnerSetup.entitlements" "$app"
+   sh "$tool" preflight "$TEAM" "$PREFIX" "$app"
+   ditto -c -k --keepParent "$app" "$STAGE/submission.zip"
+   xcrun notarytool submit "$STAGE/submission.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+   ```
+
+3. Confirm Apple's **Accepted** result for that submission. Staple the ticket to
+   the original signed app before creating the download.
+
+   ```sh
+   xcrun stapler staple "$app"
+   sh "$tool" package "$TEAM" "$PREFIX" "$app" "$OUTPUT"
+   ```
+
+   The package step checks the Apple Developer ID Application chain, exact bundle
+   and team, code seal, embedded profile and signing certificate, effective
+   entitlements, hardened runtime, timestamp, attached ticket and Gatekeeper
+   assessment. The system checks may need network access. The same checks run on
+   the extracted ZIP before the new output file is written. Record its printed
+   SHA-256. Never distribute the pre-stapling submission archive. Complete the
+   disposable-account checks above on the extracted download before publication.

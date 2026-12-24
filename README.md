@@ -179,7 +179,10 @@ release that needs newer Controllers, read the [protocol upgrade runbook](docs/p
 
 ## Install Controller
 
-See [trusted browsers](docs/account-owner-enrollment.md) for account-managed program selection and [Mac local owner setup](docs/mac-owner-setup.md) for enrollment-only builds and account support limits.
+[Trusted browsers](docs/account-owner-enrollment.md) can remember program selection and compatible official updates as separate permissions.
+For a personal Mac missing its local owner key, [ARC Owner Setup](docs/mac-owner-setup.md) guides registration, a controlled restart,
+a signed status check and version verification. Approve the first update on the website. A signed Mac download is pending.
+Release operators can [check and package the assistant](docs/mac-owner-setup.md#distribution).
 
 Run this on **each computer that runs agents**, not in the Relay container. Install Node.js 22+ with npm and at least one agent CLI, and
 sign in to that CLI locally. The Controller detects Codex, Claude Code, Copilot, OpenCode and pi installations (and DSH through its

@@ -18,6 +18,16 @@ Once an owner confirms an update, a verified installation activates immediately.
 
 The first installation of this launcher is manual for legacy Controllers. Updating the package manager installation later should continue to use the same state directory. Releases do not automatically publish to npm; npm publication remains a separate explicit workflow.
 
+## Checking an existing installation
+
+The Unix installer treats a missing owner key or unmanaged launcher as a blocked
+update. It recognizes the messages from 0.3.66 and 0.3.67 and the newer
+`update --check` response field `blocked` (`owner-key` or `launcher`). A normal check
+with no newer compatible release still succeeds. After requesting an update it
+checks the running version against the selected target. If the read fails or the
+old version is still running, inspect the current operation before retrying.
+A successful version check alone cannot prove a same-version reinstall.
+
 ## Automatic startup recovery
 
 The service manager starts the launcher, which runs the Controller as its child.

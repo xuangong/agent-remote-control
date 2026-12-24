@@ -101,17 +101,33 @@ prompt() {
 }
 # Delegate to the running Controller so runtime compatibility and restart
 # decisions use the actual Host, including its Node runtime inside Docker.
+# A queued or interrupted update can leave the old process serving requests.
+inspect_update() {
+  json_node -e '
+const c=JSON.parse(require("fs").readFileSync(0,"utf8"));
+if(typeof c.available!=="boolean"||typeof c.current!=="string"||!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(c.current)|| ((c.available||c.canClean)&&!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(c.version)))throw Error("Invalid update check");
+// Released Controllers through 0.3.67 report these blockers only as text.
+if(c.blocked || ["The persistent owner public key must match the running Controller before an update.",
+  "This Controller needs a published stable launcher before it can update."].includes(c.message)){
+  console.error(c.message||"Controller update is blocked.");process.exit(1);
+}
+console.log(c.available||c.canClean?c.version:"");
+console.log(c.available?`Update available: ${c.current} -> ${c.version}`:String(c.message||"No compatible newer release.").replace(/[\r\n]/g," "));
+console.log(c.available?"yes":"no"); console.log(c.canClean?"yes":"no"); console.log(c.current);
+'
+}
+apply_update() {
+  controller update --version "$target" --yes "$@" || fail 'The update was not confirmed. Inspect the current version and operation before retrying.'
+  controller update --check --version "$target" > "$stage/readback.json" || fail 'Cannot confirm the running version. Check the Controller before retrying.'
+  inspect_update < "$stage/readback.json" > "$stage/readback"
+  [ "$(sed -n '5p' "$stage/readback")" = "$target" ] && [ "$(sed -n '3p' "$stage/readback")" = no ] ||
+    fail "Controller $target is not confirmed running. Check update progress before retrying."
+}
 update_existing() {
   set -- update --check
   [ -z "$version" ] || set -- "$@" --version "$version"
   controller "$@" > "$stage/update.json" || fail 'Cannot check this installation. Start its Controller first. Older Controllers without the update command must be updated once through the website. Existing files were not changed.'
-  json_node -e '
-const c=JSON.parse(require("fs").readFileSync(0,"utf8"));
-if(typeof c.available!=="boolean"||typeof c.current!=="string"|| ((c.available||c.canClean)&&!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(c.version)))throw Error("Invalid update check");
-console.log(c.available||c.canClean?c.version:"");
-console.log(c.available?`Update available: ${c.current} -> ${c.version}`:(c.message||"No compatible newer release."));
-console.log(c.available?"yes":"no"); console.log(c.canClean?"yes":"no");
-' < "$stage/update.json" > "$stage/update-check"
+  inspect_update < "$stage/update.json" > "$stage/update-check"
   target=$(sed -n '1p' "$stage/update-check"); message=$(sed -n '2p' "$stage/update-check")
   available=$(sed -n '3p' "$stage/update-check"); can_clean=$(sed -n '4p' "$stage/update-check")
   printf '%s\n' "$message"
@@ -129,10 +145,10 @@ console.log(c.available?"yes":"no"); console.log(c.canClean?"yes":"no");
   case "$answer" in
     u|U|update|Update|y|Y|yes|YES)
       [ "$available" = yes ] || fail 'There is no newer compatible release. Choose Clean install to reinstall.'
-      controller update --version "$target" --yes ;;
+      apply_update ;;
     c|C|clean|'clean install'|'Clean install')
       [ "$can_clean" = yes ] || fail 'This launcher does not support clean install.'
-      controller update --version "$target" --yes --clean ;;
+      apply_update --clean ;;
     *) printf 'Installation not changed. Rerun interactively to approve an update, or use --yes.\n' ;;
   esac
 }

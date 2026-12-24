@@ -74,8 +74,8 @@ Deploy the updated Relay and website through their normal release process. For
 **0.3.66 and 0.3.67**, use the existing independently authorized installation and
 restart procedure in [owner release](owner-release.md) once, preserving the installation
 and approved public anchor. If the old updater lacks its required key, complete
-[independent first use](owner-first-use.md) or the approved local installation
-process first. Signing in cannot bootstrap that updater. Verify that the new Controller
+[independent first use](owner-first-use.md) or, once distributed, the
+[personal Mac assistant](mac-owner-setup.md) first. Signing in cannot bootstrap that updater. Verify that the new Controller
 has reconnected, then grant only **Allow compatible official updates** if that is
 all you need. The [Mac local utility](mac-owner-setup.md) is separate.
 

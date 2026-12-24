@@ -59,6 +59,12 @@ it('can check an upgrade across session protocol versions', async () => {
 it('reports a missing persistent key and refuses mutation before looking up a release', async () => {
   const f = fixture({ call: async () => ({ identity, ownerKeyReady: false }), release: async () => { throw new Error('unexpected lookup'); } });
   await runControllerUpdate(['--check'], f.deps);
-  expect(JSON.parse(f.output.join(''))).toMatchObject({ available: false, canClean: false });
+  expect(JSON.parse(f.output.join(''))).toMatchObject({ available: false, canClean: false, blocked: 'owner-key' });
   await expect(runControllerUpdate(['--version', '0.2.0', '--yes'], f.deps)).rejects.toThrow('persistent owner');
+});
+
+it('distinguishes an unmanaged launcher from a compatible install with no newer release', async () => {
+  const f = fixture({ call: async () => ({ identity: { ...identity, remoteUpdate: false } }) });
+  await runControllerUpdate(['--check'], f.deps);
+  expect(JSON.parse(f.output.join(''))).toMatchObject({ available: false, blocked: 'launcher' });
 });

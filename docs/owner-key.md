@@ -1,6 +1,6 @@
 # Persistent local owner verification
 
-See [Mac local owner setup](mac-owner-setup.md) for enrollment-only builds and account support limits.
+See [Mac local owner setup](mac-owner-setup.md) for the personal Mac enrollment and status verification assistant.
 
 New owner? [Create and back up a dedicated signer, then verify the first challenge](owner-first-use.md).
 

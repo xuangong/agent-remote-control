@@ -22,7 +22,7 @@ export async function runControllerUpdate(args: string[], options: {
   if (info.ownerKeyReady === false) {
     const message = 'The persistent owner public key must match the running Controller before an update.';
     if (!check) throw new Error(message);
-    options.print(JSON.stringify({ current: identity.version, available: false, canClean: false, message }) + '\n');
+    options.print(JSON.stringify({ current: identity.version, available: false, canClean: false, blocked: 'owner-key', message }) + '\n');
     return;
   }
   const release = await (options.release ?? (v => v ? controllerReleases.version(v) : controllerReleases.latest()))(version);
@@ -31,7 +31,7 @@ export async function runControllerUpdate(args: string[], options: {
   const canClean = info.cleanInstall === true && compatible && compareControllerVersions(release.version, identity.version) >= 0;
   const message = !identity.remoteUpdate ? 'This Controller needs a published stable launcher before it can update.' : available ? undefined : 'No compatible newer release for this Controller platform and Node runtime.';
   if (check) {
-    options.print(JSON.stringify({ current: identity.version, version: release?.version, available, canClean, message }) + '\n');
+    options.print(JSON.stringify({ current: identity.version, version: release?.version, available, canClean, ...(!identity.remoteUpdate ? { blocked: 'launcher' } : {}), message }) + '\n');
     return;
   }
   if (!(clean ? canClean : available) || !release) throw new Error(clean && !canClean ? 'Clean install is unavailable for this launcher or release.' : message);

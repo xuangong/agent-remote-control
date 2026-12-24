@@ -75,10 +75,10 @@ test('install only needs no key or service and supports a runtime state override
   await exec(join(f.commands,'agent-remote-controller'),['status'],{env:{...f.env,AGENT_HOST_STATE_DIR:join(f.root,'override')},timeout:5000});
   assert.equal((await f.events()).at(-1).state,join(f.root,'override'));
 });
-async function existingController(f, check) {
+async function existingController(f, check, running = check.version) {
   await mkdir(f.commands, {recursive:true});
   const path=join(f.commands,'agent-remote-controller');
-  await writeFile(path, `#!${process.execPath}\nconst fs=require('fs');const args=process.argv.slice(2);fs.appendFileSync(process.env.FIXTURE_EVENTS,JSON.stringify({kind:'update',args})+'\\n');\nif(args.includes('--check'))console.log(${JSON.stringify(JSON.stringify(check))});else if(args[0]==='update')console.log('Controller update completed.');else process.exit(1);\n`, {mode:0o755});
+  await writeFile(path, `#!${process.execPath}\nconst fs=require('fs');const args=process.argv.slice(2);fs.appendFileSync(process.env.FIXTURE_EVENTS,JSON.stringify({kind:'update',args})+'\\n');\nif(args.includes('--check'))console.log(fs.existsSync(process.env.FIXTURE_ROOT+'/applied')?${JSON.stringify(JSON.stringify({current:running,available:false}))}:${JSON.stringify(JSON.stringify(check))});else if(args[0]==='update'){fs.writeFileSync(process.env.FIXTURE_ROOT+'/applied','');console.log('Controller update completed.');}else process.exit(1);\n`, {mode:0o755});
   return path;
 }
 test('existing install checks updates without consuming a pairing key and never consents noninteractively',{timeout:30000},async t=>{
@@ -138,7 +138,7 @@ for(const answer of ['update','clean','cancel'])test(`terminal selection ${answe
   const f=await fixture(t);await existingController(f,{current:'1.0.0',version:'1.2.3',available:true,canClean:true});
   const output=await terminal(f,[['Choose Update / Clean install / Cancel',answer]]);
   assert.match(output,/Clean install/);
-  const calls=(await f.events()).filter(e=>e.kind==='update');assert.equal(calls.length,answer==='cancel'?1:2);
+  const calls=(await f.events()).filter(e=>e.kind==='update');assert.equal(calls.length,answer==='cancel'?1:3);
   if(answer!=='cancel')assert.equal(calls[1].args.includes('--clean'),answer==='clean');
 });
 test('first install terminal explains pairing and hides the pasted key',{timeout:30000},async t=>{
@@ -167,4 +167,27 @@ test('the complete script can be piped into sh with pairing input from a file',{
  });
  assert.match(result,/Host pipe-test is ready|uplink is registered/);
  assert.ok((await f.events()).some(e=>e.kind==='cli'&&['start','foreground'].includes(e.args[0])));
+});
+
+test('explicit updates report legacy and structured blockers without dispatching', {timeout:30000}, async t => {
+  for (const blocker of [
+    { message: 'The persistent owner public key must match the running Controller before an update.' },
+    { message: 'This Controller needs a published stable launcher before it can update.' },
+    { blocked: 'owner-key', message: 'Owner unavailable.' },
+  ]) {
+    const f = await fixture(t);
+    await existingController(f, { current: '0.3.67', available: false, canClean: false, ...blocker });
+    const r = await f.run(['--yes']);
+    assert.notEqual(r.code, 0); assert.ok(r.output.includes(blocker.message));
+    assert.equal((await f.events()).length, 1);
+  }
+});
+test('an updater returning zero with the previous version still running is unconfirmed', {timeout:30000}, async t => {
+  const f = await fixture(t);
+  await existingController(f, { current: '1.0.0', version, available: true }, '1.0.0');
+  const r = await f.run(['--yes']);
+  assert.notEqual(r.code, 0); assert.match(r.output, /not confirmed running/);
+  assert.deepEqual((await f.events()).map(e => e.args), [
+    ['update','--check'], ['update','--version',version,'--yes'], ['update','--check','--version',version],
+  ]);
 });

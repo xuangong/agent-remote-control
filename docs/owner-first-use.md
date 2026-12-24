@@ -1,6 +1,6 @@
 # First owner identity for Controller 0.3.66 and 0.3.67
 
-See [Mac local owner setup](mac-owner-setup.md) for enrollment-only builds and account support limits.
+See [Mac local owner setup](mac-owner-setup.md) for the personal Mac enrollment and status verification assistant.
 
 Only the owner performs these steps. Use an independent, offline Bash terminal with trusted
 input and display, an encrypted private volume and OpenSSL 3 (`openssl version` must report

@@ -56,14 +56,14 @@ final class Installation {
         else { throw SetupError.unsafeInstallation }
     }
 
-    private static func read(_ fd: Int32, _ name: String, limit: Int) throws -> String? {
+    private static func read(_ fd: Int32, _ name: String, limit: Int, privateFile: Bool = false) throws -> String? {
         let file = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if file < 0 && errno == ENOENT { return nil }
         guard file >= 0 else { throw SetupError.unsafeAnchor }
         defer { close(file) }
         var info = stat()
         guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_nlink == 1, info.st_size <= limit,
+              info.st_nlink == 1, info.st_size <= limit, !privateFile || info.st_mode & 0o077 == 0,
               (try? validate(file)) != nil else { throw SetupError.unsafeAnchor }
         var bytes = [UInt8](repeating: 0, count: limit + 1)
         let count = Darwin.read(file, &bytes, limit + 1)
@@ -81,6 +81,17 @@ final class Installation {
         guard current.id == id, fstat(directory, &before) == 0, fstat(current.directory, &now) == 0,
               before.st_dev == now.st_dev, before.st_ino == now.st_ino else { throw SetupError.unsafeInstallation }
         return try Self.read(directory, anchor, limit: 62)
+    }
+
+    func daemonRecord() throws -> Data {
+        _ = try existing()
+        guard let value = try Self.read(directory, "daemon.json", limit: 4096, privateFile: true)
+        else { throw LocalError.offline }
+        return Data(value.utf8)
+    }
+
+    var scope: String {
+        SHA256.hash(data: Data(path.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     private func publish(_ identity: Identity) throws {

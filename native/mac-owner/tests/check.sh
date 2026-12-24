@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P)
 mkdir -m 700 "$tmp/state"
-swiftc Enrollment.swift tests/main.swift -o "$tmp/check"
+swiftc Enrollment.swift Controller.swift LaunchAgent.swift tests/main.swift -o "$tmp/check"
 # macOS alarm bounds this single native scenario and each reader.
 bounded() { perl -e 'alarm 10; exec @ARGV or die $!' "$@"; }
 fingerprint=$(bounded "$tmp/check" "$tmp/state")

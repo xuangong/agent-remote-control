@@ -28,7 +28,7 @@ struct Keychain: OwnerStore {
         ]
     }
 
-    func read() throws -> Identity? {
+    private func load() throws -> Curve25519.Signing.PrivateKey? {
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
@@ -36,7 +36,16 @@ struct Keychain: OwnerStore {
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, var data = result as? Data else { throw SetupError.storage }
         defer { data.resetBytes(in: data.indices) }
-        return Identity(try Curve25519.Signing.PrivateKey(rawRepresentation: data))
+        return try Curve25519.Signing.PrivateKey(rawRepresentation: data)
+    }
+
+    func read() throws -> Identity? {
+        try load().map(Identity.init)
+    }
+
+    func signStatus(_ challenge: StatusChallenge) throws -> String {
+        guard installation == challenge.installation, let key = try load() else { throw SetupError.missingSigner }
+        return try challenge.sign(using: key)
     }
 
     func create() throws {

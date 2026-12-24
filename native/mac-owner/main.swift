@@ -4,7 +4,6 @@ import LocalAuthentication
 @MainActor
 @discardableResult
 func dialog(_ title: String, _ message: String, action: String? = nil) -> Bool {
-    NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.messageText = title
     alert.informativeText = message
@@ -21,9 +20,8 @@ func chooseInstallation() throws -> Installation? {
     let mode = NSAlert()
     mode.messageText = "ARC Owner Setup"
     mode.informativeText = """
-        Account-managed Mac? Controller 0.3.66 and 0.3.67 cannot verify your ARC account here. Close this app. Pairing, signing in or using a shared Host cannot authorize account enrollment.
+        Select the existing Controller on this Mac. Check the folder and installation ID before continuing. For Controller 0.3.66 or 0.3.67, local setup comes before browser trust.
 
-        For independent local setup only, choose the installation on this Mac.
         \(target?.path ?? "")
         """
     mode.addButton(withTitle: "Close")
@@ -52,19 +50,24 @@ func setup() async throws {
     defer { context.invalidate() }
     context.touchIDAuthenticationAllowableReuseDuration = 0
     let store = Keychain(installation: target.id, context: context)
-    let exists = try target.existing() != nil
+    let original = try target.existing()
+    let exists = original != nil
+    let initial = try LocalController(target)
+    let current = try initial.info()
+    guard current.identity.remoteUpdate, !current.busy else { throw LocalError.unavailable }
     let action = exists ? "Check local owner" : "Set up local owner"
     let details = exists
         ? "Compare the existing public key with this Mac’s Keychain. No key will be changed."
-        : "Create or resume a device-only software key in Keychain and register its public key. This app cannot sign commands or move the key to another Mac. Use separate offline setup if you need a portable signer."
+        : "Create or resume a device-only Keychain signer. Only its public key will be registered. You cannot move the signer to another Mac. Cancel if you have an independent signer."
     guard dialog(action + "?", """
         Installation \(target.id)
         \(target.path)
 
         \(details)
 
-        Local mode only. This does not bind an ARC account. Other software in this Mac account can change local files. For account-managed devices, cancel and wait for account enrollment support.
+        Running Controller \(current.identity.version). Other software under this Mac login can change local files. Browser trust requires separate approval after upgrading.
         """, action: action) else { return }
+    guard NSApp.isActive, try target.existing() == original else { throw SetupError.conflict }
     let reason = "\(action) for installation \(target.id)"
     context.localizedReason = reason
     do {
@@ -72,18 +75,96 @@ func setup() async throws {
     } catch let error as LAError where [.userCancel, .systemCancel, .appCancel].contains(error.code) {
         return
     }
+    guard NSApp.isActive, try target.existing() == original,
+          try LocalController(target).record == initial.record else { throw SetupError.conflict }
     let identity = try target.enroll(store: store) { current in
         guard exists == current else { throw SetupError.conflict }
         return true
     }
     guard let identity else { return }
-    dialog("Local owner verified on disk", """
-        Installation \(target.id)
-        SHA-256
-        \(identity.fingerprint)
+    guard try target.existing() == identity.line else { throw SetupError.conflict }
+    var controller = initial
+    if try !controller.info().ownerKeyReady {
+        guard (try? LaunchAgent.loaded(controller.record, target)) == true else {
+            dialog("Public key saved, restart required", """
+                Installation \(target.id)
+                \(target.path)
+                SHA-256 \(identity.fingerprint)
 
-        A new registration takes effect only after an approved Controller restart. Running status is unknown. This app cannot restart, sign commands or grant account access.
-        """)
+                A managed restart could not be verified. Have the owner restart this Controller through its original service, then reopen Setup. Keep the original files and recovery access.
+                """)
+            return
+        }
+        guard dialog("Restart Controller \(current.identity.version)?", """
+            Installation \(target.id)
+            \(target.path)
+            Public key SHA-256 \(identity.fingerprint)
+
+            Save your work first. This stops only this Controller so its login service can start it with the registered key. Active work may be interrupted. Continue only with a recovery route to this Mac.
+            """, action: "Restart Controller"), NSApp.isActive else { return }
+        try controller.requestRestart(identity: identity, supervised: LaunchAgent.loaded)
+        let previous = controller.record.pid
+        let deadline = ContinuousClock.now + .seconds(50)
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .seconds(1))
+            if let next = try? LocalController(target), next.record.pid != previous,
+               let state = try? next.info(), state.ownerKeyReady, state.identity == current.identity {
+                controller = next
+                break
+            }
+        }
+        guard controller.record.pid != previous else { throw LocalError.restartUnconfirmed }
+    }
+    let before = try controller.info()
+    guard before.identity == current.identity, !before.busy else { throw LocalError.unavailable }
+    let host = try controller.verifyStatus(identity: identity) { challenge in
+        guard dialog("Verify local ownership?", """
+            Installation \(target.id)
+            \(target.path)
+            Controller \(before.identity.version)
+            SHA-256 \(identity.fingerprint)
+
+            Sign one read-only team-status request to check the running Controller. No update or permission change is authorized.
+            Challenge \(challenge.nonce)
+            """, action: "Sign status check"), NSApp.isActive else { return nil }
+        guard try target.existing() == identity.line, try LocalController(target).record == controller.record else { throw SetupError.conflict }
+        return try store.signStatus(challenge)
+    }
+    guard let host else { return }
+    context.invalidate()
+    try readBack(target, host, identity, before)
+}
+
+@MainActor
+func readBack(_ target: Installation, _ host: String, _ identity: Identity, _ before: ControllerInfo) throws {
+    let reference = "Host " + host + "\nInstallation " + target.id + "\n" + target.path
+    var summary = "Local signature accepted. Running Controller " + before.identity.version + "."
+    while dialog("Check the first update", """
+        \(reference)
+        \(summary)
+
+        In your signed-in ARC website, open Settings → Computers → this Host → Maintenance → Controller updates. Review the official target version and approve it there once. After reconnecting, check the running version here. If already updated, continue to Security → Trusted devices.
+        """, action: "Check running version") {
+        guard try target.existing() == identity.line else { throw SetupError.conflict }
+        guard let next = try? LocalController(target), let info = try? next.info() else {
+            summary = "Controller unavailable. Wait for reconnect or restore the original service. Do not repeat the update."
+            continue
+        }
+        guard info.ownerKeyReady else { throw LocalError.unavailable }
+        if info.confirmed(after: before) {
+            dialog("Newer Controller running", """
+                \(reference)
+                Running \(info.identity.version)
+                Revision \(info.identity.revision)
+
+                Compare this version with the one you approved. Once the Controller supports browser trust, choose Allow compatible official updates in Settings → Account and about → Security → Trusted devices and match the code on this Mac.
+                """)
+            return
+        }
+        summary = "Running " + info.identity.version + ". " + (info.status.phase == "failed" ?
+            "Update failed. Check recovery and the previous version before retrying." :
+            "No newer completed update verified here. Check the original update before trying again.")
+    }
 }
 
 NSApplication.shared.setActivationPolicy(.regular)
@@ -91,6 +172,10 @@ Task { @MainActor in
     NSApp.activate(ignoringOtherApps: true)
     do {
         try await setup()
+    } catch LocalError.restartUnconfirmed {
+        dialog("Restart not confirmed", "Check the original service on this Mac and reopen Setup after it reconnects. Do not repeat the restart or remove the key.")
+    } catch is LocalError {
+        dialog("Controller not verified", "Check the original Controller, its launcher and update progress. Restore the approved installation and reopen Setup. No update was requested by this app.")
     } catch SetupError.unsafeInstallation {
         dialog("Check the installation", "Use the original private Controller folder with a valid installation-id. Links and shared writable folders are unsupported.")
     } catch SetupError.missingSigner {

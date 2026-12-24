@@ -74,3 +74,42 @@ rejects {
     }
 }
 print(result!.fingerprint)
+
+// The only local signature is a status read for the exact installation and UUID challenge.
+let nonce = UUID().uuidString.lowercased()
+let challenge = try StatusChallenge(installation: id, nonce: nonce, identity: original)
+let signature = try challenge.sign(using: store.key!)
+let signed = Data(base64Encoded: signature)!
+func accepts(_ name: String, _ installation: String, _ token: String) -> Bool {
+    let line = #"["arc-local-host-v1","\#(installation)","\#(token)",{"command":"\#(name)"}]"#
+    return store.key!.publicKey.isValidSignature(signed, for: Data(line.utf8))
+}
+precondition(accepts("team-status", id, nonce))
+precondition(!accepts("controller-update", id, nonce))
+precondition(!accepts("team-status", UUID().uuidString, nonce))
+precondition(!accepts("team-status", id, UUID().uuidString))
+rejects { _ = try challenge.sign(using: second.key!) }
+rejects { _ = try StatusChallenge(installation: id, nonce: nonce + "\n", identity: original) }
+rejects { _ = try StatusChallenge(installation: "other", nonce: nonce, identity: original) }
+let label = "org.agent-remote-control." + installation.scope
+func job(_ state: String, _ keepAlive: Bool) throws -> Bool {
+    let data = try PropertyListSerialization.data(fromPropertyList: [
+        "Label": label, "ProgramArguments": ["/test/node", "/test/launcher.js", "_serve"], "KeepAlive": keepAlive,
+        "EnvironmentVariables": ["AGENT_HOST_STATE_DIR": state, "AGENT_HOST_LAUNCHD": "1"]
+    ], format: .xml, options: 0)
+    return try LaunchAgent.matches(plist: data, installation: installation, label: label)
+}
+let expectedJob = try job(path, true)
+let wrongJob = try job(path + "-other", true)
+let unmanaged = try job(path, false)
+precondition(expectedJob && !wrongJob && !unmanaged)
+func info(_ version: String, _ phase: String, _ operation: String, reported: String? = nil) -> ControllerInfo {
+    ControllerInfo(identity: .init(version: version, revision: String(repeating: "b", count: 40), remoteUpdate: true),
+                   ownerKeyReady: true, status: .init(phase: phase, version: reported ?? version, operationId: operation))
+}
+let previous = info("0.3.67", "succeeded", "previous")
+precondition(info("0.3.100", "succeeded", "next").confirmed(after: previous))
+precondition(!info("0.3.68", "waiting", "next").confirmed(after: previous))
+precondition(!info("0.3.68", "succeeded", "previous").confirmed(after: previous))
+precondition(!info("0.3.68", "succeeded", "next", reported: "0.3.69").confirmed(after: previous))
+precondition(!info("0.3.67", "failed", "next").confirmed(after: previous))

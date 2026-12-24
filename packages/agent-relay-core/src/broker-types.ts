@@ -136,6 +136,8 @@ export interface RemoteHostBrokerState {
   creations: Array<[string, { fingerprint: string; agentId: string }]>;
 }
 export interface HostBrokerOptions {
+  /** Independent Ed25519 recovery authority (base64 SPKI), disabled by default. */
+  updateRecoveryKey?: string;
   /** A temporary installation guard while a reviewed Team hold is being rolled out. */
   teamRegistration?: (hostId: string, installationId: string) => 'selected' | 'conflict' | undefined;
   /** Hosted authentication capability; never enables standalone Gateway access. */

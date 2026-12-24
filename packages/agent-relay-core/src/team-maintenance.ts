@@ -1,6 +1,6 @@
 /** Owner-controlled admission of Team work. Only the owner can attest to local drain. */
 import { createHash } from 'node:crypto';
-import { MISSING_MAIN_REPORT, routineRunChain } from '@orchardworks/agent-remote-protocol';
+import { compareControllerVersions, MISSING_MAIN_REPORT, routineRunChain } from '@orchardworks/agent-remote-protocol';
 import { goalChainId } from './chains.js';
 import type { BrokerState } from './broker-state.js';
 import { BrokerError } from './broker-types.js';
@@ -16,11 +16,38 @@ export interface TeamHold {
   source?: string;
   approval?: UpdateApproval;
   refusedUpdate?: Required<UpdateApproval> & { code: 'owner_key_required' };
+  isolatedUpdate?: {
+    outcome: 'unknown'; generation: number; source: Required<UpdateApproval>; original: Required<UpdateApproval>;
+    replacement: Required<UpdateApproval>; sha256: string; evidence: string;
+  };
   pendingUpdate?: Required<UpdateApproval>;
   completedUpdate?: Required<UpdateApproval>;
 }
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const revision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+function validIsolation(hold: TeamHold) {
+  const record = hold.isolatedUpdate;
+  if (record === undefined) return true;
+  if (!record || record.outcome !== 'unknown' || !Number.isSafeInteger(record.generation)
+    || record.generation < 5 || record.generation >= hold.generation
+    || !hash(record.evidence) || !hash(record.sha256)) return false;
+  const { source, original, replacement } = record;
+  if (!validApproval(source) || !source.operation || source.version !== '0.3.66'
+    || !validApproval(original) || !original.operation || original.version !== '0.3.67'
+    || !validApproval(replacement) || !replacement.operation || original.installation !== replacement.installation
+    || source.installation !== original.installation || source.operation.requestedAt >= original.operation.requestedAt
+    || compareControllerVersions(replacement.version, '0.3.69') < 0 || replacement.operation.requestedAt <= original.operation.requestedAt
+    || new Set([source.revision, original.revision, replacement.revision]).size !== 3
+    || new Set([source.operation.id, original.operation.id, replacement.operation.id]).size !== 3
+    || [hold.pendingUpdate, hold.completedUpdate].some(row => row?.operation?.id === original.operation.id)) return false;
+  const same = (row: TeamHold['pendingUpdate'], expected: Required<UpdateApproval>) =>
+    row?.installation === expected.installation && row.version === expected.version && row.revision === expected.revision
+    && row.operation?.id === expected.operation.id && row.operation.requestedAt === expected.operation.requestedAt;
+  if (hold.generation === record.generation + 1)
+    return hold.revision === source.revision && same(hold.completedUpdate, source) && same(hold.pendingUpdate, replacement);
+  if (hold.generation === record.generation + 2) return hold.phase === 'open' && !hold.pendingUpdate && same(hold.completedUpdate, replacement);
+  return hold.pendingUpdate?.operation?.id !== replacement.operation.id;
+}
 export function validTeamHolds(value: unknown): value is TeamHold[] {
   return Array.isArray(value) && value.length <= 128 && value.every(item => item && typeof item.hostId === 'string'
     && /^[a-zA-Z0-9_-]{1,128}$/.test(item.hostId) && Number.isSafeInteger(item.generation) && item.generation > 0
@@ -32,6 +59,7 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
       && item.refusedUpdate.code === 'owner_key_required' && !item.approval && item.generation >= 4
       && (item.phase === 'open' && item.revision && item.revision !== item.refusedUpdate.revision
         || item.phase === 'drain' && !item.revision && !item.seats && item.generation === 4)))
+    && validIsolation(item)
     && (item.pendingUpdate === undefined || (validApproval(item.pendingUpdate) && item.pendingUpdate.operation
       && item.phase === 'open' && item.generation >= 3 && item.revision && item.revision !== item.pendingUpdate.revision))
     && (item.completedUpdate === undefined || (validApproval(item.completedUpdate) && item.completedUpdate.operation
@@ -107,6 +135,7 @@ export function inventory(state: BrokerState, hostId: string) {
   return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
     ...(hold?.approval ? { approval: hold.approval } : {}),
     ...(hold?.refusedUpdate ? { refusedUpdate: hold.refusedUpdate } : {}),
+    ...(hold?.isolatedUpdate ? { isolatedUpdate: hold.isolatedUpdate } : {}),
     ...(hold?.pendingUpdate ? { pendingUpdate: hold.pendingUpdate } : {}),
     ...(hold?.completedUpdate ? { completedUpdate: hold.completedUpdate } : {}),
     fenced: fenced(state, hostId), seats };
@@ -122,6 +151,11 @@ export async function changeHold(state: BrokerState, hostId: string, input: unkn
     if (!host || generation !== current.generation) throw conflict();
     if (current.approval && action !== 'revoke_update' && action !== 'fence') throw conflict();
     const next: TeamHold = { hostId, generation: current.generation + 1, phase: 'drain', revision: current.revision };
+    if (current.isolatedUpdate) {
+      if (current.generation === current.isolatedUpdate.generation + 1) throw conflict();
+      next.isolatedUpdate = current.isolatedUpdate;
+    }
+    if (current.pendingUpdate?.version === '0.3.67' && current.completedUpdate?.version === '0.3.66') throw conflict();
     if (action === 'revoke_update' && current.pendingUpdate) {
       const { operationId } = input as Record<string, unknown>;
       if (current.fenced || !host.ready || operationId !== current.pendingUpdate.operation.id

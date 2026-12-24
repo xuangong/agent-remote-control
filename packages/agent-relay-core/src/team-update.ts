@@ -40,6 +40,8 @@ function save(state: BrokerState, draft: ReturnType<BrokerState['snapshot']>, ne
 export async function bindUpdate(state: BrokerState, host: Host, target: ControllerRelease, id: string, now: () => number) {
   const current = state.teamHolds.find(item => item.hostId === host.id);
   const pinned = current?.phase === 'open' && !!current.revision;
+  if (current?.isolatedUpdate && [current.isolatedUpdate.original.operation.id, current.isolatedUpdate.replacement.operation.id].includes(id))
+    throw new BrokerError(409, 'maintenance_conflict', 'Recovery operations cannot be reused.');
   if (!current?.approval && !pinned) return current;
   const generation = host.generation;
   return state.commit<TeamHold>(draft => {
@@ -120,6 +122,7 @@ export function createUpdateObserver(state: BrokerState, status: (host: Host) =>
       await state.commit(draft => {
         if (!current()) return { value: undefined, unchanged: true, publish() {} };
         return save(state, draft, { hostId: host.id, generation: hold.generation + 1, phase: 'open',
+          ...(hold.isolatedUpdate ? { isolatedUpdate: hold.isolatedUpdate } : {}),
           revision: approval.revision, completedUpdate: { ...approval, operation } });
       });
     } finally {

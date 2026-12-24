@@ -44,6 +44,14 @@ function binding(plan, row) {
   return { target, operationId, finalGeneration: generation + (generation === 1 ? 3 : 2) };
 }
 
+// An isolated replacement enters the same generation and receipt checks as an ordinary plan.
+export function recoveryOperation(plan, row) {
+  requireThat(typeof plan.releaseId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(plan.releaseId)
+    && plan.hosts.length === 1 && plan.hosts[0] === row && row.acceptInterruption === true, 'bad-recovery-plan');
+  progress(row.progress);
+  return binding(plan, row).operationId;
+}
+
 function checkIdentity(row, view) {
   requireThat(same({ host: row.host, installation: row.installation }, view), 'registration-changed');
   requireThat(view.online === true, 'offline');

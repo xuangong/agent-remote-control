@@ -24,6 +24,7 @@ export interface RelayEnvironment extends HostedAuthEnvironment, PushEnvironment
   JOURNALS?: DurableObjectNamespace;
   /** Set to `1` to keep Host session journals in the journal partitions; otherwise no Controller is granted journals. */
   AGENT_REMOTE_JOURNALS?: string;
+  AGENT_REMOTE_UPDATE_RECOVERY_SPKI?: string;
   AGENT_REMOTE_INITIAL_TEAM_DRAIN?: string;
 }
 
@@ -75,7 +76,7 @@ export class RelayObject {
     const journalService = partitions && createPartitionJournals({ partition: hostId => partitions.getByName(hostId) as unknown as JournalPartitionApi });
     const push = pushFromEnvironment(this.env, auth.origin);
     if (push.problem) console.error(`Configuration error: ${push.problem}`);
-    this.core = createHostedRelay({ ...auth, teamRegistration, hostLiveness: this.hostLiveness(), ...(journalService ? { journalService } : {}), ...(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS ? { authorityOutageGraceMs: Number(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS) } : {}), previewOrigin: this.env.AGENT_REMOTE_PREVIEW_URL, previewDomain: this.env.AGENT_REMOTE_PREVIEW_DOMAIN, storage, successionEnrollment: true, diagnosticStorage: new SqliteDiagnosticStore(this.context.storage, auth),
+    this.core = createHostedRelay({ ...auth, teamRegistration, updateRecoveryKey: this.env.AGENT_REMOTE_UPDATE_RECOVERY_SPKI, hostLiveness: this.hostLiveness(), ...(journalService ? { journalService } : {}), ...(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS ? { authorityOutageGraceMs: Number(this.env.AGENT_REMOTE_AUTHORITY_OUTAGE_GRACE_MS) } : {}), previewOrigin: this.env.AGENT_REMOTE_PREVIEW_URL, previewDomain: this.env.AGENT_REMOTE_PREVIEW_DOMAIN, storage, successionEnrollment: true, diagnosticStorage: new SqliteDiagnosticStore(this.context.storage, auth),
       attachments: namespace => new PortableAttachmentStore(new SqliteAttachmentStorage(this.context.storage, createHmac('sha256', auth.secret).update(JSON.stringify([auth.origin, auth.issuer, namespace])).digest('hex'))),
       successionEncodingCosts: hostedRecordEncodingCosts(auth, verification('capacity')), onStateCommit: metrics => { log!.commit(metrics); this.costs.commit(metrics); },
       diagnosticContext: { runtimeInstanceId: this.runtimeInstanceId, workerVersionId: this.env.CF_VERSION_METADATA?.id, startReason }, scheduler, clientAddress: request => request.headers.get('cf-connecting-ip') ?? 'unknown',

@@ -1,3 +1,5 @@
+import { compareControllerVersions, controllerUpdateTarget, isControllerRelease, PROTOCOL_VERSION, type DeviceOperation } from '@orchardworks/agent-remote-protocol';
+import { bindUpdate } from './team-update.js';
 import type { HookCall } from './routines.js';
 import { endedWorkSession, workParentOf } from './sub-session-registry.js';
 import { createTeamService } from './team-service.js';
@@ -286,14 +288,28 @@ export function createHostBroker(options: HostBrokerOptions) {
       if (!accountBacked || !options.ownerSubject || !owner(subject)) return [];
       return [...brokerState.hosts.values()].map(host => ({
         hostId: host.id, installationId: host.installationId, name: host.customName ?? host.name,
+        persistent: !!host.persistentTrust, updates: !!host.persistentTrust && !!host.controller?.remoteUpdate,
         connectionId: host.ready && host.trustedDevice && host.providerExecutables ? host.connectionId : undefined,
       }));
     },
-    async deviceOperation(subject: string, hostId: string, connectionId: string, ticket: string) {
+    async deviceOperation({ subject, grant: { hostId }, action, connectionId }: DeviceOperation, ticket: string) {
       requireOwner(subject);
       const host = requireHost(hostId);
       if (!accountBacked || !options.ownerSubject || !host.trustedDevice || !host.providerExecutables || host.connectionId !== connectionId)
         throw new Error('Device registration changed.');
+      if (action !== 'enroll' && 'operationId' in action) {
+        const generation = host.generation;
+        const hold = brokerState.teamHolds.find(item => item.hostId === hostId);
+        const release = await (options.controllerReleases ?? controllerReleases).latest({ refresh: true });
+        requireOwner(subject);
+        if (!host.persistentTrust || !host.controller?.remoteUpdate || requireHost(hostId) !== host || host.generation !== generation ||
+          brokerState.teamHolds.find(item => item.hostId === hostId) !== hold || !isControllerRelease(release) ||
+          release.protocolVersion !== PROTOCOL_VERSION || controllerUpdateTarget(release, host.controller) !== release ||
+          compareControllerVersions(release.version, host.controller.version) <= 0 || release.version !== action.version ||
+          release.revision !== action.revision || release.sha256 !== action.sha256) throw new Error('Refresh the Controller release.');
+        await bindUpdate(brokerState, host, release, action.operationId, now);
+        if (requireHost(hostId) !== host || host.generation !== generation) throw new Error('Host changed.');
+      }
       return rpc(host, 'POST', '/remote/trusted-device', undefined, JSON.stringify({ ticket }));
     },
     async markGatewayKeyRequested(value: string): Promise<boolean> {

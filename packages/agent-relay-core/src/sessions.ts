@@ -90,7 +90,7 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
   return {
     browserSession(request: Request) {
       const record = recordFor(request);
-      return record?.id && record.browserId && !record.commandLine && record.sessionExpiresAt > Date.now() &&
+      return record?.id && record.browserId && !record.trustDisabled && !record.commandLine && record.sessionExpiresAt > Date.now() &&
         record.grant.expiresAt > Date.now() && identity.read(request) === record.browserId ? record : undefined;
     },
     async exchange(grant: HostedGrant, request?: Request, retainedBrowserId?: string): Promise<{ status: 'active'; token: string; grant: HostedGrant; expiresAt: number; browserCookie?: string } | { status: 'denied' | 'unavailable' | 'capacity' }> {
@@ -108,6 +108,14 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
       return state.mutate(draft => {
         draft.sessions = draft.sessions.filter(record => record.sessionExpiresAt > Date.now());
         if (draft.sessions.length >= 1024) return { status: 'capacity' as const };
+        for (const tenant of draft.tenants) if (tenant.subject !== grant.subject && tenant.deviceGrants) {
+          tenant.deviceGrants = tenant.deviceGrants.filter(entry => entry.browserId !== browserId);
+        }
+        // A pending prompt from a previous account must not recreate trust after the switch.
+        for (const record of draft.sessions) if (record.browserId === browserId && record.grant.subject !== grant.subject) {
+          delete record.trustedDevices;
+          record.trustDisabled = true;
+        }
         if (prior?.grant.subject === grant.subject && !prior.browserId) {
           const previous = draft.sessions.find(record => record.hash === prior.hash);
           if (previous) previous.browserId = browserId;
@@ -171,10 +179,17 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
         if (!target) return {found:false,current:false};
         const matches = (record: SavedGatewaySession) => record.grant.subject === subject && (target.browserId ? record.browserId === target.browserId : record.hash === target.hash);
         draft.sessions = draft.sessions.filter(record => !matches(record));
+        const tenant = draft.tenants.find(item => item.subject === subject);
+        if (tenant?.deviceGrants) tenant.deviceGrants = tenant.deviceGrants.filter(entry => entry.browserId !== target.browserId);
         return {found:true,current:!!active && matches(active),device:deviceOf(target)};
       });
     },
-    async revokeAll(subject: string) { await state.mutate(draft => { draft.sessions = draft.sessions.filter(record => record.grant.subject !== subject); }); },
+    async revokeAll(subject: string) {
+      await state.mutate(draft => {
+        draft.sessions = draft.sessions.filter(record => record.grant.subject !== subject);
+        for (const tenant of draft.tenants) if (tenant.subject === subject) delete tenant.deviceGrants;
+      });
+    },
     /**
      * A separate session for a command line the signed-in user approved in this browser: the same account and lifetime,
      * listed and revocable beside the browser's own sessions.

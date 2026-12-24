@@ -195,13 +195,13 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const current = fence.begin();
     let credential = config.remoteKey;
     const confirm = options.providerDiscovery && options.confirmDevice;
-    const control = trustedControl({ confirm, origin: siteOrigin(), installationId: options.installationId, hostId: registeredHostId,
+    const control = trustedControl({ confirm, updater, origin: siteOrigin(), installationId: options.installationId, hostId: registeredHostId,
       current: () => fence.isCurrent(current) && state === 'registered', credential: () => credential, control: hostControl });
     return { superseded: false, client: (options.uplinkClient ?? createRemoteHostUplinkClient)({ relay: runtime.relay, installationId: options.installationId, name: options.name, environment: options.environment, controller: options.controller?.identity,
       ...(options.team ? { teamManagement: true, tasks: true, teamDeltas: true,
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
-      ...(confirm ? { trustedDevice: true as const } : {}), hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
+      ...(confirm ? { trustedDevice: true as const, persistentTrust: true as const } : {}), hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
       ...(maintenance ? { maintenance: true as const, endProgram: true as const } : {}),
       ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {

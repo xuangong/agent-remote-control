@@ -12,14 +12,14 @@ export function TrustedDevices({ recent }: { recent: boolean }) {
   const code = useRef<HTMLDivElement>(null);
   useEffect(() => { if (pending) code.current?.scrollIntoView({ block: 'center' }); }, [pending]);
   const controller = useRef<AbortController>();
-  async function run(action?: TrustTarget | string) {
+  async function run(action?: TrustTarget | string, scope: 'controller-update' | 'provider-executable' = 'provider-executable') {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
     setFailed(false); setBusy(true); setPending(undefined);
     try {
       if (typeof action === 'string') await revokeDevice(action, abort.signal);
-      else if (action && data) await enrollDevice(data, action, abort.signal, code => { if (!abort.signal.aborted) setPending(code); });
+      else if (action && data) await enrollDevice(data, action, scope, abort.signal, code => { if (!abort.signal.aborted) setPending(code); });
       const result = await inventory(abort.signal);
       if (!abort.signal.aborted) setData(result);
     } catch {
@@ -41,16 +41,19 @@ export function TrustedDevices({ recent }: { recent: boolean }) {
       {!data.targets.length ? <p>{t('settings.security.devicesEmpty')}</p> : null}
       <ul className="gateway-security-list">{data.targets.map(target => <li key={target.hostId}>
         <div><strong>{target.name}</strong><p>{t('settings.security.deviceHost')} <code>{target.hostId}</code></p><p>{t('settings.security.deviceInstallation')} <code>{target.installationId}</code></p>
-          {!target.connectionId ? <p>{t('settings.security.deviceUpgrade')}</p> : null}</div>
-        {target.connectionId && !data.grants.some(item => item.current && item.hostId === target.hostId)
-          ? <Button size="small" disabled={busy || !recent} onClick={() => void run(target)}>{t('settings.security.deviceTrust')}</Button> : null}
+          {!target.persistent ? <p>{t('settings.security.deviceUpgrade')}</p> : null}</div>
+        <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>{target.connectionId && target.updates && !data.grants.some(item => item.current && item.hostId === target.hostId && item.scope === 'controller-update')
+          ? <Button size="small" disabled={busy || !recent} onClick={() => void run(target, 'controller-update')}>{t('settings.security.trustUpdates')}</Button> : null}
+        {target.connectionId && !data.grants.some(item => item.current && item.hostId === target.hostId && item.scope === 'provider-executable')
+          ? <Button size="small" disabled={busy || !recent} onClick={() => void run(target)}>{t('settings.security.deviceTrust')}</Button> : null}</div>
       </li>)}</ul>
       {!recent ? <p>{t('settings.security.deviceSignIn')}</p> : null}
       <ul className="gateway-security-list">{data.grants.map(item => <li key={item.id}>
         <div><strong>{item.current ? t('settings.security.thisBrowser') : item.label}</strong>
           <p>{data.targets.find(target => target.hostId === item.hostId)?.name} · <code>{item.id.slice(0, 8)}</code></p>
           <p>{t('settings.security.deviceHost')} <code>{item.hostId}</code></p><p>{t('settings.security.deviceInstallation')} <code>{item.installationId}</code></p>
-          <p>{t('settings.security.deviceExpires', { time: new Date(item.expiresAt).toLocaleString() })}</p></div>
+          <p>{item.scope === 'controller-update' ? t('settings.security.trustUpdates') : t('settings.security.deviceTrust')}</p>
+          <p>{item.expiresAt ? t('settings.security.deviceExpires', { time: new Date(item.expiresAt).toLocaleString() }) : t('settings.security.trustDuration')}</p></div>
         <Button size="small" variant="destructive" disabled={busy} onClick={() => void run(item.id)}>{t('settings.security.deviceRevoke')}</Button>
       </li>)}</ul>
     </> : null}

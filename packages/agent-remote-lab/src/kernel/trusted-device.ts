@@ -1,7 +1,7 @@
 // The browser stores a non-exportable signing key per Relay account, separate from login cookies.
-import { deviceMessage, isDeviceGrant, isDeviceOperation, type DeviceGrant, type HostProviderExecutableChange } from '@orchardworks/agent-remote-protocol';
+import { deviceMessage, isDeviceGrant, isDeviceOperation, type DeviceGrant, type DeviceUpdate, type HostProviderExecutableChange } from '@orchardworks/agent-remote-protocol';
 
-export type TrustTarget = { hostId: string; installationId: string; name: string; connectionId?: string };
+export type TrustTarget = { hostId: string; installationId: string; name: string; connectionId?: string; persistent?: boolean; updates?: boolean };
 export type TrustInventory = { label: string; namespace: string; subject: string; targets: TrustTarget[];
   grants: Array<DeviceGrant & { label?: string; current: boolean; expiresAt: number }> };
 const base = '/auth/trusted-devices';
@@ -52,12 +52,13 @@ export async function revokeDevice(id: string, signal: AbortSignal) {
 }
 
 async function perform(data: TrustInventory, target: TrustTarget, key: CryptoKeyPair,
-  action: 'enroll' | HostProviderExecutableChange, id?: string, signal?: AbortSignal, showCode?: (code: string) => void) {
+  scope: DeviceGrant['scope'], durable: boolean, action: 'enroll' | HostProviderExecutableChange | DeviceUpdate, id?: string, signal?: AbortSignal, showCode?: (code: string) => void) {
   const publicKey = encode(await crypto.subtle.exportKey('raw', key.publicKey));
-  const challenge = await exchange('/challenge', { hostId: target.hostId, installationId: target.installationId, action, publicKey, id }, signal);
+  const version = durable ? 'arc-device-v2' : 'arc-device-v1';
+  const challenge = await exchange('/challenge', { scope, version, hostId: target.hostId, installationId: target.installationId, action, publicKey, id }, signal);
   if (!challenge.ok) throw failed();
   const op: unknown = await challenge.json();
-  if (!isDeviceOperation(op) || op.origin !== location.origin || op.namespace !== data.namespace || op.subject !== data.subject ||
+  if (!isDeviceOperation(op) || op.version !== version || op.grant.scope !== scope || op.origin !== location.origin || op.namespace !== data.namespace || op.subject !== data.subject ||
     op.connectionId !== target.connectionId || op.grant.publicKey !== publicKey || op.grant.hostId !== target.hostId ||
     op.grant.installationId !== target.installationId || (id && op.grant.id !== id) || op.expiresAt <= Date.now() ||
     deviceMessage(op) !== deviceMessage({ ...op, action })) throw failed();
@@ -66,10 +67,10 @@ async function perform(data: TrustInventory, target: TrustTarget, key: CryptoKey
   return exchange('/finish', { nonce: op.nonce, signature }, signal);
 }
 
-export async function enrollDevice(data: TrustInventory, target: TrustTarget, signal: AbortSignal, showCode: (code: string) => void) {
+export async function enrollDevice(data: TrustInventory, target: TrustTarget, scope: DeviceGrant['scope'], signal: AbortSignal, showCode: (code: string) => void) {
   const key = await browserKey(data.namespace, true);
   if (!key) throw failed();
-  const result = await perform(data, target, key, 'enroll', undefined, signal, showCode);
+  const result = await perform(data, target, key, scope, !!target.persistent, 'enroll', undefined, signal, showCode);
   if (!result.ok) throw failed();
   const { confirmation } = await result.json();
   if (signal.aborted || typeof confirmation !== 'string') throw failed();
@@ -77,7 +78,7 @@ export async function enrollDevice(data: TrustInventory, target: TrustTarget, si
   if (!saved.ok || (await saved.json()).approved !== true) throw failed();
 }
 
-export async function trustedExecutable(baseUrl: string, hostId: string, action: HostProviderExecutableChange) {
+export async function trustedAction(baseUrl: string, hostId: string, action: HostProviderExecutableChange | DeviceUpdate) {
   const url = new URL(baseUrl);
   const namespace = /^\/u\/([a-f0-9]{64})\/?$/.exec(url.pathname)?.[1];
   if (!namespace || url.origin !== location.origin || !globalThis.indexedDB) return;
@@ -85,9 +86,10 @@ export async function trustedExecutable(baseUrl: string, hostId: string, action:
   if (!key) return;
   const data = await inventory();
   if (data.namespace !== namespace) throw failed();
-  const grant = data.grants.find(value => value.current && value.hostId === hostId);
+  const scope = 'operationId' in action ? 'controller-update' : 'provider-executable';
+  const grant = data.grants.find(value => value.current && value.hostId === hostId && value.scope === scope);
   if (!grant) return;
   const target = data.targets.find(item => item.hostId === hostId && item.installationId === grant.installationId);
   if (!target?.connectionId) throw failed();
-  return perform(data, target, key, action, grant.id);
+  return perform(data, target, key, scope, grant.expiresAt === 0, action, grant.id);
 }

@@ -110,3 +110,21 @@ it('gives a card of a current computer its version and no button, and a shared v
   const viewer = await mount([host('lent', { access: 'shared' })]);
   expect(viewer.textContent).not.toContain('Update all');
 });
+
+it('uses the signed release from a computer card and never retries denied trust through ordinary update', async () => {
+  const { service, mount } = setup(async () => ({ phase: 'idle', updatedAt: 0 }));
+  service.trustedControllerUpdate = vi.fn(async (id, pin) => {
+    if (id === 'desk') throw new Error('Trust denied');
+    if (id === 'studio') return;
+    return { phase: 'downloading' as const, version: pin.version, operationId: pin.operationId, updatedAt: 10 };
+  });
+  const container = await mount();
+  for (const id of ['mac', 'studio', 'desk']) await press(card(container, id), 'Update');
+  expect(service.trustedControllerUpdate).toHaveBeenCalledWith('mac', {
+    version: release.version, revision: release.revision, sha256: release.sha256, operationId: expect.any(String),
+  });
+  expect(card(container, 'mac').textContent).toContain('Downloading');
+  expect(card(container, 'studio').textContent).toContain('Confirm update');
+  expect(card(container, 'desk').textContent).toContain('Trust denied');
+  expect(vi.mocked(service.controllerUpdate!).mock.calls.filter(call => call[1])).toEqual([]);
+});

@@ -8,10 +8,10 @@ import { SESSION_REQUEST_ID_HEADER, isRelayRequestLeg, isSessionIncident, isSess
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
 import type {NativeSessionOwner} from '@orchardworks/agent-remote-protocol';
-import { trustedExecutable } from './trusted-device.js';
+import { trustedAction } from './trusted-device.js';
 import { workspaceFetch } from './workspace-access.js';
 import { isCodexDaemonStatus, type CodexDaemonStatus, type CodexDaemonRestart } from '@orchardworks/agent-remote-protocol';
-import type { ControllerReleaseDiscovery, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
+import type { DeviceUpdate, ControllerReleaseDiscovery, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import type { HostNoteDetail, HostPairingService, PairingInvitation, RemoteHost, HostStopResult, PairingPurpose, PairingHistory } from './remote-host.js';
 export interface SessionSummary {
   nativeSessionId: string;
@@ -138,7 +138,7 @@ export class RemoteHostClient implements HostPairingService {
   constructor(private readonly baseUrl: string) {}
   private async request<T>(path: string, method = 'GET', requestBody?: unknown, timeoutMs?: number): Promise<T> {
     const executable = /^hosts\/([^/]+)\/provider-executable$/.exec(path);
-    const trusted = method === 'POST' && executable ? await trustedExecutable(this.baseUrl, decodeURIComponent(executable[1]!), requestBody as HostProviderExecutableChange) : undefined;
+    const trusted = method === 'POST' && executable ? await trustedAction(this.baseUrl, decodeURIComponent(executable[1]!), requestBody as HostProviderExecutableChange) : undefined;
     const response = trusted ?? await workspaceFetch(new URL(`v1/remote/${path}`, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`), { method, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       ...(method === 'POST' || method === 'PUT' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(requestBody ?? {}) } : {}) });
     const body = await response.json();
@@ -241,6 +241,12 @@ export class RemoteHostClient implements HostPairingService {
     catch (error) { if (error instanceof DirectoryError && error.status === 404) return undefined; throw error; }
     if (!isRelayRequestLeg(value)) throw keyedError('hosts.error.incidentsInvalid');
     return value;
+  }
+  async trustedControllerUpdate(hostId: string, action: DeviceUpdate): Promise<ControllerUpdateStatus | undefined> {
+    const response = await trustedAction(this.baseUrl, hostId, action);
+    if (!response) return;
+    if (response.status !== 202) throw keyedError('settings.security.devicesFailed');
+    return response.json();
   }
   controllerUpdate(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus> {
     return this.request(`hosts/${encodeURIComponent(hostId)}/controller-update`, input ? 'POST' : 'GET', input, 20000);

@@ -59,7 +59,7 @@ export interface HostSessionGrants {
   successionRequested?: boolean;
   /** The Host asked for tasks, naming the providers whose sessions can be coordinators (they take the task tools). */
   tasksRequested?: false | string[];
-  trustedDevice?: boolean; statusRequested?: boolean; summaryRequested?: boolean; outboxRequested?: boolean;
+  trustedDevice?: boolean; persistentTrust?: boolean; statusRequested?: boolean; summaryRequested?: boolean; outboxRequested?: boolean;
   /** The Controller answers session incident reads and reports. */
   incidentsRequested?: boolean;
   /** The Controller answers the fixed maintenance actions (`maintenance=1`). */
@@ -278,6 +278,7 @@ export function createHostSession(ports: HostSessionPorts) {
       host.residentBudget = host.journalWarm && residentBudgetRequested ? true : undefined;
       if (brokerState.journalDeletions.length > 0) deletion.drain();
       host.hostStatus = statusRequested ? true : undefined;
+      host.persistentTrust = grants.persistentTrust ? true : undefined;
       host.trustedDevice = grants.trustedDevice ? true : undefined;
       host.hostSummary = statusRequested && summaryRequested ? true : undefined;
       host.incidents = incidentsRequested ? true : undefined;

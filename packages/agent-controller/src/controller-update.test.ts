@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '@orchardworks/agent-remote-protocol';
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -459,4 +460,19 @@ it('does not send an operation to a launcher without tagged acknowledgements', a
     await vi.advanceTimersByTimeAsync(250);
     await refused;
   } finally { vi.unstubAllEnvs(); }
+});
+
+it.each(['checksum', 'revision', 'protocol', 'revoked'])('blocks trusted activation after a %s change', async change => {
+  const install = vi.fn(async () => {});
+  const beginRestart = vi.fn(() => true);
+  const updater = createControllerUpdater({ stateDir: await directory(), identity,
+    release: async () => ({ ...release, protocolVersion: change === 'protocol' ? 'old' : PROTOCOL_VERSION }),
+    install, beginRestart, restart: vi.fn() });
+  const pin = { operationId: 'update-123', version: release.version, revision: change === 'revision' ? 'd'.repeat(40) : release.revision,
+    sha256: change === 'checksum' ? 'd'.repeat(64) : release.sha256 };
+  await updater.request(pin.version, pin.operationId, false, { pin, authorizeRestart: async () => false });
+  await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed' });
+  expect(install).toHaveBeenCalledTimes(change === 'revoked' ? 1 : 0);
+  expect(beginRestart).not.toHaveBeenCalled();
+  await updater.close();
 });

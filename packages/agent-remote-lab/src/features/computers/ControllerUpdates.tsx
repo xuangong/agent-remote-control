@@ -85,7 +85,7 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
     }, pending ? 3000 : expanded ? 15000 : 300000);
     return () => { retired = true; stop(); };
   }, [service, expanded, pending]);
-  async function update(targets: readonly RemoteHost[]) {
+  async function update(targets: readonly RemoteHost[], trusted = false) {
     if (busy || !release || !service.controllerUpdate) return;
     mutationEpoch.current++;
     setBusy(true); setConfirm(null); setError(undefined);
@@ -98,7 +98,13 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
         const input = previous?.version === target.version ? previous : { version: target.version, operationId: crypto.randomUUID() };
         requests.current.set(host.id, input);
         try {
-          const status = await service.controllerUpdate(host.id, input);
+          const status = trusted ? await service.trustedControllerUpdate!(host.id, {
+            ...input, revision: target.revision, sha256: target.sha256,
+          }) : await service.controllerUpdate(host.id, input);
+          if (!status) {
+            if (current.current.service === service) setConfirm([host.id]);
+            return;
+          }
           if (current.current.service === service) setStatuses(previous => ({ ...previous, [host.id]: status }));
         } catch (cause) {
           if (current.current.service === service) setStatuses(previous => ({ ...previous, [host.id]: { phase: 'failed', version: input.version, operationId: input.operationId, updatedAt: Date.now(),
@@ -131,7 +137,8 @@ export function ControllerUpdates({ service, hosts }: { service: HostPairingServ
           {needs && release && host.controller && !target && !needsBridge ? <small>{t('hosts.updates.unsupported', { version: release.version, current: host.controller.version })}</small> : null}
           {health[host.id] ? <ControllerHealthDetails value={health[host.id]!} /> : null}
           {waitRetry ? <small>{t('hosts.updates.retryAt', { time: new Date(status!.retryAfter!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}</small> : null}
-          {needs && eligible.includes(host) ? <Button disabled={busy || waitRetry || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</Button> : null}
+          {needs && eligible.includes(host) ? <Button disabled={busy || waitRetry || (!!status && ['downloading', 'waiting', 'restarting'].includes(status.phase))} onClick={() => service.trustedControllerUpdate && !needsBridge && target?.protocolVersion === PROTOCOL_VERSION
+            ? void update([host], true) : setConfirm([host.id])}>{status?.phase === 'failed' ? t('hosts.updates.retryUpdate') : t('hosts.updates.updateHost')}</Button> : null}
         </li>;
       })}</ul>
       {release ? <a href={`https://github.com/xuangong/agent-remote-control/releases/tag/controller-v${release.version}`} target="_blank" rel="noreferrer">{t('hosts.updates.notes')}</a> : null}

@@ -5,16 +5,20 @@ import { world } from './test-utils/relay-world.js';
 
 const base = '/auth/trusted-devices';
 const action = { providerId: 'codex', path: null, revision: 'test' };
-async function setup() {
-  const w = await world();
+const release = { protocolVersion: '1.8.0', version: '0.4.1', revision: 'a'.repeat(40), sha256: 'b'.repeat(64),
+  asset: 'orchardworks-agent-remote-controller-0.4.1.tgz', nodeMajor: 22, platforms: ['darwin-arm64'] };
+const update = { version: release.version, revision: release.revision, sha256: release.sha256, operationId: 'update-123' };
+async function setup(scope?: 'controller-update' | 'provider-executable') {
+  const w = await world({ releases: { release } });
   const alice = await w.signIn('alice');
-  const bob = await w.signIn('bob', alice.browserCookie);
+  const bob = await w.signIn('bob');
   const cookie = alice.cookie + '; ' + alice.browserCookie;
   const other = bob.cookie + '; ' + bob.browserCookie;
   const { key } = await (await w.json(alice.basePath + 'v1/remote/pairings', cookie, {})).json();
-  const socket = await w.upgrade('/ws/remote-host?trustedDevice=1', { authorization: 'Bearer ' + key });
+  const socket = await w.upgrade('/ws/remote-host?trustedDevice=1' + (scope ? '&persistentTrust=1' : ''), { authorization: 'Bearer ' + key });
   const issued = event(socket, 'message');
   send(socket, { type: 'register', installationId: 'mac', name: 'Mac', credentialRotation: true,
+    controller: { version: '0.4.0', platform: 'darwin', arch: 'arm64', nodeMajor: 22, remoteUpdate: true, revision: 'c'.repeat(40) },
     providerManagement: true, providerExecutables: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] });
   const device = (await issued).credential;
   const registered = event(socket, 'message');
@@ -22,7 +26,7 @@ async function setup() {
   const hostId = (await registered).hostId;
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64');
-  const input = { hostId, installationId: 'mac', action: 'enroll', publicKey };
+  const input = { hostId, installationId: 'mac', action: 'enroll', publicKey, ...(scope ? { version: 'arc-device-v2', scope } : {}) };
   const list = async () => (await w.json(base, cookie)).json();
   const challenge = (id?: string) => w.json(base + '/challenge', cookie, id ? { ...input, action, id } : input);
   async function sign(op: DeviceOperation) {
@@ -121,4 +125,70 @@ it('requires a live authority even during outage grace and does not promote othe
   expect((await redeem(rpc.body)).status).toBe(403);
   send(socket, { type: 'rpc_response', requestId: rpc.requestId, status: 403, body: '{}' });
   expect((await response).status).toBe(403);
+});
+
+it('persists a scoped grant across logout and restart, requires the same browser, and forgets it on account change', async () => {
+  const { w, cookie, input, enroll } = await setup('provider-executable');
+  const id = await enroll();
+  expect((await w.json(base + '/challenge', cookie, { ...input, id, action: update })).status).toBe(403);
+  expect((await w.json('/auth/logout', cookie, {})).status).toBe(200);
+  expect((await w.json(base, cookie)).status).toBe(401);
+  await w.restart();
+  const another = await w.signIn('alice');
+  expect((await (await w.json(base, another.cookie + '; ' + another.browserCookie)).json()).grants).toMatchObject([{ id, current: false }]);
+  const browser = cookie.split('; ')[1]!;
+  const again = await w.signIn('alice', browser);
+  const read = async () => (await (await w.json(base, again.cookie + '; ' + browser)).json()).grants;
+  expect(await read()).toMatchObject([{ id, current: true }]);
+  await w.signIn('bob', browser);
+  expect((await w.json(base, again.cookie + '; ' + browser)).status).toBe(403);
+  const back = await w.signIn('alice', browser);
+  expect((await (await w.json(base, back.cookie + '; ' + browser)).json()).grants).toEqual([]);
+});
+
+it.each(['revoked', 'active'])('revalidates the %s update grant once after staging and rejects other releases and actions', async state => {
+  const { w, socket, cookie, input, enroll, sign, finish, redeem } = await setup('controller-update');
+  const id = await enroll();
+  const start = (value: object) => w.json(base + '/challenge', cookie, { ...input, id, action: value });
+  expect((await start(action)).status).toBe(403);
+  expect((await w.json(base + '/challenge', cookie, { ...input, id, action: update, installationId: 'other' })).status).toBe(403);
+  expect((await finish(await sign(await (await start({ ...update, sha256: 'd'.repeat(64) })).json()))).status).toBe(409);
+  const proof = await sign(await (await start(update)).json());
+  const next = event(socket, 'message');
+  const result = finish(proof);
+  const rpc = await next;
+  const { continuation } = await (await redeem(rpc.body)).json();
+  expect(continuation).toBeTruthy();
+  expect((await redeem(rpc.body)).status).toBe(403);
+  send(socket, { type: 'rpc_response', requestId: rpc.requestId, status: 202, body: '{}' });
+  expect((await result).status).toBe(202);
+  expect((await finish(proof)).status).toBe(403);
+  if (state === 'revoked') expect((await w.json(base + '/revoke', cookie, { id })).status).toBe(200);
+  const activation = JSON.stringify({ ticket: continuation, activation: true });
+  expect((await redeem(activation)).status).toBe(state === 'revoked' ? 403 : 200);
+  expect((await redeem(activation)).status).toBe(403);
+});
+
+it.each(['revoke', 'revoke-all'])('does not restore a persistent grant after explicit session %s', async operation => {
+  const { w, cookie, enroll } = await setup('controller-update');
+  await enroll();
+  const { sessions } = await (await w.json('/auth/sessions', cookie)).json();
+  const input = operation === 'revoke' ? { id: sessions[0].id } : {};
+  expect((await w.json('/auth/sessions/' + operation, cookie, input)).status).toBe(200);
+  const browser = cookie.split('; ')[1]!;
+  const back = await w.signIn('alice', browser);
+  expect((await (await w.json(base, back.cookie + '; ' + browser)).json()).grants).toEqual([]);
+});
+
+it('rejects a different signing key after the same browser signs back in', async () => {
+  const { w, cookie, input, enroll } = await setup('controller-update');
+  const id = await enroll();
+  const browser = cookie.split('; ')[1]!;
+  const back = await w.signIn('alice', browser);
+  const login = back.cookie + '; ' + browser;
+  const op = await (await w.json(base + '/challenge', login, { ...input, id, action: update })).json();
+  const wrongKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const signature = Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' },
+    wrongKey.privateKey, new TextEncoder().encode(deviceMessage(op)))).toString('base64');
+  expect((await w.json(base + '/finish', login, { nonce: op.nonce, signature })).status).toBe(403);
 });

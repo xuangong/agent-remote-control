@@ -1,5 +1,5 @@
 // What the Workbench knows of a Host and how it pairs one: the types every feature reads, served by the Relay's Host routes.
-import type { CurrentHostNote, HostNoteEdit } from '@orchardworks/agent-remote-protocol';
+import type { DeviceUpdate, CurrentHostNote, HostNoteEdit } from '@orchardworks/agent-remote-protocol';
 import type { DiagnosticsBundle, EndProcessRequest, EndProcessResult, EndProgramResult, HostActionHistory, MachineStatus, RestartAccepted, HostProviderCandidates, HostProviderChange, HostProviderExecutableChange, HostProviderSettings, CodexDaemonRestart, CodexDaemonStatus, ControllerIdentity, ControllerReleaseDiscovery, ControllerUpdateStatus, HostEnvironment, HostStatus, PairingPurpose, RelayRequestLeg, SessionIncident, SessionIncidentList, SessionIncidentReport, SessionIncidentStats, SessionIncidentSummary } from '@orchardworks/agent-remote-protocol';
 
 /** coordinator: the Host runs tasks and gives this provider's sessions the task tools, so its assistants can be coordinators. */
@@ -50,6 +50,7 @@ export interface HostPairingService {
   providerExecutable?(hostId: string, input: HostProviderExecutableChange): Promise<HostProviderSettings>;
   codexDaemon?(hostId: string, input?: CodexDaemonRestart): Promise<CodexDaemonStatus>;
   controllerRelease?(options?: { refresh?: boolean }): Promise<ControllerReleaseDiscovery>;
+  trustedControllerUpdate?(hostId: string, action: DeviceUpdate): Promise<ControllerUpdateStatus | undefined>;
   controllerUpdate?(hostId: string, input?: { version: string; operationId: string }): Promise<ControllerUpdateStatus>;
   hostStatus?(hostId: string): Promise<HostStatus>;
   /** The fixed maintenance actions of a Host whose Controller declared \`maintenance\`. */

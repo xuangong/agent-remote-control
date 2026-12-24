@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { controllerUpdateTarget, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
+import { PROTOCOL_VERSION, controllerUpdateTarget, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { errorWords, watchList } from '@orchardworks/agent-client';
 import { useTranslate } from '@orchardworks/agent-client-web/react';
 import type { HostPairingService, RemoteHost } from '../../kernel/remote-host.js';
@@ -15,13 +15,13 @@ export interface FleetUpdate {
   /** Hosts whose update ran past the patience; their card reads that the Host did not come back. */
   overdue: ReadonlySet<string>;
   /** Sends the update request of each given Host at once, through the same per-Host request as a Host's own page; one failing leaves the others running. */
-  start(hostIds: readonly string[]): Promise<void>;
+  start(hostIds: readonly string[], confirmIfUntrusted?: () => void): Promise<void>;
   /** The Hosts' updates this page has started and not seen end. */
   updating: number;
 }
 
 /** The latest release, the update of every Host this page started, and the one request that starts any of them. */
-export function useFleetUpdate(service: Pick<HostPairingService, 'controllerRelease' | 'controllerUpdate'>, hosts: readonly RemoteHost[], patienceMs = UPDATE_PATIENCE_MS): FleetUpdate {
+export function useFleetUpdate(service: Pick<HostPairingService, 'controllerRelease' | 'controllerUpdate' | 'trustedControllerUpdate'>, hosts: readonly RemoteHost[], patienceMs = UPDATE_PATIENCE_MS): FleetUpdate {
   const t = useTranslate();
   const words = useRef(t); words.current = t;
   const [release, setRelease] = useState<ControllerRelease | null>(null);
@@ -67,7 +67,7 @@ export function useFleetUpdate(service: Pick<HostPairingService, 'controllerRele
     return () => { retired = true; stop(); };
   }, [service, updatingIds]);
 
-  const start = useCallback(async (hostIds: readonly string[]) => {
+  const start = useCallback(async (hostIds: readonly string[], confirmIfUntrusted?: () => void) => {
     const { service: current, release: latest, bridge: bridges, hosts: known } = live.current;
     if (!latest || !current.controllerUpdate) return;
     const update = current.controllerUpdate.bind(current);
@@ -79,11 +79,18 @@ export function useFleetUpdate(service: Pick<HostPairingService, 'controllerRele
       const input = previous?.version === target.version ? previous : { version: target.version, operationId: crypto.randomUUID() };
       requests.current.set(id, input);
       const mine = () => live.current.service === current;
-      clearTimeout(timers.current.get(id));
-      setOverdue(all => { const next = new Set(all); next.delete(id); return next; });
-      timers.current.set(id, setTimeout(() => { if (mine()) setOverdue(all => new Set(all).add(id)); }, patienceMs));
-      setStatuses(all => ({ ...all, [id]: { phase: 'downloading', ...input, updatedAt: Date.now() } }));
-      try { const status = await update(id, input); if (mine()) setStatuses(all => ({ ...all, [id]: { ...input, ...status } })); }
+      try {
+        const trusted = target === latest && target.protocolVersion === PROTOCOL_VERSION && current.trustedControllerUpdate
+          ? await current.trustedControllerUpdate(id, { ...input, revision: target.revision, sha256: target.sha256 }) : undefined;
+        if (!mine()) return;
+        if (!trusted && confirmIfUntrusted) { confirmIfUntrusted(); return; }
+        clearTimeout(timers.current.get(id));
+        setOverdue(all => { const next = new Set(all); next.delete(id); return next; });
+        timers.current.set(id, setTimeout(() => { if (mine()) setOverdue(all => new Set(all).add(id)); }, patienceMs));
+        setStatuses(all => ({ ...all, [id]: { phase: 'downloading', ...input, updatedAt: Date.now() } }));
+        const status = trusted ?? await update(id, input);
+        if (mine()) setStatuses(all => ({ ...all, [id]: { ...input, ...status } }));
+      }
       catch (cause) {
         if (mine()) setStatuses(all => ({ ...all, [id]: { phase: 'failed', ...input, updatedAt: Date.now(), message: words.current('hosts.updates.retryNote', { message: errorWords(cause, words.current, 'hosts.updates.notConfirmed') }) } }));
       }

@@ -41,6 +41,7 @@ export function FleetConfirm({ fleet, onConfirm, onCancel }: { fleet: FleetUpdat
 export function HostUpdateLine({ host, fleet }: { host: RemoteHost; fleet: FleetUpdate }) {
   const t = useTranslate();
   const [asking, setAsking] = useState(false);
+  const [checking, setChecking] = useState(false);
   const state = cardUpdate(host, fleet.statuses[host.id], fleet.overdue.has(host.id));
   // A computer that goes offline while it restarts keeps its line: that is where its update reads Reconnecting.
   if (host.access === 'shared' || !host.controller || (!host.online && !state)) return null;
@@ -59,6 +60,9 @@ export function HostUpdateLine({ host, fleet }: { host: RemoteHost; fleet: Fleet
   return <div className="lab-host-update-line" data-update-state={state?.kind}>
     <p className="lab-host-update-text" title={`${version}${shown ? ` · ${shown}` : ''}`}>{version}{shown ? <> · <span role="status" data-failed={state?.kind === 'failed' || state?.kind === 'stalled' || undefined}>{shown}</span></> : null}</p>
     {asking ? <span className="lab-host-update-buttons"><Button onClick={go}>{t('hosts.updates.confirmAction')}</Button><Button onClick={() => setAsking(false)}>{t('common.cancel')}</Button></span>
-      : eligible && state?.kind !== 'updated' ? <Button className="lab-host-update-action" onClick={() => setAsking(true)}>{state?.kind === 'failed' || state?.kind === 'stalled' ? t('hosts.updates.retryUpdate') : t('hosts.fleet.update')}</Button> : null}
+      : eligible && state?.kind !== 'updated' ? <Button className="lab-host-update-action" disabled={checking} onClick={() => {
+        setChecking(true);
+        void fleet.start([host.id], () => setAsking(true)).finally(() => setChecking(false));
+      }}>{state?.kind === 'failed' || state?.kind === 'stalled' ? t('hosts.updates.retryUpdate') : t('hosts.fleet.update')}</Button> : null}
   </div>;
 }

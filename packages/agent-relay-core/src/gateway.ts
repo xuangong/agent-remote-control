@@ -485,6 +485,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
       const stageBroker = (draft: HostedRelayState, broker: RemoteHostBrokerState) => {
         const previous = draft.tenants.find(value => value.namespace === grant.namespace);
         if (previous && previous.broker.hosts.length > broker.hosts.length) {
+          if (previous.deviceGrants) previous.deviceGrants = previous.deviceGrants.filter(({ grant }) =>
+            broker.hosts.some(host => host.id === grant.hostId && host.installationId === grant.installationId));
           // A recovery can restore the same Host and installation IDs. Drop grants in the revocation commit.
           for (const record of draft.sessions) if (record.grant.namespace === grant.namespace && record.trustedDevices) {
             record.trustedDevices = record.trustedDevices.filter(item => broker.hosts.some(host => host.id === item.hostId && host.installationId === item.installationId));

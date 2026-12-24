@@ -102,7 +102,7 @@ test('device trust distinguishes an old installation and lets the owner revoke a
       return route.fulfill({ json: { ok: true } });
     }
     if (path === '/auth/trusted-devices') return route.fulfill({ json: { label: 'Owner', namespace, subject: 'account-1',
-      targets: [{ name: 'Studio Mac', hostId, installationId, connectionId: 'current' }, { name: 'Laptop', hostId: 'old', installationId: 'old-controller' }],
+      targets: [{ name: 'Studio Mac', hostId, installationId, connectionId: 'current', persistent: true, updates: true }, { name: 'Laptop', hostId: 'old', installationId: 'old-controller' }],
       grants: revoked ? [] : [{ id: 'trust-1', hostId, installationId, label: 'Office browser', scope: 'provider-executable', publicKey: 'B' + 'A'.repeat(86) + '=',
         current: false, createdAt: Date.now(), expiresAt: Date.now() + 60000 }] } });
     return route.fulfill({ json: { events: [] } });
@@ -112,8 +112,9 @@ test('device trust distinguishes an old installation and lets the owner revoke a
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   const devices = page.getByRole('region', { name: 'Trusted devices' });
   await expect(devices.getByText('Office browser')).toBeVisible();
-  await expect(devices.getByRole('button', { name: 'Trust this browser' })).toHaveCount(1);
-  await expect(devices.getByText(/Connect this computer/)).toBeVisible();
+  await expect(devices.getByRole('button', { name: 'Allow program selection' })).toHaveCount(1);
+  await expect(devices.getByRole('button', { name: 'Allow compatible official updates' })).toHaveCount(1);
+  await expect(devices.getByText(/Connect an updated Controller/)).toBeVisible();
   await devices.scrollIntoViewIfNeeded();
   expect(await devices.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await devices.screenshot({ path: testInfo.outputPath('devices.png') });

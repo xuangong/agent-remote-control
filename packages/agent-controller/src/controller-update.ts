@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
+import { isControllerRelease, PROTOCOL_VERSION, type DeviceUpdate, compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { controllerAssetUrl, controllerReleases, describedFetch, networkFailure } from '@orchardworks/agent-relay-core';
 import { publicStatus, updateHistory, type Activation } from './controller-update-history.js';
 import { installWindowsBundle } from './controller-update-windows.js';
@@ -257,7 +257,7 @@ export function createControllerUpdater(options: {
       }
       return { ...status };
     },
-    async request(version: string, operationId: string, clean = false) {
+    async request(version: string, operationId: string, clean = false, trust?: { pin: DeviceUpdate; authorizeRestart(): Promise<boolean> }) {
       await init(); await refreshLauncherResult();
       if (!options.identity.remoteUpdate) throw new Error('Install the release launcher locally before using remote updates.');
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(operationId)) throw new Error('Invalid Controller update operation.');
@@ -291,10 +291,14 @@ export function createControllerUpdater(options: {
       } finally { accepting = false; }
       work = (async () => {
         const release = await (options.release ?? controllerReleases.version)(version);
+        if (trust && (clean || !isControllerRelease(release) || release.protocolVersion !== PROTOCOL_VERSION ||
+          trust.pin.operationId !== operationId || trust.pin.version !== version || trust.pin.revision !== release.revision ||
+          trust.pin.sha256 !== release.sha256)) throw new Error('The approved Controller release changed.');
         if (release.version !== version) throw new Error('Controller release does not match the requested version.');
         if (!releaseCoversHost(release, options.identity)) throw new Error('This release does not support this Host platform or Node version.');
         await (options.install ?? ((r, reinstall) => installControllerRelease(options.stateDir, r, fetch, reinstall)))(release, ...(clean ? [true] as const : []));
         if (closed) return;
+        if (trust && !await trust.authorizeRestart()) throw new Error('Update authorization expired or was revoked before restart.');
         await activate(intent);
       })().catch(error => fail(error, previous)).finally(() => { work = undefined; });
       return { ...status };

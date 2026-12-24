@@ -1,4 +1,5 @@
 // Isolated HTTP/WS drill. Boot witnesses and package contents are synthetic. No user state is read.
+import { lostDispatch, checkBusiness } from './local/recovery-supervisor.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
@@ -166,7 +167,7 @@ test('isolate surviving writers, resume the seal and update once through the old
   const writers = { launcher: child.pid, controller: Number(await read(join(root, 'controller'))), groups: [child.pid], children: [writer] };
   const view = await call(maintenance);
   const row = item => [item.installation, item.version, item.revision, item.operation.id, item.operation.requestedAt];
-  const request = { plan, version: 1, stage: 'recover', attemptId: randomUUID(), domain: 'arc-isolated-update-v1', stateDir: root,
+  const request = { plan, version: 1, stage: 'recover', attemptId: randomUUID(), domain: 'arc-isolated-update-v1', stateDir: root, serviceSlice: 'controller.slice', serviceUid: 1001,
     launcher, launcherDigest: sha(await readFile(launcher)), writers, ownerFingerprint: sha(owner), oldConnection,
     binding: ['first', view.generation, row(view.completedUpdate), row(view.pendingUpdate), operationId, release.version, release.revision, release.sha256] };
   const offline = await witnesses(request, signer);
@@ -220,8 +221,10 @@ test('isolate surviving writers, resume the seal and update once through the old
   await call(path, { version: release.version, operationId }, 409);
   const fresh = await approveLegacyUpdate(...await online(connection));
   await call(recovery, { ...fresh, operationId: 'substituted' }, 409);
-  const accepted = await call(recovery, fresh, 202);
-  assert.equal(accepted.operationId, operationId);
+  const dispatch = await lostDispatch(t, await online(connection), signer, seal, async approval => {
+    const accepted = await call(recovery, approval, 202);
+    assert.equal(accepted.operationId, operationId);
+  });
   await call(recovery, fresh, 409);
   const pending = await call(maintenance);
   assert.equal(pending.revision, source.revision);
@@ -242,6 +245,7 @@ test('isolate surviving writers, resume the seal and update once through the old
     version: 1, releaseId: plan.releaseId, targetCommit: plan.targetCommit, attemptId: randomUUID() },
   { read: () => inventory(release), once: () => assert.fail('resumed maintenance must read only') });
   assert.equal(resumed.failureReason, null);
+  await checkBusiness(dispatch, () => inventory(release));
   assert.equal(after.fenced, false);
   assert.equal(after.isolatedUpdate.outcome, 'unknown');
   assert.deepEqual(after.isolatedUpdate, pending.isolatedUpdate);

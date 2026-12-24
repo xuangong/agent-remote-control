@@ -132,7 +132,8 @@ async function inspect(request, reports, ports, offline) {
   'Conflicting status');
   for (const path of [slot(undefined, original[3]), slot(undefined, operation), slot(installation, operation)])
     requireEvidence(await absent(path), 'Conflicting operation');
-  const marker = { kind: 'isolated-unknown-v1', outcome: 'unknown', binding, oldConnection, ownerFingerprint, launcherDigest, head: digest(head) };
+  const marker = { kind: 'isolated-unknown-v1', outcome: 'unknown', binding, oldConnection, writers,
+    previousBoot: context.previousBoot, plan: digest(plan), ownerFingerprint, launcherDigest, head: digest(head) };
   const path = slot(installation, original[3]);
   if (!await absent(directory)) requireEvidence(await realpath(directory) === directory, 'Unsafe archive directory');
   requireEvidence(isDeepStrictEqual(context, await ports.active()), 'Changed recovery attempt');

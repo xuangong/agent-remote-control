@@ -34,8 +34,9 @@ async function until(check) {
   }
   assert.fail('condition not reached');
 }
-async function witnesses(request, signer) {
-  const boots = { previousBoot: randomUUID(), currentBoot: await kernelBoot() };
+const previousBoot = randomUUID();
+async function witnesses(request, signer, prior = previousBoot) {
+  const boots = { previousBoot: prior, currentBoot: await kernelBoot() };
   const active = { request, ...boots, startedAt: Date.now() };
   const reports = {}, publicKeys = {};
   for (const [role, result] of Object.entries({ recoveryAfterRestart: 'independent-repair-confirmed',
@@ -188,6 +189,8 @@ test('isolate surviving writers, resume the seal and update once through the old
   await interruptSeal(...offline);
   const markerPath = join(updates, 'operations', sha(JSON.stringify([installationId, original.operationId])) + '.json');
   const beforeResume = await read(markerPath);
+  await assert.rejects(sealLegacyUpdate(...await witnesses(request, signer, randomUUID())), /Conflicting isolation/);
+  await assert.rejects(sealLegacyUpdate(...await witnesses(request, signer, await kernelBoot())), /missing-boot-pair/);
   const seal = await sealLegacyUpdate(...offline);
   assert.equal(await read(markerPath), beforeResume);
   assert.equal(await sealLegacyUpdate(...offline), seal);

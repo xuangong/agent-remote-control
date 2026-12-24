@@ -20,11 +20,11 @@ The first installation of this launcher is manual for legacy Controllers. Updati
 
 ## Checking an existing installation
 
-The Unix installer treats a missing owner key or unmanaged launcher as a blocked
-update. It recognizes the messages from 0.3.66 and 0.3.67 and the newer
-`update --check` response field `blocked` (`owner-key` or `launcher`). A normal check
-with no newer compatible release still succeeds. After requesting an update it
-checks the running version against the selected target. If the read fails or the
+The Unix and Windows installers treat an owner key mismatch, an absent or invalid
+key, or an unmanaged launcher as a blocked update. They recognize the messages
+from 0.3.66 and 0.3.67 and the newer `update --check` response field `blocked`
+(`owner-key` or `launcher`). A normal check with no newer compatible release
+still succeeds. After requesting an update, each installer checks the running version against the selected target. If the read fails or the
 old version is still running, inspect the current operation before retrying.
 A successful version check alone cannot prove a same-version reinstall.
 

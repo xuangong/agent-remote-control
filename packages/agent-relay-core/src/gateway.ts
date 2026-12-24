@@ -65,6 +65,7 @@ export type HostedRelayOptions = HostedAuthOptions & {
   successionEncodingCosts?: SuccessionEncodingCosts;
   previewOrigin?: string;
   previewDomain?: string;
+  updateRecoveryKey?: string;
   teamRegistration?: HostBrokerOptions['teamRegistration'];
   storage?: RelayStateStore;
   diagnosticStorage?: RelayDiagnosticStore;
@@ -513,7 +514,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
         throw refusal;
       } : undefined;
       const broker = createHostBroker({ origin: auth.origin, publicUrl: auth.origin, keyLifetimeMs: options.keyLifetimeMs, ...options.hostLiveness, ...(options.brokerScheduler ? { scheduler: options.brokerScheduler } : {}), ...(options.controllerReleases ? { controllerReleases: options.controllerReleases } : {}),
-        ownerSubject: grant.subject, durable, accountBacked, initialState, diagnostics, teamRegistration: options.teamRegistration, gatewaySetup: auth.provider === 'mainsite',
+        ownerSubject: grant.subject, durable, accountBacked, initialState, diagnostics, teamRegistration: options.teamRegistration, updateRecoveryKey: options.updateRecoveryKey, gatewaySetup: auth.provider === 'mainsite',
         attachments: attachmentStores.get(grant.namespace) ?? (() => { const store = options.attachments?.(grant.namespace) ?? new PortableAttachmentStore(memoryAttachmentStorage()); attachmentStores.set(grant.namespace, store); return store; })(),
         assistantGroups: () => windows.list({ subject: grant.subject }).groups,
         // A bot another bot created joins its chief's group: a view of its session, and its details.

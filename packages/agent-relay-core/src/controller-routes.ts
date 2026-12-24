@@ -1,3 +1,4 @@
+import { recoverUpdate } from './update-recovery.js';
 import { dispatchUpdate, reconcileTeamUpdate } from './team-update.js';
 import { isHostProviderChange, isHostProviderExecutableChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import { controllerReleases } from './controller-releases.js';
@@ -22,7 +23,7 @@ import { type Succession } from './succession-service.js';
  * Ports: access, brokerState, rpc, successionAction, options. It keeps no state of its own beyond what is said above.
  */
 export interface ControllerRoutesPorts {
-  options: Pick<HostBrokerOptions, 'controllerReleases' | 'now'>;
+  options: Pick<HostBrokerOptions, 'controllerReleases' | 'now' | 'updateRecoveryKey'>;
   access: Access;
   brokerState: BrokerState;
   rpc: HostSession['rpc'];
@@ -70,6 +71,20 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
         ...(results.some(result => result.status === 'rejected') ? { bridgeError: 'An upgrade component for older Controllers is unavailable. Refresh and retry after it is published.' } : {}) });
     }
 
+    const recovery = /^\/v1\/remote\/hosts\/([^/]+)\/controller-update\/recover-team$/.exec(url.pathname);
+    if (recovery) {
+      requireOwner(subject); requireAccess(recovery[1]!, subject);
+      if (!options.updateRecoveryKey) throw new BrokerError(409, 'maintenance_conflict', 'Update recovery is disabled.');
+      const host = requireHost(recovery[1]!);
+      if (request.method === 'GET') return json(200, { connection: host.connectionId });
+      if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+      const result = await recoverUpdate(brokerState, host, options.updateRecoveryKey, await readBody(request),
+        () => (options.controllerReleases ?? controllerReleases).latest({ refresh: true }),
+        () => rpc(host, 'GET', '/remote/controller-update'),
+        body => rpc(host, 'POST', '/remote/controller-update', undefined, body),
+        () => { requireOwner(principal(context)); requireAccess(host.id, principal(context)); }, options.now ?? Date.now);
+      return new Response(result.body, { status: result.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
     const reconcile = /^\/v1\/remote\/hosts\/([^/]+)\/controller-update\/reconcile-team$/.exec(url.pathname);
     if (reconcile) {
       requireOwner(subject); requireAccess(reconcile[1]!, subject);

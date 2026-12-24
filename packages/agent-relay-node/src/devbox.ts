@@ -37,7 +37,7 @@ export async function createDevboxServer(options: DevboxServerOptions) {
   const auth = { origin: url.origin, issuer: url.origin, secret: identity.secret, cookiePrefix: 'devbox' };
   const relay = createGatewayRelay({ ...auth, stateFile: join(options.stateDir, 'relay', 'state.json'),
     ...(options.journals ? { journalFile: join(options.stateDir, 'relay', 'journals.sqlite'), ...(options.journalLimits ? { journalLimits: options.journalLimits } : {}) } : {}),
-    requestInterceptor: createDevboxAuthentication(auth),
+    disableDeviceTrust: true, requestInterceptor: createDevboxAuthentication(auth),
     recentAuthentication: grant => grant.subject === 'devbox' ? true : undefined,
     // Return idle Window polls before an outer preview tunnel's response deadline.
     windowChangesWaitMs: options.windowChangesWaitMs ?? 10000,

@@ -4,6 +4,7 @@ import { useTranslate } from '@orchardworks/agent-client-web/react';
 import { Button } from '../../ui/Button.js';
 import { browserSessions, revokeAllBrowserSessions, revokeBrowserSession, securityAudit, SecurityError,
   type BrowserSession, type BrowserSessions, type SecurityEvent } from '../../kernel/security-client.js';
+import { TrustedDevices } from './TrustedDevices.js';
 import { ReauthenticationNotice } from '../../conversation/ReauthenticationNotice.js';
 
 const time = (value: number, t: Translate) => value === 0 ? t('settings.security.notRecorded') : new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -83,6 +84,7 @@ export function SecurityPanel({ onClose, onSignedOut }: { onClose(): void; onSig
           <Button variant="plain" disabled={busy} onClick={() => setConfirmation(undefined)}>{t('common.cancel')}</Button>
         </div> : null}
       </section>
+      {sessions?.trustedDevices === true ? <TrustedDevices key={attempt} recent={sessions.recentAuthentication} /> : null}
       <section aria-labelledby="sensitive-actions-title"><h2 id="sensitive-actions-title">{t('settings.security.sensitive')}</h2>
         {sessions?.recentAuthentication ? <p>{t('settings.security.recent')}</p> : sessions ? <ReauthenticationNotice /> : <p>{t('settings.security.checkingRecent')}</p>}
         {sessions?.authenticatedAt != null ? <p>{t('settings.security.lastSignIn', { time: time(sessions.authenticatedAt, t) })}</p> : null}

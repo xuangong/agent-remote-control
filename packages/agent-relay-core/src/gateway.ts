@@ -41,6 +41,7 @@ import { provisionGatewayHostKey, revokeGatewayHostKey, validateBootstrapBody } 
 import { createRelayState, stageRelayState, type HostedRelayState, type RelayStateCommitMetrics, type RelayStateStore } from './state.js';
 import { assertSuccessionCapacity, isSuccessionCapacityError, type SuccessionEncodingCosts } from './succession-capacity.js';
 import { createTimerRelayScheduler, type RelayScheduler } from './scheduler.js';
+import { createDeviceTrust } from './gateway-trusted-devices.js';
 import { readJson } from './request.js';
 import { createSubdomainPreviewAccess } from './preview-subdomain-access.js';
 import { previewDomainOrigin, isPreviewDomain } from './preview-domain.js';
@@ -84,6 +85,8 @@ export type HostedRelayOptions = HostedAuthOptions & {
   windowChangesWaitMs?: number;
   clientAddress?(request: Request): string;
   keyLifetimeMs?: number;
+  /** Local Devbox sign-in cannot confer device trust. */
+  disableDeviceTrust?: boolean;
   /** Trusted composition may override the additional interactive sign-in requirement. */
   recentAuthentication?(grant: HostedGrant): boolean | undefined;
   /** The deadlines of a connected Host's registration and heartbeat; a host composition lets tests shorten them. */
@@ -401,6 +404,8 @@ export function createHostedRelay(options: HostedRelayOptions) {
   const domainOrigin = (broker: ReturnType<typeof createHostBroker>, hostId: string, id: string) => previewDomainOrigin(broker.previews.nameId(hostId, id), options.previewDomain!, auth.origin);
 
   const security = createSecurityPolicy(state);
+  const trustedDevices = createDeviceTrust({ origin: auth.origin, state, security, authentication, browser: sessions.browserSession,
+    broker: namespace => tenants.get(namespace)?.broker, available: () => !closing && !failed && durable && accountBacked && !options.disableDeviceTrust });
   const cliAuthorizations = createCliAuthorizations();
   const recentAuthentication = (grant: HostedGrant) => options.recentAuthentication?.(grant) ?? security.recent(grant.authenticatedAt);
   const verifyControl = auth.provider === 'mainsite' ? createGatewayControlVerifier(auth, state) : undefined;
@@ -479,6 +484,12 @@ export function createHostedRelay(options: HostedRelayOptions) {
       if (tenants.size >= (options.maxTenants ?? 64)) return undefined;
       const stageBroker = (draft: HostedRelayState, broker: RemoteHostBrokerState) => {
         const previous = draft.tenants.find(value => value.namespace === grant.namespace);
+        if (previous && previous.broker.hosts.length > broker.hosts.length) {
+          // A recovery can restore the same Host and installation IDs. Drop grants in the revocation commit.
+          for (const record of draft.sessions) if (record.grant.namespace === grant.namespace && record.trustedDevices) {
+            record.trustedDevices = record.trustedDevices.filter(item => broker.hosts.some(host => host.id === item.hostId && host.installationId === item.installationId));
+          }
+        }
         if (previous) previous.broker = broker;
         else draft.tenants.push({ subject: grant.subject, namespace: grant.namespace, broker });
         projectSuccessionFavorites(draft, grant.subject, !!entry && entry.authorityUntil > Date.now());
@@ -659,6 +670,13 @@ export function createHostedRelay(options: HostedRelayOptions) {
     if (auth.provider === 'google' && ['/v1/remote/host/bootstrap', '/gateway/control', '/auth/session'].includes(url.pathname)) return json(404, { error: 'This authentication capability is unavailable.' });
     const hook = /^\/hooks\/([A-Za-z0-9_-]{1,64})\/([0-9a-f]{12}\.[A-Za-z0-9_-]{43})$/.exec(url.pathname);
     if (hook) return handleHook(request, hook[1]!, hook[2]!);
+    if (url.pathname === '/auth/trusted-devices' || url.pathname.startsWith('/auth/trusted-devices/')) {
+      if (url.pathname !== '/auth/trusted-devices/redeem') {
+        const grant = await authorize(request);
+        if (grant instanceof Response) return grant;
+      }
+      return trustedDevices(request);
+    }
     if (url.pathname === '/v1/remote/host/bootstrap') return bootstrapHost(request, url);
     if (url.pathname === '/_arc/preview-authorize' && subdomainAccess) {
       if (request.method !== 'POST' || !originAllowed(request)) return json(403, {});
@@ -786,7 +804,7 @@ export function createHostedRelay(options: HostedRelayOptions) {
       if (request.headers.has('origin') && !originAllowed(request)) return json(403, {error:'Origin is not allowed.'});
       if (request.method === 'GET' && url.pathname === '/auth/sessions') {
         const browser = await sessions.browserCookie(request);
-        const response = json(200, { sessions: sessions.list(grant.subject, request), authenticatedAt: grant.authenticatedAt ?? null, recentAuthentication: recentAuthentication(grant) });
+        const response = json(200, { ...(durable && !options.disableDeviceTrust && sessions.browserSession(request) ? { trustedDevices: true } : {}), sessions: sessions.list(grant.subject, request), authenticatedAt: grant.authenticatedAt ?? null, recentAuthentication: recentAuthentication(grant) });
         if (browser) response.headers.append('set-cookie', `${gatewayCookieName(auth.origin, 'browser', auth.cookiePrefix)}=${browser}; ${cookieFlags}; Max-Age=31536000`);
         return response;
       }

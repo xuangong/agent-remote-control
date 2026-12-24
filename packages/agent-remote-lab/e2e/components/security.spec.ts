@@ -86,3 +86,38 @@ test('daemon restart requires Host confirmation and fits the settings panel', as
   expect(writes).toBe(1);
   await expect(page.getByLabel('Message draft')).toHaveValue('Unsent draft');
 });
+
+test('device trust distinguishes an old installation and lets the owner revoke another browser', async ({ page }, testInfo) => {
+  const namespace = 'a'.repeat(64);
+  const hostId = '8a41ef58-1999-45c6-83af-dde36a7fdc12';
+  const installationId = 'efa376f5-9c37-49bd-9b17-27566787b94a';
+  let revoked = false;
+  await page.route('**/auth/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/auth/status') return route.fulfill({ json: { basePath: '/u/' + namespace + '/', expiresAt: Date.now() + 120000 } });
+    if (path === '/auth/sessions') return route.fulfill({ json: { trustedDevices: true, sessions: [], authenticatedAt: Date.now(), recentAuthentication: true } });
+    if (path === '/auth/trusted-devices/revoke') {
+      expect(route.request().postDataJSON()).toEqual({ id: 'trust-1' });
+      revoked = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === '/auth/trusted-devices') return route.fulfill({ json: { label: 'Owner', namespace, subject: 'account-1',
+      targets: [{ name: 'Studio Mac', hostId, installationId, connectionId: 'current' }, { name: 'Laptop', hostId: 'old', installationId: 'old-controller' }],
+      grants: revoked ? [] : [{ id: 'trust-1', hostId, installationId, label: 'Office browser', scope: 'provider-executable', publicKey: 'B' + 'A'.repeat(86) + '=',
+        current: false, createdAt: Date.now(), expiresAt: Date.now() + 60000 }] } });
+    return route.fulfill({ json: { events: [] } });
+  });
+  await page.goto('/e2e/fixtures/security.html');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  const devices = page.getByRole('region', { name: 'Trusted devices' });
+  await expect(devices.getByText('Office browser')).toBeVisible();
+  await expect(devices.getByRole('button', { name: 'Trust this browser' })).toHaveCount(1);
+  await expect(devices.getByText(/Connect this computer/)).toBeVisible();
+  await devices.scrollIntoViewIfNeeded();
+  expect(await devices.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await devices.screenshot({ path: testInfo.outputPath('devices.png') });
+  await devices.getByRole('button', { name: 'Revoke trust' }).click();
+  await expect(devices.getByText('Office browser')).toHaveCount(0);
+  expect(revoked).toBe(true);
+});

@@ -75,6 +75,7 @@ export interface StackOptions extends Omit<ScriptedProviderOptions, 'succession'
    * state: no journals (so no smart reading, and sessions are read live from the Controller), no `journalLimits`, and no `restartRelay`.
    */
   signIn?: { automaticSignIn?: boolean };
+  deviceTrust?: { confirm(code: string): Promise<boolean>; changes: unknown[] };
   /** Origins of push services the Relay may send to besides the browsers' own, such as the push service simulator's. */
   pushServices?: readonly string[];
   /** Gives the Controller its fixed maintenance actions, as one run by a service manager has them: it declares a supervisor and counts the exits a restart asks for. */
@@ -98,7 +99,7 @@ export async function startStack(options: StackOptions = {}) {
     const origin = `http://127.0.0.1:${port}`;
     const relayOptions = { origin, stateDir: join(state, 'relay'), webDist, journals: true, ...(options.journalLimits ? { journalLimits: options.journalLimits } : {}), ...(controllerReleases ? { controllerReleases } : {}),
       ...(options.pushServices ? { pushServices: options.pushServices } : {}) };
-    const gateway = options.signIn ? await createSignInGateway({ origin, webDist, ...(options.signIn.automaticSignIn ? { automaticSignIn: true } : {}),
+    const gateway = options.signIn ? await createSignInGateway({ origin, webDist, ...(options.deviceTrust ? { stateFile: join(state, 'gateway.json') } : {}), ...(options.signIn.automaticSignIn ? { automaticSignIn: true } : {}),
       ...(controllerReleases ? { controllerReleases } : {}) }) : undefined;
     const startRelay = async () => {
       const started = gateway ? await gateway.createRelay() : await createDevboxServer(relayOptions);
@@ -126,7 +127,19 @@ export async function startStack(options: StackOptions = {}) {
     if (controller) throw new Error('The Controller is already running.');
     // The state directory is what gives the Controller its outbox (receipts of the messages it took), so a message sent while it is away waits at the Relay.
     const identity = runningVersion ? { version: runningVersion, revision: 'a'.repeat(40), platform: process.platform, arch: process.arch, nodeMajor: Number(process.versions.node.split('.')[0]), remoteUpdate: true } : undefined;
-    controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
+    const snapshot = () => ({ revision: 'r1', providers: [{ providerId: 'codex', displayName: 'Codex', state: 'enabled' as const,
+      executable: { source: 'automatic' as const, path: '/fixture/codex' } }] });
+    controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.deviceTrust ? {
+      confirmDevice: operation => options.deviceTrust!.confirm(operation.nonce.slice(0, 8)),
+      providerDiscovery: {
+        registrations: [provider.registration], enabled: () => true, snapshot, refresh: async () => {}, stop: async () => {},
+        subscribe: () => () => {}, onRegistration() {},
+        async control(request) {
+          if (request.method === 'POST' && request.path === '/remote/provider-executable') options.deviceTrust!.changes.push(JSON.parse(request.body!));
+          return { status: 200, body: JSON.stringify(request.path.startsWith('/remote/provider-executable?') ? { providerId: 'codex', candidates: [] } : snapshot()) };
+        },
+      },
+    } : {}), ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
       restart: async (version: string) => { updates.restarts.push(version); }, release: async () => update!.release,
       install: async (release: ControllerRelease) => { updates.installed.push(release.version); } } } : {}), ...(options.succession ? { succession: { controllerId: installationId, stateDirectory: join(state, 'succession'), enrollment: true as const } } : {}),
       ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.watcherLimits ? { transcriptWatcherLimits: options.watcherLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: uplinkHold?.url ?? `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });

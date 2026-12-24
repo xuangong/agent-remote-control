@@ -72,3 +72,11 @@ it('accepts the executable route as a read with a provider query and as a change
   expect(decodeRemoteHostUplinkMessage(JSON.stringify(register)).status).toBe('ok');
   expect(decodeRemoteHostUplinkMessage(JSON.stringify({ ...register, providerExecutables: false })).status).toBe('rejected');
 });
+
+it('limits device redemption to a Host POST with a body', () => {
+  const frame = { uplinkVersion: 2, type: 'rpc_request', requestId: 'r', method: 'POST', path: '/remote/trusted-device', body: '{}' };
+  expect(decodeRemoteHostUplinkMessage(JSON.stringify(frame)).status).toBe('ok');
+  for (const invalid of [{ ...frame, sessionId: 'session' }, { ...frame, path: frame.path + '?x=y' }, { ...frame, method: 'GET' }, { ...frame, body: undefined }]) {
+    expect(decodeRemoteHostUplinkMessage(JSON.stringify(invalid)).status).toBe('rejected');
+  }
+});

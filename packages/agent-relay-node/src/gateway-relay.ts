@@ -26,6 +26,7 @@ export type GatewayRelayOptions = HostedAuthOptions & {
   servePage?(request: IncomingMessage, response: ServerResponse): Promise<boolean>;
   /** Trusted runtime composition only; production entrypoints do not install authentication interceptors. */
   requestInterceptor?: GatewayRelayRequestInterceptor;
+  disableDeviceTrust?: boolean;
   recentAuthentication?: HostedRelayOptions['recentAuthentication'];
   windowChangesWaitMs?: HostedRelayOptions['windowChangesWaitMs'];
   controllerReleases?: HostedRelayOptions['controllerReleases'];
@@ -140,7 +141,7 @@ export function createGatewayRelay(options: GatewayRelayOptions) {
         if (previewOrigin && new URL(previewOrigin).port === '0') { const preview = new URL(previewOrigin); preview.port = String(address.port); previewOrigin = preview.origin; }
         if (!originKnown) await openDurableParts();
         const initial = storage ? migrateLegacyNodeState(storage.initial, auth) : undefined;
-        runtime = createHostedRelay({ ...auth, previewOrigin, previewDomain: options.previewDomain, clientAddress: request => clientAddresses.get(request) ?? 'unknown', maxTenants: options.maxTenants, keyLifetimeMs: options.keyLifetimeMs, recentAuthentication: options.recentAuthentication, windowChangesWaitMs: options.windowChangesWaitMs, ...(options.scheduler ? { scheduler: options.scheduler } : {}), ...(options.brokerScheduler ? { brokerScheduler: options.brokerScheduler } : {}), ...(options.controllerReleases ? { controllerReleases: options.controllerReleases } : {}), ...(options.authorityOutageGraceMs !== undefined ? { authorityOutageGraceMs: options.authorityOutageGraceMs } : {}),
+        runtime = createHostedRelay({ ...auth, disableDeviceTrust: options.disableDeviceTrust, previewOrigin, previewDomain: options.previewDomain, clientAddress: request => clientAddresses.get(request) ?? 'unknown', maxTenants: options.maxTenants, keyLifetimeMs: options.keyLifetimeMs, recentAuthentication: options.recentAuthentication, windowChangesWaitMs: options.windowChangesWaitMs, ...(options.scheduler ? { scheduler: options.scheduler } : {}), ...(options.brokerScheduler ? { brokerScheduler: options.brokerScheduler } : {}), ...(options.controllerReleases ? { controllerReleases: options.controllerReleases } : {}), ...(options.authorityOutageGraceMs !== undefined ? { authorityOutageGraceMs: options.authorityOutageGraceMs } : {}),
           ...(options.push ? { push: options.push } : {}), ...(options.onPushProblem ? { onPushProblem: options.onPushProblem } : {}),
           ...(storage ? { successionEnrollment: true, successionEncodingCosts: { ...hostedRecordEncodingCosts(auth), acceptsSnapshot: storage.acceptsSnapshot } } : {}),
           ...(options.stateFile ? { diagnosticStorage: openGatewayDiagnostics(options.stateFile, auth) } : {}),

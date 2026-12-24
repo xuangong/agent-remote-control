@@ -13,6 +13,7 @@ export const GATEWAY_OWNER = 'alice';
 export interface GatewayOptions {
   origin: string;
   webDist: string;
+  stateFile?: string;
   automaticSignIn?: boolean;
   controllerReleases?: Parameters<typeof createGatewayRelay>[0]['controllerReleases'];
 }
@@ -23,14 +24,21 @@ export async function createSignInGateway(options: GatewayOptions) {
   const secret = randomBytes(32).toString('base64url');
   const origin = options.origin;
   let automatic = options.automaticSignIn ?? false;
+  let authenticatedAt = Date.now();
   const sign = (nonce: string, issuer: string) => {
     const iat = Math.floor(Date.now() / 1000);
-    const content = [{ alg: 'HS256', typ: 'arc-relay+jwt' }, { iss: issuer, aud: origin, sub: GATEWAY_OWNER, nonce, iat, exp: iat + 900, jti: randomUUID() }]
+    const content = [{ alg: 'HS256', typ: 'arc-relay+jwt' }, { iss: issuer, aud: origin, sub: GATEWAY_OWNER, nonce, iat, exp: iat + 900, jti: randomUUID(),
+      ...(options.stateFile ? { authenticatedAt, continuation: randomBytes(32).toString('base64url'), sessionExpiresAt: Date.now() + 3600000 } : {}) }]
       .map(value => Buffer.from(JSON.stringify(value)).toString('base64url')).join('.');
     return content + '.' + createHmac('sha256', secret).update(content).digest('base64url');
   };
   let issuer = '';
   const authority = createServer((request, response) => {
+    if (options.stateFile && request.method === 'POST' && request.url?.startsWith('/api/agent-remote/')) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ active: true, subject: GATEWAY_OWNER, authenticatedAt, expiresAt: Date.now() + 3600000, validUntil: Date.now() + 60000 }));
+      return;
+    }
     const challenge = new URL(request.url!, issuer).searchParams.get('challenge')!;
     const callback = `${origin}/auth/callback#ticket=${sign(challenge, issuer)}`;
     if (automatic) { response.writeHead(302, { location: callback }); response.end(); return; }
@@ -41,8 +49,8 @@ export async function createSignInGateway(options: GatewayOptions) {
   issuer = `http://127.0.0.1:${(authority.address() as { port: number }).port}`;
 
   const createRelay = async () => {
-    // The issuer signs tickets only, which a Relay without durable state accepts as the session; so this Relay keeps no state and no journals.
-    const relay = createGatewayRelay({ origin, issuer, secret,
+    // Only the device trust flows need a persisted session and renewal authority.
+    const relay = createGatewayRelay({ origin, issuer, secret, stateFile: options.stateFile,
       ...(options.controllerReleases ? { controllerReleases: options.controllerReleases } : {}),
       servePage: await createGatewayStaticPages(options.webDist) });
     return { listen: (port: number, bind = '127.0.0.1') => relay.listen(port, bind), close: () => relay.close() };
@@ -77,6 +85,7 @@ export async function createSignInGateway(options: GatewayOptions) {
 
   return {
     createRelay, signInOwner, invitation,
+    ageLogin() { authenticatedAt = Date.now() - 900000; },
     /** Whether the issuer signs a returning browser in without showing its page. */
     get automaticSignIn() { return automatic; },
     set automaticSignIn(value: boolean) { automatic = value; },

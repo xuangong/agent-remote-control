@@ -88,6 +88,11 @@ export function createHostedSessions(auth: HostedAuthOptions, state: RelayState,
     return operation.finally(() => { for (const record of group) pending.delete(record.hash); });
   }
   return {
+    browserSession(request: Request) {
+      const record = recordFor(request);
+      return record?.id && record.browserId && !record.commandLine && record.sessionExpiresAt > Date.now() &&
+        record.grant.expiresAt > Date.now() && identity.read(request) === record.browserId ? record : undefined;
+    },
     async exchange(grant: HostedGrant, request?: Request, retainedBrowserId?: string): Promise<{ status: 'active'; token: string; grant: HostedGrant; expiresAt: number; browserCookie?: string } | { status: 'denied' | 'unavailable' | 'capacity' }> {
       if (!provider.persistent(grant)) return grant.provider === 'google' ? { status: 'denied' } : { status: 'active', token: grant.ticket, grant, expiresAt: grant.expiresAt };
       const result = await provider.renew(grant);

@@ -26,7 +26,7 @@ Module: `packages/agent-controller/src/provider-discovery.ts` (the scan, the sav
 - E12. A Relay that does not see the Host announce `providerExecutables` answers 409; a session caller of the CLI is refused 403 before anything is forwarded.
 
 ## Guarantees
-- E13. Only the owner reaches the route; a shared user and a stranger get 403. Saving a choice also needs a recent sign-in, like the Relay's other sensitive routes (403 `reauthentication_required`); listing candidates does not. The Controller never runs a shell, and a path with a control character is refused before the machine is touched.
+- E13. Only the owner reaches the route; a shared user and a stranger get 403. Saving a choice needs a recent sign-in (403 `reauthentication_required`) or a valid [trusted browser proof](../../../account-owner-enrollment.md) redeemed for this selection. Listing candidates needs neither. The Controller never runs a shell, and a path with a control character is refused before the machine is touched.
 - E14. The listing runs with the secrets of the Controller removed from its environment.
 
 ## Page
@@ -47,7 +47,7 @@ Module: `packages/agent-controller/src/provider-discovery.ts` (the scan, the sav
 | E10 | `native-probe.test.ts` > "waits 15 seconds for a version on Windows and 5 seconds elsewhere", "runs the version check without a shell, hidden, with the platform timeout, and returns the version" |
 | E11 | `provider-discovery.test.ts` > "refuses a choice that fails its check and leaves the saved setting and the provider as they were", "rejects stale revisions, unknown providers and malformed changes"; `provider-executables.test.ts` > "validates a typed path: absolute, a file, resolvable and new enough" |
 | E12 | `controller-routes.test.ts` (the 409 without the capability); `host.test.ts` > "tells the Relay it answers executable choices, and refuses the choice to a session" |
-| E13 | `controller-routes.test.ts`; `gateway-security.test.ts` (recent sign-in for the choice only); `controller-on-relay.integration.test.ts` (a stranger gets 403); `provider-executables.test.ts` > "refuses control characters in a typed path before touching the machine" |
+| E13 | `e69-trusted-device.e2e.ts`, `gateway-trusted-devices.test.ts`, `controller-routes.test.ts`; `gateway-security.test.ts` (recent sign-in for the choice only); `controller-on-relay.integration.test.ts` (a stranger gets 403); `provider-executables.test.ts` > "refuses control characters in a typed path before touching the machine" |
 | E14 | `provider-discovery.test.ts` > "does not run the candidate listing with the Controller's own secrets" |
 | E15 | `HostProviders.test.tsx` (every test); `directory-client.test.ts` > "lists the executables of a coding agent and chooses one, and keeps the Host's refusal as a reason the page can translate"; component spec `provider-executables.spec.ts` |
 | E16 | Not tested: it states a gap, not a behaviour; it closes when OpenCode's registration reports its program. |

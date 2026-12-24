@@ -80,6 +80,7 @@ export interface RemoteHostUplinkClientOptions {
   /** Answer Host status reads (sessions, CPU, memory and disks); advertised so a Relay asks only Controllers that can. */
   readonly hostStatus?: true;
   /** The Controller keeps a background summary and answers `/remote/host-status?summary=1` with it. */
+  readonly trustedDevice?: true;
   readonly hostSummary?: true;
   /** Answer the session incident reads and reports (`/remote/incidents`); advertised so a Relay forwards them only to Controllers that can. */
   readonly incidents?: true;
@@ -247,6 +248,7 @@ export function createRemoteHostUplinkClient(options: RemoteHostUplinkClientOpti
     // A Relay that understands reply facts acknowledges sessionStates: 2, one that also knows the background state 3; older ones keep acknowledging 1.
     if (options.sessionStates) { endpoint.searchParams.set('sessionStates', '1'); endpoint.searchParams.set('sessionReplyFacts', '1'); endpoint.searchParams.set('sessionBackground', '1'); }
     if (options.hostStatus) endpoint.searchParams.set('hostStatus', '1');
+    if (options.trustedDevice) endpoint.searchParams.set('trustedDevice', '1');
     if (options.hostSummary) endpoint.searchParams.set('hostSummary', '1');
     if (options.incidents) endpoint.searchParams.set('incidents', '1');
     if (options.maintenance) endpoint.searchParams.set('maintenance', '1');

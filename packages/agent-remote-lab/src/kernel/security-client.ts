@@ -4,7 +4,7 @@ import { withMessageKey } from '@orchardworks/agent-client/locale';
 import type { MessageKey } from '@orchardworks/agent-client';
 
 export interface BrowserSession { id: string; label: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean; identified?: boolean; sessionCount?: number; activity?: number[] }
-export interface BrowserSessions { sessions: BrowserSession[]; authenticatedAt: number | null; recentAuthentication: boolean }
+export interface BrowserSessions { trustedDevices?: true; sessions: BrowserSession[]; authenticatedAt: number | null; recentAuthentication: boolean }
 export interface SecurityEvent { id: string; at: number; action: string; outcome: string; hostId?: string }
 export class SecurityError extends Error {
   constructor(message: string, readonly code?: string, readonly status?: number) { super(message); }

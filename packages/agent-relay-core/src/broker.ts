@@ -282,6 +282,20 @@ export function createHostBroker(options: HostBrokerOptions) {
   return {
     previews,
     authenticateDevice,
+    deviceTargets(subject: string) {
+      if (!accountBacked || !options.ownerSubject || !owner(subject)) return [];
+      return [...brokerState.hosts.values()].map(host => ({
+        hostId: host.id, installationId: host.installationId, name: host.customName ?? host.name,
+        connectionId: host.ready && host.trustedDevice && host.providerExecutables ? host.connectionId : undefined,
+      }));
+    },
+    async deviceOperation(subject: string, hostId: string, connectionId: string, ticket: string) {
+      requireOwner(subject);
+      const host = requireHost(hostId);
+      if (!accountBacked || !options.ownerSubject || !host.trustedDevice || !host.providerExecutables || host.connectionId !== connectionId)
+        throw new Error('Device registration changed.');
+      return rpc(host, 'POST', '/remote/trusted-device', undefined, JSON.stringify({ ticket }));
+    },
     async markGatewayKeyRequested(value: string): Promise<boolean> {
       return brokerState.commit(draft => {
         const device = authenticateDevice(value);

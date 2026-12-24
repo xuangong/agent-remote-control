@@ -95,3 +95,4 @@ export * from './host-notes.js';
 export * from './host-os.js';
 export * from './host-load.js';
 export { UNSUPPORTED } from './tolerant-read.js';
+export * from './trusted-device.js';

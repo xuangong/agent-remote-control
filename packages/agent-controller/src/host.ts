@@ -1,3 +1,4 @@
+import { trustedControl } from './gateway-device-trust.js';
 import { readForkContext } from './fork-context.js';
 import { routineSessionIdle, TeamRuntime, type TeamRuntimeAccess } from './team.js';
 import { freeMemoryShare, hostLoad, UNSUPPORTED, type JournalRelayMessage, type JournalWarm, type OutboxHostCall, type TeamHostCall } from '@orchardworks/agent-remote-protocol';
@@ -32,7 +33,7 @@ import { createHostSummary } from './host-summary.js';
 import { trackedNativeProcesses } from './maintenance/tracked-processes.js';
 import { createHostMaintenanceRuntime, type HostMaintenanceOptions } from './maintenance/wiring.js';
 import { createHostStatusReader, hostStatusPaths } from './host-status.js';
-import { createObservability } from './observability/index.js';
+import { createObservability, sendFailureCode } from './observability/index.js';
 import { allowedWorkspace, protectHostDirectory } from './execution-policy.js';
 import { SessionRoles } from './session-role-succession.js';
 import { roleSessionConfig } from './role-session-creation.js';
@@ -103,6 +104,7 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   environment?: HostEnvironment;
   onRelayDiagnostics?: (entries: RelayDiagnostic[]) => void | Promise<void>;
   onDiagnostic?: (diagnostic: AgentHostUplinkDiagnostic) => void | Promise<void>;
+  confirmDevice?: Parameters<typeof trustedControl>[0]['confirm'];
   uplink: { url: string; remoteKey: string; onCredential?: (credential: string) => Promise<void> };
   /** The Controller's link to the Relay: builds the uplink client of one connection. A test plays the Relay's side with a fake. */
   uplinkClient?: (options: RemoteHostUplinkClientOptions) => RemoteHostUplinkClient;
@@ -125,12 +127,6 @@ export interface AgentHost {
   replaceUplink(uplink: AgentHostOptions['uplink']): Promise<{ hostId: string }>;
   close(): Promise<void>;
 }
-
-/** The code a failed send is recorded under: the error's own code when it has one, else a general one. */
-const sendFailureCode = (error: unknown): string => {
-  const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
-  return typeof code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : 'send_failed';
-};
 
 export function createAgentHost(options: AgentHostOptions): AgentHost {
   if (options.succession?.enrollment && options.succession.controllerId !== options.installationId) throw new Error('Succession Controller identity must match the installed Controller.');
@@ -197,11 +193,15 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     runtime.setRelayConnected(false);
     runtime.journals.available(undefined);
     const current = fence.begin();
+    let credential = config.remoteKey;
+    const confirm = options.providerDiscovery && options.confirmDevice;
+    const control = trustedControl({ confirm, origin: siteOrigin(), installationId: options.installationId, hostId: registeredHostId,
+      current: () => fence.isCurrent(current) && state === 'registered', credential: () => credential, control: hostControl });
     return { superseded: false, client: (options.uplinkClient ?? createRemoteHostUplinkClient)({ relay: runtime.relay, installationId: options.installationId, name: options.name, environment: options.environment, controller: options.controller?.identity,
       ...(options.team ? { teamManagement: true, tasks: true, teamDeltas: true,
         // A provider can be a coordinator's when its sessions get the task tools as the mode changes: during the session (live) or declared at creation.
         coordinatorProviders: options.registrations.filter(({ adapter }) => ['live', 'creation'].includes(adapter.descriptor.sessionExtensions?.toolNamespaces ?? '')).map(({ adapter }) => adapter.descriptor.providerId) } : {}),
-      hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
+      ...(confirm ? { trustedDevice: true as const } : {}), hostStatus: true, ...(options.summarySampling === true ? { hostSummary: true as const } : {}),
       ...(maintenance ? { maintenance: true as const, endProgram: true as const } : {}),
       ...(runtime.observability ? { incidents: true as const } : {}),
       ...(runtime.outbox ? { outbox: {
@@ -219,8 +219,8 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
         shown: (sessionKeys: readonly string[], warm?: JournalWarm) => { fence.whenCurrent(current, () => runtime.sessionsShown(sessionKeys, warm)); }, warm: true as const, presenceActions: true as const, residentBudget: true as const } } : {}),
       sessionStates: runtime.sessionStates, earlyFileReads: true as const,
       providers: describeProviders(), ...(options.providerDiscovery ? { providerChanges: { current: describeProviders, subscribe: options.providerDiscovery.subscribe, executables: true as const } } : {}), url: config.url, remoteKey: config.remoteKey,
-      onCredential: config.onCredential ? credential => fence.persistCredential(current, config.onCredential!, credential) : undefined,
-      resolveSession: runtime.resolveSession, acquireSession: runtime.acquireSession, control: hostControl,
+      onCredential: config.onCredential ? async value => { await fence.persistCredential(current, config.onCredential!, value); credential = value; } : undefined,
+      resolveSession: runtime.resolveSession, acquireSession: runtime.acquireSession, control,
       operationExecutor: scope => observeSends(runtime.executeOperation(scope)),
       previews: previews ? { snapshot: previews.snapshot, subscribe: previews.subscribe, disconnected: previews.disconnected,
         registered: info => previews.registered({ ...info, url: config.url }) } : undefined,

@@ -8,6 +8,7 @@ import { SESSION_REQUEST_ID_HEADER, isRelayRequestLeg, isSessionIncident, isSess
 import { isSuccessionDescription, isSuccessionActionResult, type SuccessionDescription, type SuccessionActionResult, type NativePrefixSelection } from '@orchardworks/agent-remote-protocol';
 export type { SuccessionDescription, SuccessionActionResult } from '@orchardworks/agent-remote-protocol';
 import type {NativeSessionOwner} from '@orchardworks/agent-remote-protocol';
+import { trustedExecutable } from './trusted-device.js';
 import { workspaceFetch } from './workspace-access.js';
 import { isCodexDaemonStatus, type CodexDaemonStatus, type CodexDaemonRestart } from '@orchardworks/agent-remote-protocol';
 import type { ControllerReleaseDiscovery, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
@@ -136,7 +137,9 @@ export class RemoteHostClient implements HostPairingService {
   invitation?: PairingInvitation;
   constructor(private readonly baseUrl: string) {}
   private async request<T>(path: string, method = 'GET', requestBody?: unknown, timeoutMs?: number): Promise<T> {
-    const response = await workspaceFetch(new URL(`v1/remote/${path}`, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`), { method, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    const executable = /^hosts\/([^/]+)\/provider-executable$/.exec(path);
+    const trusted = method === 'POST' && executable ? await trustedExecutable(this.baseUrl, decodeURIComponent(executable[1]!), requestBody as HostProviderExecutableChange) : undefined;
+    const response = trusted ?? await workspaceFetch(new URL(`v1/remote/${path}`, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`), { method, ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       ...(method === 'POST' || method === 'PUT' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(requestBody ?? {}) } : {}) });
     const body = await response.json();
     const refusal = !response.ok && isHostProviderRejection(body) ? providerReasonWords(body.code, body.data) : undefined;

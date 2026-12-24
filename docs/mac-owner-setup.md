@@ -2,7 +2,7 @@
 
 ## Choose the right setup
 
-**Use an ARC account to manage trusted devices?** Wait for [account enrollment](account-owner-enrollment.md).
+**Use an ARC account to manage trusted devices?** See [account enrollment and upgrade order](account-owner-enrollment.md).
 This local utility cannot verify account ownership. It has no browser, network or command signing interface.
 Controller 0.3.66 and 0.3.67 still require individual signatures for protected commands.
 For an independent signer usable today, follow [offline first use](owner-first-use.md).

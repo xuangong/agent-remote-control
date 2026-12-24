@@ -1,6 +1,7 @@
 import { atomicWriteFile } from '@orchardworks/agent-platform';
 import { runWindowCommand } from './window-command.js';
 import {runClaudeCommand} from './claude-command.js';
+import { confirmEnrollment } from './gateway-device-trust.js';
 import { createDaemonMonitor } from './codex-daemon-monitor.js';
 import { restartCodexDaemon, supportsCodexDaemonControl } from './codex-daemon-runner.js';
 import { controllerIdentity, pruneControllerPackages, refreshInstalledLauncher, requestLauncherRestart } from './controller-update.js';
@@ -234,7 +235,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
   const registrations = providerDiscovery.registrations;
   const identity = await controllerIdentity(import.meta.url);
   const sessionCallers = await prepareSessionCallers(line => writeDiagnostic(line, diagnosticSecrets));
-  const host = createAgentHost({ summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
+  const host = createAgentHost({ confirmDevice: confirmEnrollment, summarySampling: true, ...(sessionCallers ? { sessionCallers } : {}),
     nativeProcesses: machineNativeProcesses(nativeLaunch, line => writeDiagnostic(line, diagnosticSecrets), join(stateDir, 'native-launches.json')), residentMemory: machineMemoryFacts,
     nativeServers: openCodeServers(() => providerDiscovery.registrations.some(item => item.directory.providerId === 'opencode'), () => openCodeServerCommand('status', stateDir, environment)),
     async forwardCommand(scope, hostId, request) {

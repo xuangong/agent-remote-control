@@ -70,6 +70,15 @@ export interface ControllerReleaseDiscovery {
   bridgeReleases?: ControllerRelease[];
   bridgeError?: string;
 }
+// An immediate POST refusal only. A status snapshot cannot certify non-dispatch.
+export const OWNER_KEY_REQUIRED = 'Owner key missing, invalid or changed. Restore the reviewed public file and restart before updating.';
+export const ControllerUpdateRefusal = Type.Object({
+  code: Type.Literal('owner_key_required'), dispatched: Type.Literal(false), error: Type.Literal(OWNER_KEY_REQUIRED),
+  operationId: Type.String({ pattern: '^[A-Za-z0-9_-]{8,128}$' }), version: ControllerVersion,
+}, object);
+export type ControllerUpdateRefusal = Static<typeof ControllerUpdateRefusal>;
+export const isControllerUpdateRefusal = (value: unknown): value is ControllerUpdateRefusal => Value.Check(ControllerUpdateRefusal, value);
+
 export type ControllerUpdatePhase = 'idle' | 'downloading' | 'waiting' | 'restarting' | 'succeeded' | 'failed';
 export interface ControllerUpdateStatus { phase: ControllerUpdatePhase; version?: string; operationId?: string; message?: string; updatedAt: number;
   /** After a failure: how many attempts at this version failed in a row, and the time (ms) before which a retry answers with the failure. */

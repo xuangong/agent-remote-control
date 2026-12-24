@@ -1,8 +1,8 @@
 /** Bind a reviewed installation to one owner update. Registration and heartbeat only read its receipt. */
 import { createHash } from 'node:crypto';
-import { compareControllerVersions, isControllerVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
+import { isControllerUpdateRefusal, compareControllerVersions, isControllerVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import type { BrokerState } from './broker-state.js';
-import { BrokerError, type Host } from './broker-types.js';
+import { BrokerError, type Host, type RpcResponse } from './broker-types.js';
 import type { TeamHold } from './team-maintenance.js';
 
 export interface UpdateApproval {
@@ -40,9 +40,9 @@ function save(state: BrokerState, draft: ReturnType<BrokerState['snapshot']>, ne
 export async function bindUpdate(state: BrokerState, host: Host, target: ControllerRelease, id: string, now: () => number) {
   const current = state.teamHolds.find(item => item.hostId === host.id);
   const pinned = current?.phase === 'open' && !!current.revision;
-  if (!current?.approval && !pinned) return;
+  if (!current?.approval && !pinned) return current;
   const generation = host.generation;
-  await state.commit(draft => {
+  return state.commit<TeamHold>(draft => {
     const approval = current.approval ?? {
       installation: createHash('sha256').update(JSON.stringify([host.installationId])).digest('hex'),
       version: target.version, revision: target.revision,
@@ -61,12 +61,42 @@ export async function bindUpdate(state: BrokerState, host: Host, target: Control
     if (current.pendingUpdate?.operation.id === id) {
       if (current.pendingUpdate.revision !== target.revision || current.pendingUpdate.version !== target.version
         || current.pendingUpdate.installation !== approval.installation) throw new BrokerError(409, 'maintenance_conflict', 'Update target changed.');
-      return { value: undefined, unchanged: true, publish() {} };
+      return { value: current, unchanged: true, publish() {} };
     }
     if (current.pendingUpdate) throw new BrokerError(409, 'maintenance_conflict', 'Review the pending Team update first.');
-    return save(state, draft, { ...current, generation: current.generation + 1,
-      ...(pinned ? { pendingUpdate: bound } : { approval: bound }) });
+    const next = { ...current, generation: current.generation + 1,
+      ...(pinned ? { pendingUpdate: bound } : { approval: bound }) };
+    return { ...save(state, draft, next), value: next };
   });
+}
+
+// Only the direct response to a fresh binding can settle a refusal. In particular,
+// a second POST for an unresolved ID cannot prove what the first attempt did.
+export async function dispatchUpdate(state: BrokerState, host: Host, target: ControllerRelease, id: string,
+  now: () => number, send: () => Promise<RpcResponse>) {
+  const prior = state.teamHolds.find(item => item.hostId === host.id);
+  if (prior?.pendingUpdate || prior?.refusedUpdate?.operation.id === id) {
+    throw new BrokerError(409, 'maintenance_conflict', 'Review the previous Team update before another operation.');
+  }
+  const generation = host.generation, source = host.controller;
+  const hold = await bindUpdate(state, host, target, id, now);
+  const bound = hold?.pendingUpdate ?? hold?.approval;
+  const current = () => host.ready && state.hosts.get(host.id) === host && host.generation === generation
+    && state.teamHolds.find(item => item.hostId === host.id) === hold
+    && host.controller === source && (!bound || selected(state, host, bound));
+  if (!current()) throw new BrokerError(409, 'maintenance_conflict', 'Host changed before update.');
+  const result = await send();
+  if (!hold || !bound?.operation || bound.operation.id !== id || result.status !== 409) return result;
+  let receipt: unknown;
+  try { receipt = JSON.parse(result.body); } catch { return result; }
+  if (!isControllerUpdateRefusal(receipt) || receipt.operationId !== id || receipt.version !== bound.version) return result;
+  const refusedUpdate = { ...bound, operation: bound.operation, code: receipt.code };
+  await state.commit(draft => {
+    if (!current()) return { value: undefined, unchanged: true, publish() {} };
+    const { approval, pendingUpdate, ...rest } = hold;
+    return save(state, draft, { ...rest, generation: hold.generation + 1, refusedUpdate });
+  });
+  return result;
 }
 
 export function createUpdateObserver(state: BrokerState, status: (host: Host) => Promise<{ status: number; body: string }>) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isControllerRelease, compareControllerVersions, releaseCoversHost, controllerUpdateTarget, controllerUpgradeBridgeVersion } from './controller-release.js';
+import { isControllerUpdateRefusal, OWNER_KEY_REQUIRED, isControllerRelease, compareControllerVersions, releaseCoversHost, controllerUpdateTarget, controllerUpgradeBridgeVersion } from './controller-release.js';
 it('binds a stable release to its asset, revision and supported platforms', () => {
   const release = { protocolVersion: '1.8.0', version: '0.2.0', revision: 'a'.repeat(40), sha256: 'b'.repeat(64), asset: 'orchardworks-agent-remote-controller-0.2.0.tgz', nodeMajor: 22, platforms: ['darwin-arm64', 'linux-x64'] };
   expect(isControllerRelease(release)).toBe(true);
@@ -61,4 +61,13 @@ it('selects each Host bridge independently from a mixed-version release catalog'
   expect(controllerUpdateTarget(target, host, bridges)).toEqual(bridge);
   expect(controllerUpdateTarget(target, { ...host, version: '0.2.31' }, bridges)).toEqual(protocolSixBridge);
   expect(controllerUpdateTarget(target, { ...host, version: '0.2.39' }, bridges)).toEqual(target);
+});
+
+it('requires an unambiguous owner key refusal', () => {
+  const refusal = { operationId: 'reviewed-update', version: '0.3.69', code: 'owner_key_required', dispatched: false, error: OWNER_KEY_REQUIRED };
+  expect(isControllerUpdateRefusal(refusal)).toBe(true);
+  for (const change of [{ operationId: '' }, { version: 'next' }, { code: 'unknown' }, { phase: 'restarting' },
+    { dispatched: true }, { dispatched: undefined }, { error: 'unknown' }]) {
+    expect(isControllerUpdateRefusal({ ...refusal, ...change })).toBe(false);
+  }
 });

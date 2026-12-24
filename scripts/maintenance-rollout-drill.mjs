@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { ownerKeyAtStartup } from '../packages/agent-controller/dist/local-owner-key.js';
 import { maintenanceStack } from './local/maintenance-stack.mjs';
 import { createJournal, startJournal, finishJournal } from './lib/owner-fleet.mjs';
 import { begin, createRelease, finish } from './lib/owner-release.mjs';
@@ -71,4 +72,25 @@ test('ordinary dispatch reaches both Controllers before either restart, lost rec
     assert.equal(check.stage, 'reconcile');
     assert.equal(check.pendingOperationId, journal.installations[index].uncertain);
   }
+});
+
+test('a missing owner key leaves a correlated refusal across Relay restart', { timeout: 12000 }, async t => {
+  const { start, stop, call, machines, plan } = await maintenanceStack(t);
+  const machine = machines[0];
+  machine.pin = await ownerKeyAtStartup(machine.stateDir);
+  await start();
+  const request = { version: plan.targetVersion, operationId: 'refused-update' };
+  const result = await call('hosts/first/controller-update', request, 409);
+  assert.deepEqual(result, { ...request, code: 'owner_key_required', dispatched: false,
+    error: 'Owner key missing, invalid or changed. Restore the reviewed public file and restart before updating.' });
+  assert.equal((await call('hosts/first/controller-update')).phase, 'idle');
+  assert.equal(machine.installs, 0);
+  await stop();
+  await start();
+  const view = await call('teams/maintenance/first');
+  assert.equal(view.revision, plan.hosts[0].baselineCommit);
+  assert.equal(view.pendingUpdate, undefined);
+  assert.equal(view.refusedUpdate.operation.id, request.operationId);
+  assert.equal(view.refusedUpdate.code, result.code);
+  assert.equal(view.generation, 4);
 });

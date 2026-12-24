@@ -15,6 +15,7 @@ export interface TeamHold {
   revision?: string;
   source?: string;
   approval?: UpdateApproval;
+  refusedUpdate?: Required<UpdateApproval> & { code: 'owner_key_required' };
   pendingUpdate?: Required<UpdateApproval>;
   completedUpdate?: Required<UpdateApproval>;
 }
@@ -27,6 +28,10 @@ export function validTeamHolds(value: unknown): value is TeamHold[] {
     && (item.source === undefined || item.phase === 'fenced' && revision(item.source))
     && (item.approval === undefined || (validApproval(item.approval) && item.phase === 'drain' && !item.seats && !item.revision
       && item.generation === (item.approval.operation ? 3 : 2)))
+    && (item.refusedUpdate === undefined || (validApproval(item.refusedUpdate) && item.refusedUpdate.operation
+      && item.refusedUpdate.code === 'owner_key_required' && !item.approval && item.generation >= 4
+      && (item.phase === 'open' && item.revision && item.revision !== item.refusedUpdate.revision
+        || item.phase === 'drain' && !item.revision && !item.seats && item.generation === 4)))
     && (item.pendingUpdate === undefined || (validApproval(item.pendingUpdate) && item.pendingUpdate.operation
       && item.phase === 'open' && item.generation >= 3 && item.revision && item.revision !== item.pendingUpdate.revision))
     && (item.completedUpdate === undefined || (validApproval(item.completedUpdate) && item.completedUpdate.operation
@@ -101,6 +106,7 @@ export function inventory(state: BrokerState, hostId: string) {
     Object.entries(rows).filter(([bot]) => bots.has(bot)).map(([bot, usage]) => ({ day, bot, usage })));
   return { hostId, chains, ledger, generation: hold?.generation ?? 0, phase: hold?.phase ?? 'open', revision: hold?.revision,
     ...(hold?.approval ? { approval: hold.approval } : {}),
+    ...(hold?.refusedUpdate ? { refusedUpdate: hold.refusedUpdate } : {}),
     ...(hold?.pendingUpdate ? { pendingUpdate: hold.pendingUpdate } : {}),
     ...(hold?.completedUpdate ? { completedUpdate: hold.completedUpdate } : {}),
     fenced: fenced(state, hostId), seats };

@@ -70,10 +70,11 @@ export async function maintenanceStack(t, hooks = {}) {
     url = 'http://127.0.0.1:' + server.address().port;
     for (const machine of machines) await connect(machine);
   }
-  const call = async (path, body) => {
+  const call = async (path, body, expectedStatus) => {
     const response = await fetch(url + '/v1/remote/' + path, { signal: AbortSignal.timeout(2500),
       ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
-    assert.equal(response.ok, true, path + ' ' + response.status);
+    if (expectedStatus) assert.equal(response.status, expectedStatus);
+    else assert.equal(response.ok, true, path + ' ' + response.status);
     return response.json();
   };
   const find = host => machines.find(m => registration(m.id) === host);

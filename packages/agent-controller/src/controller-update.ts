@@ -4,12 +4,20 @@ import { promisify } from 'node:util';
 import { access, mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isControllerRelease, PROTOCOL_VERSION, type DeviceUpdate, compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
+import { OWNER_KEY_REQUIRED, type ControllerUpdateRefusal, isControllerRelease, PROTOCOL_VERSION, type DeviceUpdate, compareControllerVersions, releaseCoversHost, type ControllerIdentity, type ControllerRelease, type ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { controllerAssetUrl, controllerReleases, describedFetch, networkFailure } from '@orchardworks/agent-relay-core';
 import { publicStatus, updateHistory, type Activation } from './controller-update-history.js';
 import { installWindowsBundle } from './controller-update-windows.js';
 import { publishControllerPackage } from './controller-package.js';
 const exec = promisify(execFile);
+export class UpdateRefused extends Error {
+  readonly receipt: ControllerUpdateRefusal;
+  constructor(operationId: string, version: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : OWNER_KEY_REQUIRED, { cause });
+    this.receipt = { code: 'owner_key_required', dispatched: false, operationId, version, error: OWNER_KEY_REQUIRED };
+  }
+  response() { return { status: 409, body: JSON.stringify(this.receipt) }; }
+}
 export async function controllerIdentity(moduleUrl: string): Promise<ControllerIdentity | undefined> {
   try {
     const info = JSON.parse(await readFile(join(dirname(fileURLToPath(moduleUrl)), '../build-info.json'), 'utf8'));
@@ -283,7 +291,12 @@ export function createControllerUpdater(options: {
         }
         if (status.phase === 'failed' && status.version === version && (status.retryAfter ?? 0) > now()) return { ...status };
         if (compareControllerVersions(version, options.identity.version) < (clean ? 0 : 1)) throw new Error('Only a newer Controller version can be installed.');
-        await options.checkOwnerKey?.();
+        try { await options.checkOwnerKey?.(); }
+        catch (error) {
+          // Never certify an earlier attempt or the key check after installation.
+          if (prior) throw error;
+          throw new UpdateRefused(operationId, version, error);
+        }
         if (closed) throw new Error('Controller is stopping.');
         await history.preserve();
         activation = intent;

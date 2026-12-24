@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { deviceMessage, isDeviceOperation, type DeviceOperation } from '@orchardworks/agent-remote-protocol';
 import type { AgentRemoteHttpResult, RemoteHostControlRequest } from '@orchardworks/agent-session-runtime';
 
-import type { createControllerUpdater } from './controller-update.js';
+import { type createControllerUpdater, UpdateRefused } from './controller-update.js';
 
 const execute = promisify(execFile);
 export async function confirmEnrollment(op: DeviceOperation): Promise<boolean> {
@@ -74,6 +74,6 @@ export function trustedControl(options: {
         return { status: 202, body: JSON.stringify(status) };
       }
       return options.control({ requestId: request.requestId, method: 'POST', path: '/remote/provider-executable', body: JSON.stringify(op.action) });
-    } catch { return denied; }
+    } catch (error) { return error instanceof UpdateRefused ? error.response() : denied; }
   };
 }

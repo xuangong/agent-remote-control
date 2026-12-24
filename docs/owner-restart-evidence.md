@@ -119,6 +119,12 @@ authenticated management path. No client-provided URL, credential, private key o
    canonical state directory owned by the enrolled UID, no process under that UID (including a lingering
    user manager), an empty frozen cgroup and the legacy PID/group checks. A container, shared UID,
    hidden processes, uncontrolled slice, other disk writer or unproven exclusion is ineligible.
+   The supervisor uses a short-lived probe under the enrolled UID with supplementary groups cleared.
+   State, controller-updates, packages and operations must be canonical directories owned and writable
+   by that UID with no group or other write access. Only a missing operations directory is created
+   (0700). A new marker is published service-readable (0400). Existing entries are never re-owned or
+   repaired. On refusal preserve the archive and stop. Both live processes must have the enrolled real,
+   effective, saved and filesystem UID. Keep independent evidence outside this writable service tree.
 4. Independently confirm the archived seal result before controlled launch. Obtain fresh signed reports
    binding the same boot pair, new connection and live launcher identities. Pin the returned archive digest
    as the offline field of the dispatch configuration. Call `dispatchOnce(directory, bytes, pin)` once.

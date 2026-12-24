@@ -12,9 +12,18 @@ export function checkFenceEvents(events) {
   }
 }
 
-export function checkWriterUid(status, uid) {
+function processUids(status) {
   const match = /^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/m.exec(status);
-  if (!match || match.slice(1).map(Number).includes(uid)) throw Error('Unexcluded service account');
+  if (!match) throw Error('Missing process identity');
+  return match.slice(1).map(Number);
+}
+
+export function checkServiceUid(status, uid) {
+  if (!uid || !processUids(status).every(value => value === uid)) throw Error('Unexpected service UID');
+}
+
+export function checkWriterUid(status, uid) {
+  if (processUids(status).includes(uid)) throw Error('Unexcluded service account');
 }
 
 export async function linuxWriterFence(group, uid, stateDir) {

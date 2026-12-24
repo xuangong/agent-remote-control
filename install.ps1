@@ -45,6 +45,23 @@ Existing installations offer Update / Clean install / Cancel. Cancel is the defa
         return $answer.Trim()
     }
     function Valid-Version([string]$Value) { return $Value -cmatch '\A(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\z' }
+    function Read-UpdateCheck([string]$Command, [string]$Target) {
+        $checkArgs = @('update', '--check')
+        if ($Target) { $checkArgs += @('--version', $Target) }
+        try { $result = (Invoke-Native $Command $checkArgs | Out-String) | ConvertFrom-Json }
+        catch { Fail 'Cannot check this installation. Verify that its Controller is running and supports update checks.' }
+        # Controllers through 0.3.67 report these blockers only as text.
+        if ($result.blocked -eq 'owner-key' -or $result.message -eq 'The persistent owner public key must match the running Controller before an update.') {
+            Fail 'Controller update is blocked. Verify the approved owner public key and its file permissions for this installation, then restart the Controller after repair.'
+        }
+        if ($result.blocked -eq 'launcher' -or $result.message -eq 'This Controller needs a published stable launcher before it can update.') {
+            Fail 'Controller update is blocked. This installation needs a published stable launcher before it can update.'
+        }
+        if ($result.blocked) { Fail 'Controller update is blocked. Inspect the Controller update status.' }
+        if ($result.available -isnot [bool] -or $result.current -isnot [string] -or !(Valid-Version $result.current) -or
+            (($result.available -or $result.canClean) -and !(Valid-Version $result.version))) { Fail 'Invalid update check.' }
+        return $result
+    }
     function Full-Path([string]$Value) {
         if ($Value -match '[\r\n]' -or $Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { Fail 'Use absolute Windows paths without newlines.' }
         return [IO.Path]::GetFullPath($Value)
@@ -87,10 +104,7 @@ Existing installations offer Update / Clean install / Cancel. Cancel is the defa
     try {
         if ($existing) {
             if ($stateExplicit) { $env:AGENT_HOST_STATE_DIR = $StateDir }
-            $checkArgs = @('update', '--check'); if ($Version) { $checkArgs += @('--version', $Version) }
-            try { $check = (Invoke-Native $existing $checkArgs | Out-String) | ConvertFrom-Json }
-            catch { Fail 'Cannot check this installation. Start its Controller first. Legacy Controllers need a one-time launcher upgrade. Existing files were not changed.' }
-            if ($check.available -isnot [bool] -or $check.current -isnot [string] -or (($check.available -or $check.canClean) -and !(Valid-Version $check.version))) { Fail 'Invalid update check.' }
+            $check = Read-UpdateCheck $existing $Version
             if ($check.available) { Write-Host "Update available: $($check.current) -> $($check.version)" }
             else { Write-Host 'No compatible newer release.' }
             if ($Clean -and !$check.canClean) { Fail 'Clean install is unavailable for this launcher or release.' }
@@ -105,7 +119,12 @@ Existing installations offer Update / Clean install / Cancel. Cancel is the defa
             switch -Regex ($answer) {
                 '^(u|update)$' { if (!$check.available) { Fail 'There is no newer compatible release. Choose Clean install to reinstall.' }; Invoke-Native $existing $updateArgs; break }
                 '^(c|clean|clean install)$' { if (!$check.canClean) { Fail 'This launcher does not support clean install.' }; Invoke-Native $existing ($updateArgs + '--clean'); break }
-                default { Write-Host 'Installation not changed.' }
+                default { Write-Host 'Installation not changed.'; return }
+            }
+            try { $running = Read-UpdateCheck $existing $check.version }
+            catch { Fail "$($_.Exception.Message) Inspect update progress before retrying." }
+            if ($running.current -ne $check.version -or $running.available) {
+                Fail "Controller $($check.version) is not confirmed running. Inspect update progress before retrying."
             }
             return
         }

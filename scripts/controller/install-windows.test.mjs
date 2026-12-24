@@ -53,10 +53,17 @@ function curl.exe {
     catch (e) { return { code: e.code, output: (e.stdout ?? '') + (e.stderr ?? '') }; }
   }
   const events = async () => (await readFile(env.FIXTURE_EVENTS, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
-  async function existing(check) {
+  async function existing(check, readback = { current: version, available: false }) {
     await mkdir(commands, { recursive: true });
     const client = join(root, 'existing.cjs');
-    await writeFile(client, `const fs=require('fs'),args=process.argv.slice(2);fs.appendFileSync(process.env.FIXTURE_EVENTS,JSON.stringify({kind:'existing',args,state:process.env.AGENT_HOST_STATE_DIR})+'\\n');if(args.includes('--check'))console.log(${JSON.stringify(JSON.stringify(check))});`);
+    await writeFile(client, `const fs=require('fs'),args=process.argv.slice(2),log=process.env.FIXTURE_EVENTS;
+if(args.includes('--yes'))fs.writeFileSync(log+'.requested','');
+fs.appendFileSync(log,JSON.stringify({kind:'existing',args,state:process.env.AGENT_HOST_STATE_DIR})+'\\n');
+if(args.includes('--check')){
+  const result=fs.existsSync(log+'.requested')?${JSON.stringify(readback)}:${JSON.stringify(check)};
+  if(!result)process.exit(1);
+  console.log(JSON.stringify(result));
+}`);
     await writeFile(join(commands, 'existing.cjs'), await readFile(client));
     await writeFile(join(commands, 'agent-remote-controller.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0existing.cjs" %*\r\n`);
   }
@@ -92,7 +99,8 @@ for (const mode of ['cancel', 'update', 'clean']) windowsTest(`existing install 
   const f = await fixture(t); await f.existing({ current: '1.0.0', version, available: true, canClean: true });
   await mkdir(f.state); await writeFile(join(f.state, 'connection.json'), 'retained');
   const result = await f.run(mode === 'cancel' ? '-NonInteractive' : mode === 'clean' ? '-Yes -Clean' : '-Yes'); assert.equal(result.code, 0, result.output);
-  const events = await f.events(); assert.equal(events.length, mode === 'cancel' ? 1 : 2);
+  const events = await f.events(); assert.equal(events.length, mode === 'cancel' ? 1 : 3);
+  if (mode !== 'cancel') assert.deepEqual(events[2].args, ['update', '--check', '--version', version]);
   if (mode !== 'cancel') assert.deepEqual(events[1].args, ['update', '--version', version, '--yes', ...(mode === 'clean' ? ['--clean'] : [])]);
   assert.equal(await readFile(join(f.state, 'connection.json'), 'utf8'), 'retained');
 });
@@ -104,16 +112,47 @@ windowsTest('existing wrapper state is not overridden unless explicitly selected
   const f = await fixture(t); await f.existing({ current: version, available: false });
   delete f.env.AGENT_HOST_STATE_DIR;
   const result = await f.run('-NonInteractive'); assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /No compatible newer release/);
   assert.equal((await f.events())[0].state, undefined);
 });
 windowsTest('same-version clean install is supported but ordinary consent does not force reinstall', async t => {
   const f = await fixture(t); await f.existing({ current: version, version, available: false, canClean: true });
   assert.equal((await f.run('-Yes')).code, 0); assert.equal((await f.events()).length, 1);
   assert.equal((await f.run('-Yes -Clean')).code, 0);
-  assert.deepEqual((await f.events()).at(-1).args, ['update', '--version', version, '--yes', '--clean']);
+  assert.deepEqual((await f.events()).at(-2).args, ['update', '--version', version, '--yes', '--clean']);
 });
 windowsTest('unsupported clean install fails without invoking a mutation', async t => {
   const f = await fixture(t); await f.existing({ current: version, version, available: false, canClean: false });
   const result = await f.run('-Yes -Clean'); assert.notEqual(result.code, 0); assert.match(result.output, /Clean install is unavailable/);
   assert.equal((await f.events()).length, 1);
+});
+for (const [name, fields, guidance] of [
+  ['legacy owner key', { message: 'The persistent owner public key must match the running Controller before an update.' }, /owner public key.*restart/i],
+  ['legacy launcher', { message: 'This Controller needs a published stable launcher before it can update.' }, /stable launcher/i],
+  ['owner key', { blocked: 'owner-key' }, /owner public key.*restart/i],
+  ['launcher', { blocked: 'launcher' }, /stable launcher/i],
+  ['unknown blocker', { blocked: 'future' }, /update is blocked/i],
+]) windowsTest(`existing install reports ${name} without requesting an update`, async t => {
+  const f = await fixture(t);
+  await f.existing({ current: '1.0.0', available: false, canClean: false, ...fields });
+  const result = await f.run('-Yes');
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, guidance);
+  assert.doesNotMatch(result.output, /No compatible newer release/);
+  assert.equal((await f.events()).length, 1);
+});
+for (const [name, readback] of [
+  ['unreachable', null],
+  ['still running the old version', { current: '1.0.0', available: false }],
+  ['still available', { current: version, available: true, version }],
+  ['blocked after restart', { current: version, available: false, blocked: 'owner-key' }],
+]) windowsTest(`existing install fails verification when ${name} without replay`, async t => {
+  const f = await fixture(t);
+  await f.existing({ current: '1.0.0', version, available: true }, readback);
+  const result = await f.run('-Yes');
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /before retrying/i);
+  assert.deepEqual((await f.events()).map(e => e.args), [
+    ['update', '--check'], ['update', '--version', version, '--yes'], ['update', '--check', '--version', version],
+  ]);
 });

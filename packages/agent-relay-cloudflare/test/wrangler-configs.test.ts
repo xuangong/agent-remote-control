@@ -45,3 +45,15 @@ for (const path of ['wrangler.jsonc', 'wrangler.journals.jsonc', 'wrangler.journ
     expect(config.durable_objects.code_update_strategy).toEqual({ mode: 'immediate' });
   });
 }
+
+for (const path of ['wrangler.jsonc', 'wrangler.journals-enabled.jsonc']) {
+  test(`${path} requires the hosted Relay secrets without inheriting arbitrary variables`, () => {
+    const config = unstable_readConfig({ config: resolve(__dirname, '..', path) }, {});
+    const required = ['AGENT_REMOTE_SIGNING_SECRET', 'AGENT_REMOTE_PUSH_PRIVATE_KEY'];
+    expect(config.secrets?.required?.toSorted()).toEqual(required.toSorted());
+    expect(config.keep_vars).toBeFalsy();
+    for (const key of [...required, 'AGENT_REMOTE_INITIAL_TEAM_DRAIN', 'AGENT_REMOTE_UPDATE_RECOVERY_SPKI']) {
+      expect(config.vars).not.toHaveProperty(key);
+    }
+  });
+}

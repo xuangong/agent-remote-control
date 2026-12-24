@@ -57,6 +57,8 @@
       ]
     }
   ],
+  // Inherit the existing hosted secrets explicitly. The reviewed drain plan supplies the installation guard.
+  "secrets": { "required": ["AGENT_REMOTE_SIGNING_SECRET", "AGENT_REMOTE_PUSH_PRIVATE_KEY"] },
   "vars": {
     "AGENT_REMOTE_AUTH_PROVIDER": "mainsite",
     "AGENT_REMOTE_RELAY_URL": "https://agents.xianliao.de5.net",

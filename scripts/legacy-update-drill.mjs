@@ -51,6 +51,38 @@ async function witnesses(request, signer) {
   return [request, reports, ports];
 }
 
+// Lose the manager after publication but before it can return or record its result.
+async function interruptSeal(request, reports, ports) {
+  const evidence = { context: await ports.active(), reports: {}, publicKeys: {} };
+  for (const [role, report] of Object.entries(reports)) {
+    evidence.reports[role] = { ...report, signature: report.signature.toString('base64') };
+    evidence.publicKeys[role] = ports.publicKeys[role].export({ type: 'spki', format: 'pem' });
+  }
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { createPublicKey } from 'node:crypto';
+    import { readdir } from 'node:fs/promises';
+    import { sealLegacyUpdate } from './scripts/lib/legacy-update-recovery.mjs';
+    let input = '';
+    for await (const chunk of process.stdin) input += chunk;
+    const { context, reports, publicKeys } = JSON.parse(input);
+    for (const role of Object.keys(reports)) {
+      reports[role].signature = Buffer.from(reports[role].signature, 'base64');
+      publicKeys[role] = createPublicKey(publicKeys[role]);
+    }
+    await sealLegacyUpdate(context.request, reports, {
+      publicKeys, now: Date.now, retain: async (_, bytes) => bytes,
+      active: async () => {
+        const files = await readdir(context.request.stateDir + '/controller-updates/operations').catch(() => []);
+        if (files.some(name => name.endsWith('.json'))) process.kill(process.pid, 'SIGKILL');
+        return context;
+      },
+    });
+  `], { stdio: ['pipe', 'ignore', 'inherit'], timeout: 5000 });
+  const closed = once(child, 'close');
+  child.stdin.end(JSON.stringify(evidence));
+  assert.deepEqual(await closed, [null, 'SIGKILL']);
+}
+
 test('isolate surviving writers, resume the seal and update once through the old runtime', { timeout: 35000 }, async t => {
   assert.equal((await json(join(old, 'packages/agent-controller/package.json'))).version, source.version);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'legacy-update-')));
@@ -153,7 +185,11 @@ test('isolate surviving writers, resume the seal and update once through the old
   await save(join(updates, 'activation.json'), {});
   await assert.rejects(sealLegacyUpdate(...offline), /Conflicting package/);
   await rm(join(updates, 'activation.json'));
+  await interruptSeal(...offline);
+  const markerPath = join(updates, 'operations', sha(JSON.stringify([installationId, original.operationId])) + '.json');
+  const beforeResume = await read(markerPath);
   const seal = await sealLegacyUpdate(...offline);
+  assert.equal(await read(markerPath), beforeResume);
   assert.equal(await sealLegacyUpdate(...offline), seal);
   const { createControllerUpdater } = await import(old + '/packages/agent-controller/dist/controller-update.js');
   const updater = createControllerUpdater({ installationId, stateDir: root, identity: { ...source, remoteUpdate: true } });

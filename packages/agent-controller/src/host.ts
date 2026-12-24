@@ -15,7 +15,7 @@ import { createBoundSessions } from './session-core/bound-sessions.js';
 import type { HostProviderDiscovery } from './provider-discovery.js';
 import { createCodexDaemonControl } from './codex-daemon-control.js';
 import { RELAY_DIAGNOSTIC_PATH, parseRelayDiagnosticBatch, type RelayDiagnostic } from '@orchardworks/agent-remote-protocol/model';
-import { createControllerUpdater } from './controller-update.js';
+import { createControllerUpdater, UpdateRefused } from './controller-update.js';
 import type { ControllerIdentity, ControllerRelease, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { createAttachmentLedger } from './session-core/attachment-ledger.js';
 import { createProviderRegistry } from './session-core/provider-registry.js';
@@ -184,7 +184,9 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
           if (!updater) return { status: 404, body: '' };
           const body = JSON.parse(request.body ?? '{}');
           return { status: 202, body: JSON.stringify(await updater.request(body.version, body.operationId)) };
-        } catch (error) { return { status: 409, body: JSON.stringify({ error: error instanceof Error ? error.message : 'Controller update failed.',
+        } catch (error) {
+          if (error instanceof UpdateRefused) return error.response();
+          return { status: 409, body: JSON.stringify({ error: error instanceof Error ? error.message : 'Controller update failed.',
           ...(request.method === 'GET' && options.onRelayDiagnostics ? { diagnosticDelivery: 4 } : {}) }) }; }
       })() : (request.path === '/remote/provider-settings' || request.path.split('?')[0] === '/remote/provider-executable') && options.providerDiscovery ? options.providerDiscovery.control(request) : request.path === '/remote/codex-daemon' && codexDaemon ? codexDaemon.control(request) : request.path.startsWith('/remote/vscode-tunnel') && vscodeTunnel ? vscodeTunnel.control(request)
         : request.path.startsWith('/remote/previews') && previews ? previews.control(request) : request.path === '/remote/file-read' ? runtime.fileRead(request) : runtime.control(request));
@@ -288,7 +290,6 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
 const catalogRevisionMaxAgeMs = 15_000;
 /** The longest a session open waits for the first reconciliation to end what an earlier run left writing. */
 const EARLIER_RUN_WAIT_MS = 10_000;
-
 
 export function createAgentHostRuntime(options: AgentHostRuntimeOptions): AgentHostRuntime {
   if (options.executionPolicy) options = { ...options, registrations: options.registrations.map(registration => ({ ...registration,

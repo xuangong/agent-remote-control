@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { OWNER_KEY_REQUIRED } from '@orchardworks/agent-remote-protocol';
 import { createHash, createPublicKey } from 'node:crypto';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -255,7 +256,7 @@ export async function ownerKeyAtStartup(stateDir: string, foregroundKey?: string
   const fingerprint = key && createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex');
   async function check() {
     if (!key || await readAnchor(stateDir, options).catch(() => undefined) !== key)
-      throw new Error('Owner key missing, invalid or changed. Restore the reviewed public file and restart before updating.');
+      throw new Error(OWNER_KEY_REQUIRED);
   }
   return { key, fingerprint, check };
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { RESTORE_DELIVERY_HOLD } from '@orchardworks/agent-remote-protocol';
+import { OWNER_KEY_REQUIRED, RESTORE_DELIVERY_HOLD } from '@orchardworks/agent-remote-protocol';
 import { expect, it, vi } from 'vitest';
 import { routeFixture } from './test-utils/route-fixture.js';
 import { createControllerRoutes } from './controller-routes.js';
@@ -271,3 +271,49 @@ it('keeps retry identity and permits revocation only for the pending operation o
   await createUpdateObserver(f.state, async () => response(receipt))(f.host);
   expect(f.view().fenced).toBe(true);
 });
+
+const request = { version: release.version, operationId: receipt.operationId };
+const refusal = { ...request, code: 'owner_key_required', dispatched: false, error: OWNER_KEY_REQUIRED };
+function update(f: ReturnType<typeof setup>, operationId = request.operationId) {
+  const route = createControllerRoutes({ brokerState: f.state, access: f.access, rpc: f.rpc, successionAction: {} as never,
+    options: { controllerReleases: { latest: async () => release } } });
+  return f.call(route, 'POST', '/v1/remote/hosts/h1/controller-update', { ...request, operationId });
+}
+
+it.each(['pinned', 'initial'])('settles a direct refusal once, keeping the %s protection', async mode => {
+  const f = mode === 'pinned' ? pinned() : setup();
+  if (mode === 'initial') await f.authorize();
+  f.answerWith(() => ({ status: 409, body: JSON.stringify(refusal) }));
+  expect(await update(f)).toEqual({ status: 409, body: refusal });
+  expect(f.view()).toMatchObject({ generation: 4, refusedUpdate: { operation: { id: receipt.operationId }, code: refusal.code },
+    ...(mode === 'pinned' ? { phase: 'open', revision: old.revision } : { phase: 'drain' }) });
+  expect(f.view().pendingUpdate ?? f.view().approval).toBeUndefined();
+  expect(validTeamHolds(f.state.snapshot().teamHolds)).toBe(true);
+  await expect(update(f)).rejects.toMatchObject({ status: 409 });
+  expect(f.calls).toHaveLength(1);
+  if (mode === 'pinned') {
+    f.answerWith(() => ({ status: 202, body: '{}' }));
+    await update(f, 'fresh-operation');
+    expect(f.view().pendingUpdate?.operation.id).toBe('fresh-operation');
+  }
+});
+
+it.each(['legacy', 'wrong id', 'wrong version', 'conflict', 'reconnected', 'changed hold', 'lost reply'])(
+  'keeps an uncertain update bound without another dispatch (%s)', async reason => {
+    const f = pinned();
+    f.answerWith(() => {
+      if (reason === 'lost reply') throw Error('timeout');
+      if (reason === 'reconnected') f.host.generation++;
+      if (reason === 'changed hold') f.state.teamHolds = structuredClone(f.state.teamHolds);
+      if (reason === 'conflict') f.state.teamRegistration = () => 'conflict';
+      const body = reason === 'legacy' ? { error: refusal.error } : reason === 'wrong id' ? { ...refusal, operationId: 'different' }
+        : reason === 'wrong version' ? { ...refusal, version: old.version } : refusal;
+      return { status: 409, body: JSON.stringify(body) };
+    });
+    if (reason === 'lost reply') await expect(update(f)).rejects.toThrow('timeout');
+    else await update(f);
+    expect(f.view().pendingUpdate?.operation.id).toBe(receipt.operationId);
+    expect(f.view().refusedUpdate).toBeUndefined();
+    await expect(update(f)).rejects.toMatchObject({ status: 409 });
+    expect(f.calls).toHaveLength(1);
+  });

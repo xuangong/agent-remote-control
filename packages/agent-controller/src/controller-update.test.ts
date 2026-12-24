@@ -281,6 +281,9 @@ it('rejects before download and rechecks before activation if the owner pin chan
     install: async () => { ready = false; }, beginRestart, restart: vi.fn() });
   try {
     await expect(updater.request('0.2.0', 'initial-request')).rejects.toThrow('owner key mismatch');
+    await expect(updater.request('0.2.0', 'refused-request')).rejects.toMatchObject({
+      receipt: { operationId: 'refused-request', version: '0.2.0', dispatched: false, code: 'owner_key_required' },
+    });
     expect(lookup).not.toHaveBeenCalled();
     expect((await updater.status()).phase).toBe('idle');
     ready = true;

@@ -1,5 +1,5 @@
 import { compareControllerVersions, controllerUpdateTarget, isControllerRelease, PROTOCOL_VERSION, type DeviceOperation } from '@orchardworks/agent-remote-protocol';
-import { bindUpdate } from './team-update.js';
+import { dispatchUpdate } from './team-update.js';
 import type { HookCall } from './routines.js';
 import { endedWorkSession, workParentOf } from './sub-session-registry.js';
 import { createTeamService } from './team-service.js';
@@ -297,6 +297,7 @@ export function createHostBroker(options: HostBrokerOptions) {
       const host = requireHost(hostId);
       if (!accountBacked || !options.ownerSubject || !host.trustedDevice || !host.providerExecutables || host.connectionId !== connectionId)
         throw new Error('Device registration changed.');
+      const send = () => rpc(requireHost(hostId), 'POST', '/remote/trusted-device', undefined, JSON.stringify({ ticket }));
       if (action !== 'enroll' && 'operationId' in action) {
         const generation = host.generation;
         const hold = brokerState.teamHolds.find(item => item.hostId === hostId);
@@ -307,10 +308,9 @@ export function createHostBroker(options: HostBrokerOptions) {
           release.protocolVersion !== PROTOCOL_VERSION || controllerUpdateTarget(release, host.controller) !== release ||
           compareControllerVersions(release.version, host.controller.version) <= 0 || release.version !== action.version ||
           release.revision !== action.revision || release.sha256 !== action.sha256) throw new Error('Refresh the Controller release.');
-        await bindUpdate(brokerState, host, release, action.operationId, now);
-        if (requireHost(hostId) !== host || host.generation !== generation) throw new Error('Host changed.');
+        return dispatchUpdate(brokerState, host, release, action.operationId, now, send);
       }
-      return rpc(host, 'POST', '/remote/trusted-device', undefined, JSON.stringify({ ticket }));
+      return send();
     },
     async markGatewayKeyRequested(value: string): Promise<boolean> {
       return brokerState.commit(draft => {

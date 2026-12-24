@@ -1,4 +1,4 @@
-import { bindUpdate, reconcileTeamUpdate } from './team-update.js';
+import { dispatchUpdate, reconcileTeamUpdate } from './team-update.js';
 import { isHostProviderChange, isHostProviderExecutableChange, controllerUpdateTarget, controllerUpgradeBridgeVersion, type ControllerRelease } from '@orchardworks/agent-remote-protocol';
 import { controllerReleases } from './controller-releases.js';
 import { SharingError } from './host-sharing.js';
@@ -85,7 +85,7 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
       const host = requireHost(controllerUpdate[1]!);
       if (!host.controller?.remoteUpdate) return json(409, { error: 'Install the release launcher locally before using remote updates.' });
       if (!['GET', 'POST'].includes(request.method)) return json(405, { error: 'Method is not allowed.' });
-      let body: string | undefined;
+      let result;
       if (request.method === 'POST') {
         const generation = host.generation;
         const hold = brokerState.teamHolds.find(item => item.hostId === host.id);
@@ -101,10 +101,10 @@ export function createControllerRoutes(ports: ControllerRoutesPorts): RouteGroup
           || brokerState.teamHolds.find(item => item.hostId === host.id) !== hold) {
           throw new BrokerError(409, 'maintenance_conflict', 'Refresh the Host and maintenance inventory before updating.');
         }
-        await bindUpdate(brokerState, host, target, input.operationId, options.now ?? Date.now);
-        body = JSON.stringify({ version: target.version, operationId: input.operationId });
-      }
-      const result = await rpc(host, request.method as 'GET' | 'POST', '/remote/controller-update', undefined, body);
+        const body = JSON.stringify({ version: target.version, operationId: input.operationId });
+        result = await dispatchUpdate(brokerState, host, target, input.operationId, options.now ?? Date.now,
+          () => rpc(host, 'POST', '/remote/controller-update', undefined, body));
+      } else result = await rpc(host, 'GET', '/remote/controller-update');
       return new Response(result.body, { status: result.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     const providerSettings = /^\/v1\/remote\/hosts\/([^/]+)\/provider-settings$/.exec(url.pathname);

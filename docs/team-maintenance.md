@@ -141,10 +141,23 @@ A missing main turn report keeps the run open. A later overlap is a separate ski
 3. For a missing binding or conflicting evidence, keep the case open for operator reconciliation of the original native input, matching turn and terminal outcome. A start still needs proof of accepted delivery. A terminal needs the original native turn end. A counter needs the preceding and ending native totals. For idle or acknowledgement, reopen the original session without submitting input, let activity finish, and reconnect the original Controller. Cleanup retries only its acknowledgement. An unavailable session is unknown.
 4. Record the final disposition and supporting identifiers. Require the same run to show a verified result and compare the original day's routine and account usage before resuming. Record any missing ledger day as unknown. If evidence remains insufficient, preserve the case and leave that routine paused. There is no force-complete action. Never edit the ledger, redirect the receipt, run a test or resend the input to infer the outcome.
 
+## Refusal before download
+
+A Controller with a missing, invalid or changed owner key can return HTTP 409 with
+`code: owner_key_required`, `dispatched: false`, the operation ID, version and
+a recovery message. Read the maintenance inventory to verify settlement. Only
+a matching direct reply for the new binding on the same live registration can
+replace the pending operation with `refusedUpdate`. The generation advances
+and the initial whole-Host drain or previous open pin stays in effect.
+Restore the independently reviewed owner key and restart before considering a
+new operation with a fresh ID. A previous Controller, a generic 409, a missing
+reply, an idle status or conflicting records leave the outcome unknown. Never
+infer refusal from timing or replay a historical request.
+
 ## Later owner updates of a reviewed open Host
 
 Keep the reviewed registration binding in both deployment builds when using this path. For an open Host with a revision pin, an owner update through the Relay now records the selected installation, published target and operation before dispatch. The existing pin stays effective while the update runs. A registration or heartbeat advances it only after the same installation reports the target version and revision and a fresh success for that operation. A return to the previous revision remains isolated. An explicit drain or fence still follows the protected handoff above.
 
-Read the maintenance inventory after every update. Require the target revision, open phase, no fence, no pending update and a matching completed operation. Retry an uncertain request only with its original operation ID. If the update definitively failed and the original build remains connected, the owner can withdraw the pending operation with `{"action":"revoke_update","generation":N,"operationId":"ID"}` at the maintenance endpoint. Withdrawal cannot stop a running installation. Verify the original pin before requesting another update.
+Read the maintenance inventory after every update. Require the target revision, open phase, no fence, no pending update and a matching completed operation. Inspect an uncertain request by its original operation ID. The Relay blocks another POST while the binding is pending. If the update definitively failed and the original build remains connected, the owner can withdraw the pending operation with `{"action":"revoke_update","generation":N,"operationId":"ID"}` at the maintenance endpoint. Withdrawal cannot stop a running installation. Verify the original pin before requesting another update.
 
 For an already upgraded first open pin at generation 2 with no recorded operation, independently compare the reviewed installation, previous pin, published latest release, live registration and successful Controller update receipt. The owner can POST to `/v1/remote/hosts/HOST_ID/controller-update/reconcile-team` with `generation`, `sourceRevision`, `targetRevision`, `installation` (reviewed digest), `version`, `operationId`, `updatedAt` (exact receipt timestamp) and `acceptInterruption: true`. This can resume queued work immediately. The Relay checks the receipt again and changes only the open pin and generation. Verify generation 3, the target revision and no fence in a new inventory. Never replay a disputed delivery.

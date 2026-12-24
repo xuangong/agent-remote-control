@@ -179,6 +179,8 @@ release that needs newer Controllers, read the [protocol upgrade runbook](docs/p
 
 ## Install Controller
 
+See [Mac local owner setup](docs/mac-owner-setup.md) for enrollment-only builds and account support limits.
+
 Run this on **each computer that runs agents**, not in the Relay container. Install Node.js 22+ with npm and at least one agent CLI, and
 sign in to that CLI locally. The Controller detects Codex, Claude Code, Copilot, OpenCode and pi installations (and DSH through its
 separate Host plugin) at startup and every minute.

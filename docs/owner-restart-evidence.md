@@ -146,3 +146,64 @@ The drills exercise real Unix HTTP, loopback Relay HTTP/WS, old processes, inter
 response, gateway restart, concurrent dispatch, receipt reconciliation and mutual TLS. Boot history, frozen
 slice archive, enrollment, release contents, ledger facts and business data are disposable fixtures. They do
 not establish host-level Linux exclusion, actual power cycling, production signing authority or live business health.
+
+### Durable authority for one management domain
+
+Use Node 24 on one independently managed machine. All gateways for the same fleet must share the same
+protected local SQLite database and trusted clock. The database is outside the Controller account, on
+durable storage with working SQLite locks and fsync. Separate databases, file copies, network shares
+and active-active management machines are unsupported. Protect the clock and storage against rollback
+externally. Never recreate, restore one table or clone the file to clear a blocked transition.
+
+1. During explicit provisioning call `initializeRecoveryStore(file, approvalKey)` from
+   `scripts/lib/recovery-store.mjs` once. The parent is a canonical 0700 directory. The file is created
+   exclusively with mode 0600. Register the returned store UUID and the separately approved physical
+   machine and installation mapping with the independent signing service. The approval key is a public
+   Ed25519 KeyObject distinct from the three witness keys and recovery signer. No signing key belongs
+   in this database. The lower-level storage API is internal to the trusted authority process.
+2. Call `recoveryAuthority(file, { grant, signature, config, approvalKey }, ports)` from
+   `scripts/lib/recovery-authority.mjs`. The grant has domain `arc-recovery-lease-v1`, store UUID,
+   machine (physical identity digest), active (exact lease from the protected channel), and baseline
+   (the independent accounting digest described below). Supply the raw external signature over UTF-8
+   JSON.stringify(grant) and the original approved config bytes. Lease timestamps are positive epoch
+   milliseconds on the common clock with a maximum 120 s interval. Use a distinct attemptId per lease.
+   Bind each lease to exactly one action and immutable request. Expiry, revocation, clock rollback, lost
+   storage or a spent attempt forbid reuse. The database excludes overlapping machine, Host or installation.
+3. Supply the authority to ownerGateway for seal or dispatch. Provide synchronous monotonic `now()`,
+   `reports(active)`, `read(active, host)`, `local(active)` (independent Controller team-status), and
+   `approve(proposal, bytes)`. The latter returns a raw signature over the exact proposal bytes, a JSON
+   object containing domain `arc-recovery-transition-v1`, lease (SHA-256 of the signed grant body),
+   action (retain, claim, sign or dispatch), and digest (SHA-256 of bytes). The external approver must
+   validate the current grant, the full content and its provenance, including the original offline
+   measurement, before approving each transition. Never automatically approve an arbitrary digest.
+4. Provide separate `sign(lease, payload)` and `dispatch(lease, approval)` ports as described above.
+   Use the grant digest to fence the effect at its actual destination. The remote endpoint must enforce
+   current authorization, bounds and no retry, including on loss of authority connectivity. A local
+   database cannot atomically commit a remote operation. Each reservation is committed with FULL sync
+   before invoking the port. A crash before the effect can leave a permanently consumed reservation.
+   A lost reply can mean the effect already happened. In both cases use independent readback only.
+   Revoke explicitly using `authority.revoke()`. Closing via `authority.close()` leaves a live lease
+   occupied until expiry. Each new process needs a fresh approved attempt, including after a crash.
+5. For business verification, retain the original dispatch config and pin. Obtain a fresh signed grant
+   whose active request is the approved verify journal binding, with configDigest and dispatchPin both
+   set to the original digest. The machine, registration, baseline and committed dispatch reservation
+   must match. Supply `ports.observer(journal)` for mTLS and pass `authority.supervisor()` to verifyRecovery.
+   The adapter retains probe evidence and accounting receipts in the scoped immutable archive. Nominal
+   dispatch reservation alone cannot establish success. Continue to require exact Relay and live readback.
+
+Use `ledgerBaseline(view, local)` in `scripts/lib/recovery-ledgers.mjs` on an independently reviewed,
+complete, quiescent inventory. Pin it before dispatch. The approver must establish the expected bot/day
+coverage, including days at risk of pruning, and account for any approved empty collection. A filtered
+Relay inventory alone cannot prove that an absent historical day never existed. Do not replace missing
+rows with empty arrays. Compare chains and daily unattended usage, seat and queue identities, and
+Controller FIFO acknowledgements joined to Relay receipts by Team/member. Reject missing, unmatched,
+unsettled or duplicate evidence, counter changes and queue drift. Use a dedicated probe outside the
+accounting scope. This conservative adapter cannot settle legitimately changing ledgers or unrelated
+historical streams. Keep such cases isolated for an independent review.
+
+Run the storage drill with `timeout 90 node --test --test-timeout=16000 scripts/recovery-authority-drill.mjs`
+and the accounting suite with `timeout 20 node --test --test-timeout=1000 scripts/lib/recovery-ledgers.test.mjs`.
+The storage drill races two processes, terminates a writer at four boundaries, and checks recovery using
+the same file. It uses test bytes at the storage boundary. The legacy update drill uses the gateway,
+authority, disposable external approval and real transports. No drill establishes actual remote fencing,
+host-level exclusion, full unattended day coverage or production authority.

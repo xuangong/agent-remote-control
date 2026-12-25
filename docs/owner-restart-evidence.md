@@ -100,6 +100,41 @@ authenticated management path. No client-provided URL, credential, private key o
   machine, archived evidence and approved action. Independently verify the exact payload and signature.
   Missing, expired, revoked, repeated or ambiguous transitions must fail closed.
 
+### Read-only check before Linux shutdown
+
+Run the pinned supervisor on the still-running Linux installation, under independent root control.
+Use a private observation directory as above and a SHA-256 obtained from the reviewed operator plan.
+Never derive the trusted pin from the input at runtime.
+
+```sh
+timeout 35 node scripts/check-before-shutdown.mjs "$directory" "$approvedPin" < "$reviewedConfig"
+```
+
+The UTF-8 JSON config (at most 65536 bytes) contains `anchors.retained` (the approved independent
+archive time witness's base64 Ed25519 SPKI) and `request`. Set the request domain to
+`arc-before-shutdown-v1`. Bind machine, host and installation (lowercase SHA-256), generation,
+pendingOperationId, fresh attemptId, serviceUid and writers (launcher, controller, children and
+groups, without linux). Use the reviewed physical mapping and the original pending ID.
+The independent operator must already have performed these steps outside the target service.
+
+1. Establish an exclusive, unrevoked observation with this exact request and configDigest, currentBoot
+   equal to the live kernel boot ID, and a trusted positive epoch-ms interval of at most 120 seconds.
+2. Independently collect linux with `measureLinuxWriters(request.writers, request.serviceUid)` and
+   immutably retain UTF-8 JSON.stringify({ request, linux }) by its SHA-256 (captureDigest).
+3. After durable storage, obtain an externally signed time receipt. Its body is
+   `{ domain: 'arc-shutdown-retained-v1', captureDigest, at }`, with trusted epoch milliseconds at
+   retention within this observation. Sign the UTF-8 JSON.stringify(body) bytes. Expose
+   `{ retained: { body, signature } }` through GET /v1/reports with canonical base64 signature.
+   Retain JSON.stringify({ body, signature }) by its SHA-256 too. Preserve JSON field order.
+   Both archives must be readable via GET /v1/archive/<digest> under the same observation.
+
+The reader uses GET only. It compares live measurements twice, rechecks the active observation and
+returns only the two digests on success. Any refusal exits nonzero. It does not create an observation,
+write an archive, issue a timestamp, authorize shutdown or change recovery admission. The ordinary
+post-restart reports and the existing seal/dispatch lease cannot substitute for this external service.
+Before shutdown the operator must independently confirm custody, clock provenance, complete writer
+coverage and the physical mapping. Retain the original capture for both subsequent signed requests.
+
 ### Sequence
 
 1. For the ordinary journal use `journalPreflight(bytes, pin, request, observationPorts(directory))` from

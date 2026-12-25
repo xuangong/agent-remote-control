@@ -63,6 +63,27 @@ npm registry. On the Linux service-validation machine, also set
 `AGENT_HOST_TEST_REQUIRE_SYSTEMD=1` to require the real systemd path rather than
 accepting its documented unavailable-manager behavior.
 
+## Browser update approvals
+
+Run the matching profile in a disposable guest with synthetic data only.
+
+```sh
+pnpm test:platform:windows --browser-update
+pnpm test:platform:linux --browser-update
+```
+
+Windows requires an NTFS temporary directory and Windows PowerShell. The test
+restricts a fresh temporary directory to the current user, writes a synthetic
+approval, reloads it and checks that a later untrusted write permission blocks
+its use. It does not display a Windows confirmation prompt.
+
+Linux needs Zenity, Xvfb, xdotool and fonts. The test checks refusal without
+a display, then starts a separate virtual display and sends keyboard input to
+the synthetic dialog there. It checks default rejection, cancellation and an
+explicit positive answer. No answer is forwarded to a Relay or saved as trust.
+Neither profile proves that a user's desktop is reachable from a managed
+service. Verify interactive consent on a dedicated test desktop separately.
+
 ## Coverage and change triggers
 
 | Changed capability | Required machines and checks |

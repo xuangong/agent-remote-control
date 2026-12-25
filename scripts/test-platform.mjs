@@ -8,8 +8,10 @@ const root = resolve(import.meta.dirname, '..');
 const names = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 const args = process.argv.slice(2);
 const requested = args.find(arg => !arg.startsWith('--')) ?? names[process.platform];
-if (!requested || requested !== names[process.platform] || args.some(arg => arg !== requested && !['--native', '--package'].includes(arg))) {
-  throw new Error(`Usage: node scripts/test-platform.mjs [windows|macos|linux] [--native] [--package]. Run the matching profile on its native OS (${process.platform}).`);
+const browserUpdate = args.includes('--browser-update');
+if (!requested || requested !== names[process.platform] || (browserUpdate && requested === 'macos') ||
+    args.some(arg => arg !== requested && !['--native', '--package', '--browser-update'].includes(arg))) {
+  throw new Error(`Usage: node scripts/test-platform.mjs [windows|macos|linux] [--native] [--package] [--browser-update on Windows or Linux]. Run the matching profile on its native OS (${process.platform}).`);
 }
 const native = args.includes('--native');
 const packaged = args.includes('--package');
@@ -81,6 +83,8 @@ try {
     ? ['src/windows.test.ts', 'src/windows-autostart.test.ts', 'src/windows-shared.test.ts']
     : requested === 'macos' ? ['src/launchd.test.ts'] : ['src/systemd.test.ts', 'src/cli-linux.test.ts'];
   await tests('services-processes', 'agent-controller', [...services, 'src/vscode-tunnel.test.ts', 'src/vscode-tunnel-supervisor.test.ts', 'src/controller-shutdown.process.test.ts', 'src/controller-launcher.test.ts']);
+  if (browserUpdate) await run('browser-update', process.execPath,
+    ['--test', '--test-timeout=65000', 'scripts/controller/browser-update-native.mjs'], root, 80000);
   if (native && requested !== 'windows') await tests('native-codex', 'agent-provider-codex', ['src/shared-runtime.local.test.ts']);
   if (packaged) {
     await run('build-package', process.execPath, ['scripts/build-agent-host.mjs'], root, 300000);

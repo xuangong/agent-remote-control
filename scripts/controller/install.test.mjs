@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -190,4 +190,81 @@ test('an updater returning zero with the previous version still running is uncon
   assert.deepEqual((await f.events()).map(e => e.args), [
     ['update','--check'], ['update','--version',version,'--yes'], ['update','--check','--version',version],
   ]);
+});
+async function cachedRelease(t, options) {
+  const f = await fixture(t, options);
+  const manifest = await readFile(join(f.root, 'manifest.json'));
+  const archive = join(f.root, JSON.parse(manifest).asset);
+  await writeFile(join(f.root, 'controller-release.json'), manifest);
+  await writeFile(archive, await readFile(join(f.root, 'package.tgz')));
+  const flags = ['--version', version, '--release-dir', f.root, '--manifest-sha256', createHash('sha256').update(manifest).digest('hex')];
+  f.env.PATH = [join(f.root, 'tools'), dirname(process.execPath), '/usr/bin', '/bin'].join(':');
+  delete f.env.npm_config_offline;
+  const run = async (...extra) => exec('/bin/sh', [script, '--prefix', f.prefix, '--bin-dir', f.commands, ...flags, ...extra],
+    {env: f.env, timeout: 15000});
+  return {...f, archive, run};
+}
+
+test('cached preflight checks both digests without touching the existing Host', {timeout:30000}, async t => {
+  const f = await cachedRelease(t);
+  const command = await existingController(f, {});
+  const original = await readFile(command);
+  await mkdir(f.state);
+  await writeFile(join(f.state, 'connection.json'), 'saved');
+  await f.run('--verify-only');
+  await assert.rejects(f.run('--no-start'), /existing Controller/);
+  await assert.rejects(f.run('--verify-only', '--manifest-sha256', '0'.repeat(64)), /manifest checksum mismatch/);
+  await writeFile(f.archive, 'damaged');
+  await assert.rejects(f.run('--verify-only'), /package checksum mismatch/);
+  assert.deepEqual(await readFile(command), original);
+  assert.equal(await readFile(join(f.state, 'connection.json'), 'utf8'), 'saved');
+  await assert.rejects(access(f.prefix));
+  assert.deepEqual(await f.events(), []);
+});
+
+test('cached install requires fresh paths and performs no download or pairing', {timeout:30000}, async t => {
+  const f = await cachedRelease(t);
+  await assert.rejects(f.run(), /--no-start/);
+  await assert.rejects(f.run('--no-start', '--install-codex'), /cannot update/);
+  await mkdir(f.prefix);
+  await writeFile(join(f.prefix, 'leftover'), 'old');
+  await assert.rejects(f.run('--no-start'), /empty runtime/);
+  await rm(join(f.prefix, 'leftover'));
+  await f.run('--no-start');
+  await access(join(f.commands, 'agent-remote-controller'));
+  assert.deepEqual((await f.events()).map(e => [e.kind, e.args]), [['cli', ['--version']]]);
+  await assert.rejects(access(f.state));
+});
+
+test('a pinned cache still enforces the archive build identity', {timeout:30000}, async t => {
+  const f = await cachedRelease(t, {badIdentity:true});
+  await assert.rejects(f.run('--verify-only'), /Package identity/);
+  await assert.rejects(access(f.prefix));
+});
+
+test('interruption before publishing a cached runtime leaves the original paths reusable', {timeout:30000}, async t => {
+  const f = await cachedRelease(t);
+  const npm = join(f.root, 'tools', 'npm');
+  await writeFile(npm, '#!/bin/sh\nkill -TERM "$PPID"\n', {mode:0o700});
+  await assert.rejects(f.run('--no-start'), {code:143});
+  await assert.rejects(access(join(f.commands, 'agent-remote-controller')));
+  await rm(npm);
+  await f.run('--no-start');
+  await access(join(f.commands, 'agent-remote-controller'));
+});
+
+test('cached installation preserves residual startup state and rejects pairing inputs', {timeout:30000}, async t => {
+  const f = await cachedRelease(t);
+  await mkdir(f.state);
+  const startup = join(f.state, 'autostart.json');
+  const original = JSON.stringify({enabled:false});
+  await writeFile(startup, original);
+  await f.run('--verify-only');
+  await assert.rejects(f.run('--no-start'), /empty runtime and state directories/);
+  await assert.rejects(f.run('--no-start', '--key-file', join(f.root, 'key')), /cannot update, install providers or pair/);
+  await assert.rejects(f.run('--no-start', '--key-stdin'), /cannot update, install providers or pair/);
+  assert.equal(await readFile(startup, 'utf8'), original);
+  assert.deepEqual(await f.events(), []);
+  await assert.rejects(access(f.commands));
+  await assert.rejects(access(f.prefix));
 });

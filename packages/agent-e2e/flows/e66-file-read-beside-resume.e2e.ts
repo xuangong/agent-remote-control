@@ -75,6 +75,9 @@ describe.each(variants)('E66 at %s', (_name, view) => {
       const tap = async (name: string) => { if (phone) await link(name).tap(); else await link(name).click(); };
 
       const notesAt = Date.now();
+      // Count the phone slide in the read budget. Let it finish on the next frame before Playwright
+      // checks the moving link, so its actionability retries cannot add a 500 ms pause after the slide.
+      if (phone) await page.waitForFunction(() => !document.querySelector('.lab-bot-workspace[data-navigation="push"]'), undefined, { timeout: READ_BUDGET_MS });
       await tap('notes.md');
       await expect.poll(() => shown(page), { timeout: 5_000, interval: 50 }).toContain('The render is done.');
       const notesMs = Date.now() - notesAt;

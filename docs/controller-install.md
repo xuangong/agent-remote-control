@@ -187,6 +187,33 @@ To update a running container Host, use another shell in the **same** container 
 rerun the installer. The local management socket talks to its existing foreground
 Controller. It never deletes the container, image, volumes, native CLIs or workspace.
 
+## Cached release verification and offline installation (macOS and Linux)
+
+Use an installer whose help lists `--release-dir`. Cache only the official
+`controller-release.json` and the named release tarball together in a private
+directory outside the runtime and state paths. Obtain the manifest SHA-256
+independently over a trusted channel. Computing it from the cache itself would
+allow a replaced manifest to authorize a replaced package.
+
+Supply the absolute `--release-dir`, exact `--version` and trusted
+`--manifest-sha256` together. Choose one operation:
+
+- `--verify-only` checks the manifest digest, platform, Node version, package
+  checksum and build identity. It never runs the Controller or npm. Check before
+  downtime. A successful check does not authorize an uninstall or maintenance.
+- `--no-start` repeats verification and installs the command using offline npm.
+  It requires a fresh destination with no existing command on PATH, no installed
+  runtime and no saved state. It cannot update a Host, install providers, create
+  a login job or pair. Use a release with bundled dependencies and a command
+  directory supporting hard links.
+
+If interrupted, check the command, runtime and state before any retry. Retry only
+on a confirmed empty destination. Preserve unexpected files for inspection.
+There is no automatic rollback to a previously uninstalled installation. Full
+uninstall removes local identity and credentials. Pairing later requires a live
+Relay and registers a new Host. See the uninstall section before deciding whether
+to give up an existing identity.
+
 ## Existing installations
 
 The installer finds its command in `--bin-dir`, or PATH when that option is omitted.

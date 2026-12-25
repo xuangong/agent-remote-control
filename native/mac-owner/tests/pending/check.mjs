@@ -1,4 +1,5 @@
-// Real release launchers and loopback Relay. The archive witness and foreground approval are fixtures.
+// Real release launchers and loopback Relay. External witness keys and foreground approval are fixtures.
+import { independent } from './authority.mjs';
 import { ownerGateway } from '../../../../scripts/lib/owner-gateway.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -176,7 +177,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   }
   let { active, receipt, archived, pin } = observation(request);
   let fault, reads = 0;
-  observer = await ownerGateway(evidence, {
+  const fixture = {
     snapshot: () => ({ active, revoked: fault === 'revoked', now: Date.now() }),
     reports: () => ({ retained: fault === 'signature' ? { ...receipt, signature: Buffer.alloc(64).toString('base64') } : receipt }),
     archived: (_, id) => fault === 'missing' && id !== pin ? undefined : archived.get(id),
@@ -190,7 +191,8 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
         ...(fault === 'binding' ? { generation: view.generation + 1 } : {})
       };
     },
-  });
+  };
+  observer = await ownerGateway(evidence, fixture);
   async function review(mode, issue, expectedPin = pin) {
     fault = issue; reads = 0;
     return (await exec(process.env.TEST_REVIEW, [home, expectedPin, mode])).stdout.trim();
@@ -219,6 +221,20 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   assert.equal(await review('cancel'), 'cancelled');
   assert.equal(await review('late', 'late'), 'refused');
   assert.deepEqual(await snapshot(), before);
+  await new Promise(resolve => observer.close(resolve));
+  observer = undefined;
+  fault = undefined;
+  assert.equal(await review('refuse'), 'refused');
+  const acquire = () => independent(t, evidence, { ...request, attemptId: randomUUID() }, fixture.read);
+  for (const issue of variant === 'bound' ? ['tamper', 'offline', 'expire', 'revoked'] : ['connection', 'replay', 'revoke', 'database', 'boot']) {
+    const service = await acquire();
+    await service.stop(issue);
+    assert.equal(await review('refuse', undefined, service.pin), 'refused', issue);
+    await service.finish();
+    assert.deepEqual(await snapshot(), before);
+  }
+  const service = await acquire();
+  pin = service.pin;
   const fingerprint = await review('accept');
   assert.match(fingerprint, /^[0-9a-f]{64}$/);
   const file = join(state, 'owner-public-key.spki');
@@ -228,6 +244,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   const inspected = JSON.parse((await exec(cli, ['owner-key-check', fingerprint])).stdout);
   assert.equal(inspected.fingerprint, fingerprint);
   assert.equal(await review('conflict'), 'conflict');
+  await service.finish();
   assert.deepEqual(await readFile(file), original);
   assert.deepEqual(await snapshot(true), before);
   assert.equal(JSON.parse((await exec(cli, ['update', '--check', '--version', target.version])).stdout).available, false);

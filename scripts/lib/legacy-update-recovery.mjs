@@ -6,6 +6,7 @@ import { link, lstat, mkdir, open, readFile, readdir, realpath, unlink } from 'n
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { checkUpdateAccess } from './linux-update-access.mjs';
+import { supervisorTasks } from './linux-writer-identity.mjs';
 import { checkServiceUid } from './linux-writer-fence.mjs';
 import { preserved, recoveryOperation } from './maintenance-rollout.mjs';
 import { ownerEvidence } from './owner-restart-evidence.mjs';
@@ -37,7 +38,7 @@ async function syncDirectory(path) {
   const dir = await open(path, 'r');
   try { await dir.sync(); } finally { await dir.close(); }
 }
-async function publish(directory, path, marker, serviceUid) {
+async function publish(directory, path, marker, serviceUid, beforeLink) {
   const temp = join(directory, '.' + randomUUID());
   const file = await open(temp, 'wx', 0o600);
   try {
@@ -49,22 +50,32 @@ async function publish(directory, path, marker, serviceUid) {
       }
       await file.sync();
     } finally { await file.close(); }
+    await beforeLink();
     await link(temp, path);
   } finally { await unlink(temp); }
 }
 
-function stopped(writers) {
+function stopped({ writers, serviceUid }, context) {
+  const occupied = [];
   requireEvidence(writers && [writers.launcher, writers.controller].every(Number.isSafeInteger)
     && Array.isArray(writers.children) && Array.isArray(writers.groups) && writers.groups.length, 'Missing writer inventory');
-  for (const pid of [writers.launcher, writers.controller, ...writers.children, ...writers.groups]) {
+  for (const pid of new Set([writers.launcher, writers.controller, ...writers.children, ...writers.groups])) {
     requireEvidence(Number.isSafeInteger(pid) && pid > 1 && pid <= 2147483647, 'Invalid writer identity');
     try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') continue; throw error; }
-    throw new Error('Old writer is still present');
+    requireEvidence(process.platform === 'linux' && writers.linux !== undefined, 'Old writer is still present');
+    occupied.push(pid);
   }
   for (const group of writers.groups) {
     try { process.kill(-group, 0); } catch (error) { if (error.code === 'ESRCH') continue; throw error; }
     throw new Error('Old writer group is still present');
   }
+  if (writers.linux !== undefined) return supervisorTasks(writers, serviceUid, context, occupied);
+  return [];
+}
+
+export function guardWriterInventory(request, context) {
+  const reused = stopped(request, context);
+  return () => requireEvidence(isDeepStrictEqual(stopped(request, context), reused), 'Writer inventory changed');
 }
 
 async function runningService({ live, stateDir, launcher, serviceUid }) {
@@ -111,7 +122,7 @@ async function inspect(request, reports, ports, offline) {
   const proof = await ownerEvidence(request, reports, ports);
   requireEvidence(!proof.failureReason, proof.failureReason);
   requireEvidence(context.currentBoot === await kernelBoot() && context.startedAt > original[4], 'Wrong boot or attempt');
-  stopped(writers);
+  const recheck = guardWriterInventory(request, context);
   if (!offline) await runningService(request);
   const root = join(stateDir, 'controller-updates');
   const installation = (await regular(join(stateDir, 'installation-id'))).toString().trim();
@@ -157,15 +168,20 @@ async function inspect(request, reports, ports, offline) {
     if (missing && process.platform !== 'linux') await mkdir(directory, { mode: 0o700 });
     requireEvidence(await realpath(directory) === directory, 'Unsafe archive directory');
     witnessTime(reports, ports.now());
-    await publish(directory, path, marker, serviceUid);
+    await publish(directory, path, marker, serviceUid, async () => {
+      requireEvidence(isDeepStrictEqual(context, await ports.active()), 'Changed recovery attempt');
+      witnessTime(reports, ports.now());
+      recheck();
+    });
   }
   requireEvidence(isDeepStrictEqual(await json(path), marker), 'Conflicting isolation record');
   if (process.platform === 'linux') await checkUpdateAccess(stateDir, serviceUid, false, path);
   if (offline) { await syncDirectory(directory); await syncDirectory(root); }
-  stopped(writers);
+  recheck();
   if (!offline) await runningService(request);
   requireEvidence(isDeepStrictEqual(context, await ports.active()), 'Expired recovery attempt');
-  return { context, proof: proof.evidence, seal: digest(marker) };
+  recheck();
+  return { context, proof: proof.evidence, seal: digest(marker), recheck };
 }
 
 export async function sealLegacyUpdate(request, reports, ports) {
@@ -178,7 +194,7 @@ export async function approveLegacyUpdate(request, reports, ports) {
   request = structuredClone(request);
   const { connection, oldConnection, binding } = request;
   requireEvidence(id(connection) && connection !== oldConnection, 'Unchanged connection');
-  const { context, proof, seal } = await inspect(request, reports, ports, false);
+  const { context, proof, seal, recheck } = await inspect(request, reports, ports, false);
   const row = request.plan.hosts[0];
   const view = await ports.read(row.host);
   const item = value => [value.installation, value.version, value.revision, value.operation.id, value.operation.requestedAt];
@@ -193,6 +209,7 @@ export async function approveLegacyUpdate(request, reports, ports) {
   const evidence = sha(bytes);
   requireEvidence(sha(await ports.retain(evidence, bytes)) === evidence && isDeepStrictEqual(context, await ports.active()), 'Missing recovery evidence');
   await runningService(request);
+  recheck();
   const at = witnessTime(reports, ports.now());
   const payload = [request.domain, ...binding, connection, evidence, at];
   const signature = await ports.sign(Buffer.from(JSON.stringify(payload)));

@@ -62,11 +62,12 @@ It neither issues an archive receipt nor supplies an observation service.
 The same-login Mac software can interfere with local files and the observation
 bridge. The operator must independently enforce exclusivity, revocation, writer
 coverage, the physical machine mapping and custody of both archives. Do not give
-the signing keys to this Mac or use the app as a recovery witness.
+the independent evidence signing keys to this Mac or use the app as a recovery witness.
 
 Before any key is created, retain the exact UTF-8 JSON bytes of
-`{request,anchors:{retained}}` in the independent immutable archive. Use the
-canonical base64 Ed25519 SPKI of the archive time witness. Deliver the lowercase
+`{request,anchors:{retained,bridge}}` in the independent immutable archive. Use the
+canonical base64 Ed25519 SPKIs of the archive time witness and the independent
+response signer, respectively. Deliver the lowercase
 SHA-256 of these bytes to the owner independently as the approved capture digest.
 Never obtain this pin from the same folder, Controller or chat. The Mac request
 uses these fields.
@@ -103,7 +104,13 @@ Keychain access and before publishing the public file. A refusal leaves the
 independent recovery requirements intact. Never substitute the Linux writer
 capture, local timestamps, or later post-restart reports for these records.
 
-### Operator integration for Setup 1.2
+### Operator integration for Setup 1.3
+
+Use matching versions of the assistant, authority and bridge. Setup 1.3 rejects
+the single-anchor 1.2 capture and unsigned socket responses. Obtain a new
+independently approved capture for a fresh attempt. Keep earlier archives.
+The user still chooses the observation folder and enters one independently
+verified digest. No new Mac account or manual certificate selection is needed.
 
 `scripts/lib/mac-owner-authority.mjs` supplies the collector, time witness and
 read-only authority. These are separate service handlers. Deploy them under
@@ -122,9 +129,9 @@ or public listener are bundled. The operator must provide the following.
    approval service. Supply each handler with `{grant, signature, approvalKey}`,
    using a raw signature Buffer and its provisioned public KeyObject. The grant
    contains `{domain:"arc-mac-owner-lease-v1", store, machine, active, anchors}`.
-   Use the active fields above and two distinct canonical SPKI entries in
-   `anchors`, named `collector` and `retained`, both separate from approval.
-   Only `retained` goes in the Setup capture. The service lease identifier is
+   Use the active fields above and three distinct canonical SPKI entries in
+   `anchors`, named `collector`, `retained` and `bridge`, all separate from approval.
+   Only `retained` and `bridge` go in the Setup capture. The service lease identifier is
    SHA-256 of the signed grant bytes excluding the signature.
 3. Install `macOwnerCollector(approval, ports)` on the independent collector.
    Route its returned function to the authority's `observe` port. For each
@@ -151,15 +158,36 @@ or public listener are bundled. The operator must provide the following.
    clock or cached authorization fallback is available. Bound transport and
    service calls within the gateway's two-second request deadline.
 6. Start `service = await macOwnerAuthority(file, approval, ports)` with
-   `now, observe, append, load, stamp`. Pass only `service.gateway` to
-   `ownerGateway(directory, service.gateway)` on the operator host. Forward
-   that private socket through the approved authenticated bridge. Only the
-   two Setup archives and reduced live inventory are readable on the Mac.
-   Deliver the approved digest separately. Record `service.source` and
-   `service.receiptID` privately for later independent review.
+   `now, observe, append, load, stamp, signRead`. Provide a dedicated external
+   Ed25519 signer for `signRead(lease, bytes)` with atomic revocation checks.
+   It signs the UTF-8 bytes of
+   `JSON.stringify(["arc-mac-owner-read-v1", configDigest, nonce, path, sha256])`
+   with the full GET path including `/v1/` and the lowercase response body
+   digest. The authority rechecks live evidence after signing. Record
+   `service.source` and `service.receiptID` privately for later review.
+7. Provision two separate TLS identities for the independent endpoint and
+   the Mac bridge. In each identity supply `{cert, key, peer}` with the local
+   certificate, protected TLS key and independently provisioned opposite
+   certificate. Use the helpers in `scripts/lib/mac-owner-bridge.mjs`. Start
+   `macOwnerEndpoint(identity, service)` on a private, operator-approved
+   address with Node's `listen`. Run
+   `await macOwnerBridge(directory, {identity, hostname, port})` on the Mac
+   with a fixed destination matching the server certificate. Both sides
+   require TLS 1.3 with mutual certificate authentication and exact peer
+   fingerprints. Keep the Mac client credential scoped to read-only transport.
+   Never send a signing key, controller token or Relay credential over it.
+
+The bridge forwards only GET for active, reports, inventory and archives.
+The authority exposes the reduced live inventory and only the capture and
+receipt archives. Swift hashes the capture against the separately delivered
+pin before using the bridge public key. Each read requires a new
+`X-Arc-Nonce` and a matching base64 `X-Arc-Proof` signature. This protects
+the signed content even if a local forwarder substitutes an earlier response.
+It cannot prevent interference with the Mac UI, denial of service, or changes
+after the last successful check. No read authorizes an update or a restart.
 
 On revocation, block the backing services and call `service.revoke()`. Stop
-the gateway before `service.close()`. A crash, lost acknowledgement or failed
+both listeners before `service.close()`. A crash, lost acknowledgement or failed
 acquisition after lease insertion consumes the attempt. A restart cannot reuse
 the same grant. Review the retained state, wait for expiry or confirmed
 revocation and obtain a newly approved attempt. Never retry an update here.
@@ -168,8 +196,12 @@ The pending drill below runs the three handlers with disposable identities,
 SQLite, a simulated immutable archive, simulated machine probes and the real
 loopback Relay. It checks database reopening, tampering in either copy, missing
 services, nonce replay, lease expiry, revocation and changes to boot or
-connection. This does not validate an operator's actual clock, machine probes,
-immutable storage, authenticated bridge or key custody.
+connection. It uses temporary TLS certificates on loopback and the real
+private socket, including wrong client and server identities, disconnect,
+revocation during response signing, substituted bytes and replayed signatures.
+The drill needs the test certificate generator's OpenSSL command. It does
+not validate an operator's actual clock, machine probes, immutable storage,
+network configuration or key custody.
 
 ## First update from Controller 0.3.67
 

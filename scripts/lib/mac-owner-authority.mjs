@@ -2,6 +2,7 @@
 import { createHash, randomUUID, verify } from 'node:crypto';
 import { isDeepStrictEqual as same } from 'node:util';
 import { checkAnchors } from './owner-preflight.mjs';
+import { ownerRead } from './owner-gateway.mjs';
 import { acquireStore } from './recovery-store.mjs';
 
 const encode = value => Buffer.from(JSON.stringify(value));
@@ -55,14 +56,14 @@ function approved({ grant, signature, approvalKey }) {
   check(approvalKey.type === 'public' && approvalKey.asymmetricKeyType === 'ed25519');
   signed(encode(grant), approvalKey, signature);
   validate(grant);
-  const { retained, collector } = checkAnchors(grant.anchors, ['retained', 'collector']);
-  check(!retained.equals(approvalKey) && !collector.equals(approvalKey));
+  const { retained, collector, bridge } = checkAnchors(grant.anchors, ['retained', 'collector', 'bridge']);
+  check(!bridge.equals(approvalKey) && !retained.equals(approvalKey) && !collector.equals(approvalKey));
   const { active } = grant;
   const { request, configDigest } = active;
-  const capture = encode({ request, anchors: { retained: grant.anchors.retained } });
+  const capture = encode({ request, anchors: { retained: grant.anchors.retained, bridge: grant.anchors.bridge } });
   const lease = digest(encode(grant));
   check(digest(capture) === configDigest && capture.length <= 65536);
-  return { grant, active, signature, approvalKey, collector, retained, lease, capture };
+  return { grant, active, signature, approvalKey, collector, retained, bridge, lease, capture };
 }
 
 // Install separately on the collector. Its probes and authorization check are operator-owned.
@@ -111,9 +112,9 @@ export function macOwnerTimeWitness(approval, ports) {
 }
 
 export async function macOwnerAuthority(file, approval, ports) {
-  const { grant, active, signature, approvalKey, collector, retained, lease, capture } = approved(approval);
+  const { grant, active, signature, approvalKey, collector, retained, bridge, lease, capture } = approved(approval);
   const { request, configDigest } = active;
-  check(['now', 'observe', 'append', 'load', 'stamp'].every(name => typeof ports[name] === 'function'));
+  check(['now', 'observe', 'append', 'load', 'stamp', 'signRead'].every(name => typeof ports[name] === 'function'));
   const db = acquireStore(file, grant, signature, approvalKey, ports.now);
   const guard = current => { check(same(current, active)); return db.time(); };
 
@@ -202,7 +203,18 @@ export async function macOwnerAuthority(file, approval, ports) {
         return load(id);
       },
     };
-    return { gateway, source, receiptID, revoke: db.revoke, close: db.close };
+    async function read(path, nonce) {
+      check(typeof nonce === 'string' && /^[a-f0-9-]{36}$/.test(nonce));
+      const result = await ownerRead(gateway, path);
+      check(!stopped && result.length <= 65536);
+      const payload = encode(['arc-mac-owner-read-v1', configDigest, nonce, path, digest(result)]);
+      db.time();
+      const proof = await ports.signRead(lease, Buffer.from(payload));
+      signed(payload, bridge, proof);
+      await live();
+      return { result, signature: proof.toString('base64') };
+    }
+    return { read, source, receiptID, revoke: db.revoke, close: db.close };
   } catch (error) {
     // Never reclaim a partially completed attempt. Its original expiry still applies.
     db.close();

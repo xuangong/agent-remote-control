@@ -48,7 +48,7 @@ func registerBeforeRecovery(_ controller: LocalController, context: LAContext, s
         return
     }
     let panel = NSOpenPanel()
-    panel.message = "Setup 1.2 supports 0.3.66 only for registration before recovery of a pending 0.3.67 update. Choose the independent operator’s folder containing observer.sock. Otherwise cancel and ask the operator to review the installation. Do not restart or retry."
+    panel.message = "Setup 1.3 supports 0.3.66 only for registration before recovery of a pending 0.3.67 update. Choose the independent operator’s folder containing observer.sock. Otherwise cancel and ask the operator to review the installation. Do not restart or retry."
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.canCreateDirectories = false

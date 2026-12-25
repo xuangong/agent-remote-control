@@ -1,14 +1,13 @@
 // Independent operator channel. No Relay account, Controller credentials or network address in a release request.
-import { createHash, randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer, request as post } from 'node:https';
 import { DatabaseSync } from 'node:sqlite';
-import { checkServerIdentity } from 'node:tls';
+import { channel, fingerprint } from './observer-channel.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
 import { businessProbe } from './business-probe.mjs';
 
 const path = '/v1/codex-business';
 const lifetime = 45000;
-const fingerprint = cert => new X509Certificate(cert).fingerprint256;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const validId = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
@@ -56,10 +55,6 @@ async function json(stream, limit) {
     parts.push(part);
   }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
-}
-
-function channel({ cert, key, peer }) {
-  return { cert, key, ca: peer, rejectUnauthorized: true, minVersion: 'TLSv1.3' };
 }
 
 function checkRegistration(row, plan) {
@@ -126,9 +121,6 @@ export async function authenticatedBusinessProbe(request, { identity, hostname, 
     const response = await new Promise((resolve, reject) => {
       const req = post({ ...channel(identity), hostname, port, path, method: 'POST', agent: false,
         signal: AbortSignal.timeout(lifetime), headers: { 'content-type': 'application/json' },
-        checkServerIdentity(name, cert) {
-          return checkServerIdentity(name, cert) ?? (cert.fingerprint256 !== pin ? new Error('Incorrect observer') : undefined);
-        },
       }, resolve);
       req.once('error', reject);
       req.end(JSON.stringify({ request, nonce, issuedAt }));

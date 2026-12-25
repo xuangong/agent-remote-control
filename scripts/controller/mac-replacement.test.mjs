@@ -116,3 +116,61 @@ test('refused pairing leaves the verified runtime and an uncertain invitation ca
   assert.deepEqual(f.run('resume'), verified);
   assert.equal(f.calls.filter(x => x === 'sent').length, 1);
 });
+
+const key = n => n.toString(16).padStart(64, '0');
+const seat = (n, fields = {}) => ({
+  key:key(n), creation:'ready', activity:'idle', held:false, waiting:false, background:0, runningRoutines:[],
+  routineReceipts:[], routineReviews:[], queued:[], unresolved:[], ...fields,
+});
+const installation = 'a'.repeat(64);
+function inspectSeats(seats) {
+  const revision = '2665e0eb0b77c5f0004239a3bc93febf0a6ac82a';
+  const view = { ...inventory, generation:6, revision, seats,
+    completedUpdate:{ installation, version:'0.3.66', revision, operation:{ id:'previous-install', requestedAt:1 } },
+    pendingUpdate:{ installation, version:'0.3.67', revision:'51c093529481d750064ed492051c4589663a3739',
+      operation:{ id:'unknown-request', requestedAt:3 } } };
+  return checkMaintenance(initial.host, view, installation);
+}
+
+test('idle abandoned seats, queued work and settled cleanup retain all evidence for owner review', () => {
+  const rows = [seat(1, {creation:'abandoned'}), seat(1, {queued:['private-id']}),
+    seat(2, {routineReceipts:[{stage:'cleanup',chain:'private-chain',messageId:'private-message'}]})];
+  const before = structuredClone(rows);
+  const result = inspectSeats(rows);
+  assert.deepEqual(result.all,{rows:3,keys:2});
+  assert.deepEqual(result.retained,{rows:2,keys:2});
+  assert.deepEqual(result.queued,{rows:1,keys:1});
+  assert.equal(result.review.rows,0);
+  assert.deepEqual(rows,before);
+  assert.doesNotMatch(JSON.stringify(result),/private/);
+});
+
+test('a retained or duplicate seat does not excuse unknown effects, holds or active work', () => {
+  for (const change of [{activity:'busy'}, {activity:'unknown'}, {creation:'unknown'}, {creation:'reserved'}, {held:true},
+    {unresolved:['dispatch']}, {unresolved:null}, {queued:[null]}, {waiting:true}, {task:'working'}, {goal:'active'},
+    {background:1}, {runningRoutines:['one']}, {routineReviews:[{}]}, {routineReceipts:[{stage:'start'}]},
+    {routineReceipts:[{stage:'terminal'}]}, {routineReceipts:[{stage:'cleanup'}]}]) {
+    const row = seat(1,{creation:'abandoned', ...change});
+    for (const rows of [[row,seat(1)], [seat(1),row]]) assert.throws(() => inspectSeats(rows), /Team/);
+  }
+});
+
+test('an aggregate-shaped sample reports rows and keys separately without disclosing member data', () => {
+  // Synthetic overlap. Aggregate observations cannot reconstruct individual members.
+  const rows = Array.from({length:296}, (_,i) => seat(i % 200));
+  for (let i=0; i<79; i++) rows.push(seat(i%11,{activity:'busy', ...(i===0 ? {task:'working'} : {})}));
+  for (let i=0; i<6; i++) rows.push(seat(i<2 ? 10 : 9+i, {activity:'unknown', creation:i<2 ? 'unknown' : 'ready'}));
+  for (let i=0; i<20; i++) rows.push(seat(14+i%12,{unresolved:['private-message']}));
+  assert.throws(() => inspectSeats(rows), error => {
+    assert.doesNotMatch(error.message,/private-message|[a-f0-9]{64}/);
+    const counts = JSON.parse(error.message.slice(error.message.indexOf('{'),error.message.lastIndexOf('}')+1));
+    assert.deepEqual(counts.all,{rows:401,keys:200});
+    assert.deepEqual(counts.review,{rows:105,keys:26});
+    assert.deepEqual(counts.busy,{rows:79,keys:11});
+    assert.deepEqual(counts.unknownActivity,{rows:6,keys:5});
+    assert.deepEqual(counts.uncertainCreation,{rows:2,keys:1});
+    assert.deepEqual(counts.working,{rows:1,keys:1});
+    assert.deepEqual(counts.unresolved,{rows:20,keys:12});
+    return true;
+  });
+});

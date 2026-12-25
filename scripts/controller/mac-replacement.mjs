@@ -32,12 +32,51 @@ export function checkMaintenance(id, view, installation) {
   'Unknown or restricted maintenance inventory. Preserve all records for independent owner review.');
   requireCheck(legacy || (!view.seats.length && !view.ledger.length && !view.chains?.length),
     'Unsupported Team maintenance inventory.');
-  for (const seat of view.seats) {
-    requireCheck(seat?.activity === 'idle' && seat.held === false && seat.creation === 'ready' && seat.waiting === false
-      && seat.background === 0 && seat.goal !== 'active' && seat.task !== 'working'
-      && ['runningRoutines', 'routineReceipts', 'routineReviews', 'unresolved'].every(k => Array.isArray(seat[k]) && !seat[k].length),
-    'Active, held or unresolved Team work. Independently reconcile maintenance evidence without replay.');
+  const report = reviewSeats(view.seats);
+  requireCheck(report.review.rows === 0, 'Independent Team review required. Counts are retained rows and seat keys, not processes. '
+    + JSON.stringify(report) + ' Reconcile activity and isolate unknown effects without replay. Interruption consent cannot settle them.');
+  return report;
+}
+
+// One native session can occur in several Teams. Inspect every member before
+// counting distinct keys. Never let an idle row mask a conflicting observation.
+function reviewSeats(seats) {
+  const groups = new Map();
+  function add(group, seat) {
+    const entry = groups.get(group) ?? { rows: 0, keys: new Set() };
+    entry.rows++;
+    if (typeof seat.key === 'string' && /^[a-f0-9]{64}$/.test(seat.key)) entry.keys.add(seat.key);
+    else entry.incomplete = true;
+    groups.set(group, entry);
   }
+  const identifier = value => typeof value === 'string' && value.length > 0;
+  for (const seat of seats) {
+    requireCheck(seat && ['runningRoutines', 'routineReceipts', 'routineReviews', 'unresolved'].every(k => Array.isArray(seat[k]))
+      && seat.unresolved.every(identifier) && (!('queued' in seat) || Array.isArray(seat.queued) && seat.queued.every(identifier)),
+    'Incomplete Team maintenance evidence.');
+    add('all', seat);
+    if (seat.queued?.length) add('queued', seat);
+    // Like inventoryObservation, distinguish settled turns awaiting cleanup
+    // from a start or terminal receipt. Keep every receipt in the inventory.
+    const pendingRoutine = seat.routineReceipts.some(r => r?.stage !== 'cleanup'
+      || !identifier(r.chain) || !identifier(r.messageId));
+    const reasons = {
+      held: seat.held !== false,
+      busy: seat.activity === 'busy',
+      unknownActivity: !['idle', 'busy'].includes(seat.activity),
+      uncertainCreation: !['ready', 'abandoned'].includes(seat.creation),
+      working: seat.task === 'working' || seat.goal === 'active' || seat.waiting !== false || seat.background !== 0,
+      routine: !!(pendingRoutine || seat.runningRoutines.length || seat.routineReviews.length),
+      unresolved: seat.unresolved.length > 0,
+    };
+    const flags = Object.keys(reasons).filter(k => reasons[k]);
+    for (const flag of flags) add(flag, seat);
+    if (flags.length) add('review', seat);
+    else if (seat.creation === 'abandoned' || seat.routineReceipts.length) add('retained', seat);
+  }
+  const counts = { review: { rows: 0, keys: 0 } };
+  for (const [name, group] of groups) counts[name] = { rows: group.rows, keys: group.incomplete ? null : group.keys.size };
+  return counts;
 }
 
 export function replaceMac(mode, ports) {

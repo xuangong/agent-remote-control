@@ -13,6 +13,8 @@ export async function confirmEnrollment(op: DeviceOperation): Promise<boolean> {
       ? 'Trust this browser across sign-ins to install newer compatible official Controller updates and restart until revoked?'
       : 'Trust this browser across sign-ins to change coding agent executables until revoked?') :
     'Trust this browser to change coding agent executables until sign-out or revocation?',
+    ...(op.grant.scope === 'controller-update' && process.platform === 'darwin'
+      ? ['This uses your current Mac login. Other software running as you can change local files.'] : []),
     'Only approve if you started setup and the code matches.',
     'Code: ' + op.nonce.slice(0, 8), 'Relay: ' + op.origin, 'Account ID: ' + encodeURIComponent(op.subject),
     'Host: ' + encodeURIComponent(op.grant.hostId), 'Installation: ' + encodeURIComponent(op.grant.installationId),
@@ -20,7 +22,7 @@ export async function confirmEnrollment(op: DeviceOperation): Promise<boolean> {
   const timeout = 22000;
   // User input is always data, never part of a command or script.
   if (process.platform === 'darwin') {
-    const script = 'on run argv\n display dialog (item 1 of argv) with title "ARC device trust" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel"\nend run';
+    const script = 'on run argv\n activate\n display dialog (item 1 of argv) with title "ARC device trust" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel"\nend run';
     await execute('/usr/bin/osascript', ['-e', script, message], { timeout });
   } else if (process.platform === 'win32') {
     const script = 'Add-Type -AssemblyName PresentationFramework; if ([System.Windows.MessageBox]::Show($env:ARC_TRUST_PROMPT,"ARC device trust","YesNo","Warning","No") -ne "Yes") {exit 1}';
@@ -34,6 +36,7 @@ export async function confirmEnrollment(op: DeviceOperation): Promise<boolean> {
 }
 
 export function trustedControl(options: {
+  rememberUpdate?: ((op: DeviceOperation) => Promise<void>) | undefined;
   updater?: Pick<ReturnType<typeof createControllerUpdater>, 'request'>;
   origin: string; installationId: string; hostId(): Promise<string | undefined>; current(): boolean;
   credential(): string; confirm?(op: DeviceOperation): Promise<boolean>;
@@ -59,12 +62,16 @@ export function trustedControl(options: {
         new TextEncoder().encode(deviceMessage(op))) || op.expiresAt <= Date.now() || !options.current()) return denied;
       if (op.action === 'enroll') {
         if (!await options.confirm(op) || !options.current() || op.expiresAt <= Date.now()) return denied;
+        if (op.grant.scope === 'controller-update' && options.rememberUpdate) {
+          await options.rememberUpdate(op);
+          if (!options.current() || op.expiresAt <= Date.now()) return denied;
+        }
         return { status: 200, body: '{"approved":true}' };
       }
       if ('operationId' in op.action) {
         if (!options.updater || typeof continuation !== 'string') return denied;
         const status = await options.updater.request(op.action.version, op.action.operationId, false, {
-          pin: op.action,
+          operation: { ...op, action: op.action },
           async authorizeRestart() {
             if (!options.current()) return false;
             const check = await redeem({ ticket: continuation, activation: true });

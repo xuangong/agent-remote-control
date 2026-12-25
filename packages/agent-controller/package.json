@@ -47,6 +47,10 @@
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
     },
+    "./testing/local-owner-key": {
+      "types": "./dist/local-owner-key.d.ts",
+      "import": "./dist/local-owner-key.js"
+    },
     "./testing/relay-session-harness": {
       "types": "./dist/test-utils/relay-session-harness.d.ts",
       "import": "./dist/test-utils/relay-session-harness.js"

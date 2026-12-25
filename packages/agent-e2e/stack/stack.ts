@@ -13,12 +13,13 @@
  * context is signed out, a page opened on a session asks to sign in, and the issuer's page (or, with `automaticSignIn`, its redirect)
  * returns to the session as the owner `alice`. The Controller is paired through an invitation made as that owner.
  */
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { startOnFreePort } from './free-port.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createAgentHost, planUninstall, runUninstall, tellRelayUninstalled, type AgentHost, type UninstallPorts } from '@orchardworks/agent-remote-controller';
+import { ownerKeyAtStartup } from '@orchardworks/agent-remote-controller/testing/local-owner-key';
 import { runSessionCommand } from '@orchardworks/agent-remote-controller/session-command';
 import { controllerPath } from '@orchardworks/agent-remote-protocol/model';
 import type { ControllerRelease } from '@orchardworks/agent-remote-protocol';
@@ -129,6 +130,10 @@ export async function startStack(options: StackOptions = {}) {
     const identity = runningVersion ? { version: runningVersion, revision: 'a'.repeat(40), platform: process.platform, arch: process.arch, nodeMajor: Number(process.versions.node.split('.')[0]), remoteUpdate: true } : undefined;
     const snapshot = () => ({ revision: 'r1', providers: [{ providerId: 'codex', displayName: 'Codex', state: 'enabled' as const,
       executable: { source: 'automatic' as const, path: '/fixture/codex' } }] });
+    const stateDir = join(state, 'controller');
+    const macBrowser = options.deviceTrust && identity && process.platform === 'darwin';
+    if (macBrowser) await mkdir(stateDir, { recursive: true });
+    const anchor = macBrowser ? await ownerKeyAtStartup(stateDir) : undefined;
     controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.deviceTrust ? {
       confirmDevice: operation => options.deviceTrust!.confirm(operation.nonce.slice(0, 8)),
       providerDiscovery: {
@@ -139,7 +144,8 @@ export async function startStack(options: StackOptions = {}) {
           return { status: 200, body: JSON.stringify(request.path.startsWith('/remote/provider-executable?') ? { providerId: 'codex', candidates: [] } : snapshot()) };
         },
       },
-    } : {}), ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir: join(state, 'controller'),
+    } : {}), ...(options.incidents ? { incidents: { stateDir: join(state, 'incidents'), controllerVersion: runningVersion ?? '0.0.0-e2e' } } : {}), ...(options.summaryIntervalMs ? { summarySampling: true as const, summaryIntervalMs: options.summaryIntervalMs } : {}), ...(options.maintenance ? { maintenance: { stateDir: join(state, 'maintenance'), startedAt: Date.now(), ...(options.maintenance.supervisor ? { supervisor: { kind: 'launchd' as const } } : {}), exit: () => { maintenance.exits += 1; }, config: () => ({}), versions: () => ({}), log: () => undefined } } : {}), ...(options.teams ? { team: { stateDirectory: join(state, 'teams') } } : {}), ...(identity ? { controller: { identity, stateDir,
+      ...(anchor ? { checkOwnerKey: anchor.checkUpdate, rememberUpdate: anchor.rememberUpdate } : {}),
       restart: async (version: string) => { updates.restarts.push(version); }, release: async () => update!.release,
       install: async (release: ControllerRelease) => { updates.installed.push(release.version); } } } : {}), ...(options.succession ? { succession: { controllerId: installationId, stateDirectory: join(state, 'succession'), enrollment: true as const } } : {}),
       ...(options.succession || options.workspaces ? { executionPolicy: { defaultWorkspace: workspace, allowedWorkspaceRoots: [workspace], lockPermissions: false } } : {}), ...(options.watcherLimits ? { transcriptWatcherLimits: options.watcherLimits } : {}), preview: { stateDirectory: join(state, 'controller') }, registrations: [provider.registration, ...otherProviders.map(other => other.registration)], installationId, name: 'E2E Host', uplink: { url: uplinkHold?.url ?? `ws://127.0.0.1:${port}/ws/remote-host`, remoteKey: credential ?? connection.remoteKey, onCredential: async issued => { credential = issued; } } });

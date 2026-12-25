@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { OWNER_KEY_REQUIRED } from '@orchardworks/agent-remote-protocol';
+import { OWNER_KEY_REQUIRED, type DeviceOperation } from '@orchardworks/agent-remote-protocol';
 import { createHash, createPublicKey } from 'node:crypto';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -247,16 +247,59 @@ async function readAnchor(stateDir: string, options: OwnerKeyOptions = {}): Prom
 
 export async function ownerKeyAtStartup(stateDir: string, foregroundKey?: string, options: OwnerKeyOptions = {}) {
   let key: string | undefined;
+  let allowBrowser = false;
   try {
     const stored = await readAnchor(stateDir, options);
     if (foregroundKey === undefined || foregroundKey === stored) key = stored;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') key = ownerPublicKey(foregroundKey);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      key = ownerPublicKey(foregroundKey);
+      allowBrowser = foregroundKey === undefined && (options.platform ?? process.platform) === 'darwin';
+    }
   }
   const fingerprint = key && createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex');
   async function check() {
     if (!key || await readAnchor(stateDir, options).catch(() => undefined) !== key)
       throw new Error(OWNER_KEY_REQUIRED);
   }
-  return { key, fingerprint, check };
+  // A browser approval is never an Ed25519 owner key. Only a verified v2 operation
+  // from the current uplink may present it, at admission and again at activation.
+  async function approval(op: DeviceOperation) {
+    if (!allowBrowser || op.version !== 'arc-device-v2' || op.grant.scope !== 'controller-update')
+      throw new Error(OWNER_KEY_REQUIRED);
+    try {
+      await lstat(join(stateDir, ownerKeyFile));
+      throw new Error(OWNER_KEY_REQUIRED);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(OWNER_KEY_REQUIRED);
+    }
+    const { id, hostId, installationId, publicKey, createdAt, scope } = op.grant;
+    const digest = (fields: unknown[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+    const path = join(stateDir, 'browser-update-' + digest([op.origin, id]));
+    const value = digest([op.version, op.origin, op.namespace, op.subject, id, hostId, installationId, publicKey, createdAt, scope]);
+    return { path, value };
+  }
+
+  async function rememberUpdate(op: DeviceOperation) {
+    if (op.action !== 'enroll' || op.grant.scope !== 'controller-update') throw new Error(OWNER_KEY_REQUIRED);
+    if (!allowBrowser) return check();
+    const { path, value } = await approval(op);
+    await writeFile(path, value, { flag: 'wx', mode: 0o600 });
+  }
+
+  async function checkUpdate(op?: DeviceOperation) {
+    if (!op || !allowBrowser) return check();
+    if (op.action === 'enroll' || !('operationId' in op.action)) throw new Error(OWNER_KEY_REQUIRED);
+    const { path, value } = await approval(op);
+    const info = await lstat(path).catch(() => undefined);
+    if (!info?.isFile() || info.nlink !== 1 || info.size !== value.length || (info.mode & 0o077) !== 0 ||
+        info.uid !== process.getuid?.()) throw new Error(OWNER_KEY_REQUIRED);
+    const file = await open(path, 'r');
+    try {
+      const actual = await file.stat();
+      if (actual.dev !== info.dev || actual.ino !== info.ino || actual.mode !== info.mode ||
+          await file.readFile('utf8') !== value) throw new Error(OWNER_KEY_REQUIRED);
+    } finally { await file.close(); }
+  }
+  return { key, fingerprint, check, rememberUpdate, checkUpdate };
 }

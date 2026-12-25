@@ -16,7 +16,7 @@ import type { HostProviderDiscovery } from './provider-discovery.js';
 import { createCodexDaemonControl } from './codex-daemon-control.js';
 import { RELAY_DIAGNOSTIC_PATH, parseRelayDiagnosticBatch, type RelayDiagnostic } from '@orchardworks/agent-remote-protocol/model';
 import { createControllerUpdater, UpdateRefused } from './controller-update.js';
-import type { ControllerIdentity, ControllerRelease, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
+import type { DeviceOperation, ControllerIdentity, ControllerRelease, ControllerUpdateStatus } from '@orchardworks/agent-remote-protocol';
 import { createAttachmentLedger } from './session-core/attachment-ledger.js';
 import { createProviderRegistry } from './session-core/provider-registry.js';
 import { createIdleSessions } from './idle-sessions.js';
@@ -92,7 +92,7 @@ export interface AgentHostOptions extends AgentHostRuntimeOptions {
   codexDaemon?: { stateDir: string; restart(operationId: string): Promise<void> };
   /** The fixed maintenance actions (machine status, restart, end a process, diagnostics); a Controller without it does not declare the capability. */
   maintenance?: HostMaintenanceOptions;
-  controller?: { identity: ControllerIdentity; stateDir: string; checkOwnerKey?(): Promise<void>; restart(version: string, clean: boolean, operationId: string): void | Promise<void>;
+  controller?: { identity: ControllerIdentity; stateDir: string; checkOwnerKey?(op?: DeviceOperation): Promise<void>; rememberUpdate?(op: DeviceOperation): Promise<void>; restart(version: string, clean: boolean, operationId: string): void | Promise<void>;
     /** Where the update reads and installs a release; the defaults are GitHub and the Controller's package directory. */
     release?: (version: string) => Promise<ControllerRelease>; install?: (release: ControllerRelease, clean?: boolean) => Promise<void> };
   vscodeTunnel?: Omit<VscodeTunnelOptions, 'installationId'>;
@@ -197,7 +197,7 @@ export function createAgentHost(options: AgentHostOptions): AgentHost {
     const current = fence.begin();
     let credential = config.remoteKey;
     const confirm = options.providerDiscovery && options.confirmDevice;
-    const control = trustedControl({ confirm, updater, origin: siteOrigin(), installationId: options.installationId, hostId: registeredHostId,
+    const control = trustedControl({ confirm, updater, rememberUpdate: options.controller?.rememberUpdate, origin: siteOrigin(), installationId: options.installationId, hostId: registeredHostId,
       current: () => fence.isCurrent(current) && state === 'registered', credential: () => credential, control: hostControl });
     return { superseded: false, client: (options.uplinkClient ?? createRemoteHostUplinkClient)({ relay: runtime.relay, installationId: options.installationId, name: options.name, environment: options.environment, controller: options.controller?.identity,
       ...(options.team ? { teamManagement: true, tasks: true, teamDeltas: true,

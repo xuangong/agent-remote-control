@@ -1,5 +1,7 @@
 # Persistent local owner verification
 
+For compatible official updates on a personal Mac, see [one-time browser approval](account-owner-enrollment.md#first-use-on-a-personal-mac). It uses the current login and leaves local signing separate.
+
 See [Mac local owner setup](mac-owner-setup.md) for the personal Mac enrollment and status verification assistant.
 
 New owner? [Create and back up a dedicated signer, then verify the first challenge](owner-first-use.md).

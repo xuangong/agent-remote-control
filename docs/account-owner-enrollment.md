@@ -7,6 +7,24 @@ Grant only the permissions you need on browsers and computers you control. Pairi
 credential rotation, CLI approvals and the independent local owner signature keep their
 own rules.
 
+## First use on a personal Mac
+
+Use the current Mac login with a managed Controller that includes browser update
+approval. Open **Settings → Account and about → Security → Trusted devices**.
+Choose **Allow compatible official updates** for your Mac. Compare the displayed
+code and account, Host and installation with the foreground Mac dialog, then
+choose **Trust** once. Wait for **Revoke trust** to appear. Each subsequent
+**Update Host** click on that browser can install a compatible release without
+a second prompt. You can revoke the permission from any signed-in browser.
+
+When the local owner public file is absent at startup and throughout the checks,
+this path needs no additional Mac login, OpenSSL, signing app or local private
+key. Other software under the same Mac login can change local files and interfere
+with approval. Use the independent owner procedure when that risk is unacceptable.
+A missing browser approval on an older grant requires revocation and fresh enrollment.
+A damaged or changed local owner file blocks the shortcut. Never delete that file
+to enable setup. Local signed commands and ordinary updates retain their own checks.
+
 ## First registration
 
 1. On a hosted Relay with persistent sessions, open **Settings → Account and about →
@@ -59,7 +77,12 @@ owner permissions, including the existing confirmed update flow, remain availabl
   version increase and Team maintenance constraints. The Controller checks its own
   release lookup against the signed target. A bridge, downgrade or clean reinstall
   cannot use this permission. The existing owner anchor, package verification,
-  activation receipts and launcher rollback remain in force. Before activation the
+  activation receipts and launcher rollback remain in force. A managed Mac without
+  a local owner file stores a private digest per approved grant, binding Relay,
+  account namespace and subject, Host, installation, browser key, creation time,
+  scope and grant ID. Enrollment exclusively creates the file. Admission and
+  activation recheck it and the absence of an owner file. An abandoned or revoked
+  grant can leave an inert digest. It cannot authorize an update on its own. Before activation the
   Controller redeems a separate one-use authorization, valid for up to ten minutes,
   on the same connection. Revocation or loss of authority before this check stops
   restart. Files already staged may remain on disk. After an ambiguous result inspect
@@ -69,6 +92,12 @@ owner permissions, including the existing confirmed update flow, remain availabl
   Invalidate restored sessions and grants before resuming access.
 
 ## Upgrade order and acceptance
+
+The browser-only Mac path requires the new Controller to be running first.
+Publishing a release cannot change older running code. For an unresolved
+0.3.66 to 0.3.67 operation, preserve the existing installation and original
+evidence and follow [independent recovery](team-maintenance.md#isolating-an-unresolved-0366-to-0367-update).
+Enrollment cannot settle the previous operation. Never resend it.
 
 Deploy the updated Relay and website through their normal release process. For
 **0.3.66 and 0.3.67**, use the existing independently authorized installation and

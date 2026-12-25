@@ -465,17 +465,24 @@ it('does not send an operation to a launcher without tagged acknowledgements', a
   } finally { vi.unstubAllEnvs(); }
 });
 
-it.each(['checksum', 'revision', 'protocol', 'revoked'])('blocks trusted activation after a %s change', async change => {
+it.each(['checksum', 'revision', 'protocol', 'revoked', 'approval removed'])('blocks trusted activation after a %s change', async change => {
   const install = vi.fn(async () => {});
   const beginRestart = vi.fn(() => true);
   const updater = createControllerUpdater({ stateDir: await directory(), identity,
+    checkOwnerKey: async op => {
+      if (op?.subject !== 'alice' || (change === 'approval removed' && install.mock.calls.length)) throw new Error('Missing local approval');
+    },
     release: async () => ({ ...release, protocolVersion: change === 'protocol' ? 'old' : PROTOCOL_VERSION }),
     install, beginRestart, restart: vi.fn() });
   const pin = { operationId: 'update-123', version: release.version, revision: change === 'revision' ? 'd'.repeat(40) : release.revision,
     sha256: change === 'checksum' ? 'd'.repeat(64) : release.sha256 };
-  await updater.request(pin.version, pin.operationId, false, { pin, authorizeRestart: async () => false });
+  const operation = { version: 'arc-device-v2', origin: 'https://relay.example', namespace: 'issuer', subject: 'alice',
+    connectionId: 'connection', nonce: 'nonce', expiresAt: 100, action: pin,
+    grant: { id: 'approval', hostId: 'host', installationId: 'installation', scope: 'controller-update',
+      publicKey: 'B' + 'A'.repeat(86) + '=', createdAt: 1 } } as const;
+  await updater.request(pin.version, pin.operationId, false, { operation, authorizeRestart: async () => change !== 'revoked' });
   await expect.poll(() => updater.status()).toMatchObject({ phase: 'failed' });
-  expect(install).toHaveBeenCalledTimes(change === 'revoked' ? 1 : 0);
+  expect(install).toHaveBeenCalledTimes(change === 'revoked' || change === 'approval removed' ? 1 : 0);
   expect(beginRestart).not.toHaveBeenCalled();
   await updater.close();
 });

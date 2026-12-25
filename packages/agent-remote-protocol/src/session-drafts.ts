@@ -29,3 +29,19 @@ export const sessionDraftBytes = (value: string) => encoder.encode(value).length
 export const isSessionDraftRequest = (value: unknown): value is SessionDraftRequest => Value.Check(SessionDraftRequest, value) && sessionDraftBytes(value.text) <= SESSION_DRAFT_BYTES;
 export const isSessionDraft = (value: unknown): value is SessionDraft => Value.Check(SessionDraft, value) && sessionDraftBytes(value.text) <= SESSION_DRAFT_BYTES;
 export const isSessionDrafts = (value: unknown): value is SessionDrafts => Value.Check(SessionDrafts, value) && value.drafts.every(draft => sessionDraftBytes(draft.text) <= SESSION_DRAFT_BYTES);
+
+/** An explicit restore after attaching the same native session on a newly paired Host. */
+export const SessionDraftCopyRequest = Type.Object({
+  sourceHostId: identity, targetHostId: identity, providerId: identity, nativeSessionId: nativeId,
+  sourceRevision: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+}, object);
+export type SessionDraftCopyRequest = Static<typeof SessionDraftCopyRequest>;
+export const isSessionDraftCopyRequest = (value: unknown): value is SessionDraftCopyRequest =>
+  Value.Check(SessionDraftCopyRequest, value) && value.sourceHostId !== value.targetHostId;
+
+export const SessionDraftCopyResult = Type.Object({
+  status: Type.Union([Type.Literal('copied'), Type.Literal('already_present'), Type.Literal('source_missing'),
+    Type.Literal('source_changed'), Type.Literal('target_conflict'), Type.Literal('capacity')]),
+}, object);
+export type SessionDraftCopyResult = Static<typeof SessionDraftCopyResult>;
+export const isSessionDraftCopyResult = (value: unknown): value is SessionDraftCopyResult => Value.Check(SessionDraftCopyResult, value);

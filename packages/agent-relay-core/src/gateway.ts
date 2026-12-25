@@ -974,8 +974,13 @@ export function createHostedRelay(options: HostedRelayOptions) {
       const answer = await push.request(request.method, grant.subject, sessions.device(request), () => readJson(request));
       return json(answer.status, answer.body);
     }
-    if (path === '/v1/session-drafts') {
+    if (path === '/v1/session-drafts' || path === '/v1/session-drafts/copy') {
       try {
+        if (path === '/v1/session-drafts/copy') {
+          if (request.method !== 'POST') return json(405, { error: 'Method is not allowed.' });
+          return json(200, await sessionDrafts.copy(grant.subject, await readJson(request),
+            () => !closing && !failed && sessions.expiresAt(request, grant) > Date.now()));
+        }
         if (request.method === 'GET') return json(200, sessionDrafts.read(grant.subject));
         if (request.method === 'POST') return json(200, await sessionDrafts.save(grant.subject, await readJson(request)));
         return json(405, { error: 'Method is not allowed.' });

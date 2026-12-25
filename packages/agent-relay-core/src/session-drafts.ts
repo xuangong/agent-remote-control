@@ -1,8 +1,11 @@
-import { isSessionDraftRequest, SESSION_DRAFT_LIMIT, type SessionDraft, type SessionDrafts } from '@orchardworks/agent-remote-protocol';
+import { isSessionDraftCopyRequest, type SessionDraftCopyResult, isSessionDraftRequest, SESSION_DRAFT_LIMIT, type SessionDraft, type SessionDrafts } from '@orchardworks/agent-remote-protocol';
 import { MAX_SESSION_DRAFTS, type HostedRelayState, type RelayState, type SavedSessionDraft } from './state.js';
 
 export class SessionDraftsError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+class CopySkipped extends Error {
+  constructor(readonly status: Exclude<SessionDraftCopyResult['status'], 'copied'>) { super(status); }
 }
 const sessionKey = (draft: Pick<SessionDraft, 'hostId' | 'providerId' | 'nativeSessionId'>) => JSON.stringify([draft.hostId, draft.providerId, draft.nativeSessionId]);
 
@@ -29,6 +32,37 @@ export function createSessionDrafts(state: RelayState, now: () => number = Date.
   }
   return {
     read,
+    /** Serialize the ownership and revision checks with insertion. A skip must not publish a write. */
+    async copy(subject: string, body: unknown, authorize: () => boolean): Promise<SessionDraftCopyResult> {
+      if (!isSessionDraftCopyRequest(body)) throw new SessionDraftsError(400, 'invalid_draft_copy', 'Choose two distinct Hosts, a session and a source draft revision.');
+      const { sourceHostId, targetHostId, providerId, nativeSessionId, sourceRevision } = body;
+      try {
+        return await state.mutate<SessionDraftCopyResult>(draft => {
+          if (!authorize()) throw new SessionDraftsError(401, 'unauthorized', 'Authorization is unavailable.');
+          const broker = draft.tenants.find(tenant => tenant.subject === subject)?.broker;
+          const owns = (hostId: string) => broker?.hosts.some(host => host.id === hostId
+            && (hostId === sourceHostId || host.uninstalledAt === undefined))
+            && !broker.revokedHosts?.some(host => host.hostId === hostId)
+            && broker.bindings.some(binding => binding.hostId === hostId && binding.providerId === providerId
+              && binding.nativeSessionId === nativeSessionId && (binding.creatorSubject === undefined || binding.creatorSubject === subject));
+          if (!owns(sourceHostId) || !owns(targetHostId)) throw new SessionDraftsError(403, 'session_forbidden', 'Both sessions must belong to this account.');
+          const saved = draft.sessionDrafts ?? [];
+          const mine = saved.filter(item => item.subject === subject);
+          const find = (hostId: string) => mine.find(item => item.hostId === hostId && item.providerId === providerId && item.nativeSessionId === nativeSessionId);
+          const source = find(sourceHostId);
+          if (!source?.text) throw new CopySkipped('source_missing');
+          if (source.revision !== sourceRevision) throw new CopySkipped('source_changed');
+          const target = find(targetHostId);
+          if (target) throw new CopySkipped(target.text === source.text ? 'already_present' : 'target_conflict');
+          if (mine.length >= SESSION_DRAFT_LIMIT || saved.length >= MAX_SESSION_DRAFTS) throw new CopySkipped('capacity');
+          saved.push({ subject, hostId: targetHostId, providerId, nativeSessionId, text: source.text, revision: Math.max(1, now()) });
+          return { status: 'copied' };
+        });
+      } catch (error) {
+        if (error instanceof CopySkipped) return { status: error.status };
+        throw error;
+      }
+    },
     async save(subject: string, body: unknown): Promise<SessionDraft> {
       if (!isSessionDraftRequest(body)) throw new SessionDraftsError(400, 'invalid_draft', 'A draft needs a session identity and at most 8 KB of text.');
       const key = sessionKey(body);

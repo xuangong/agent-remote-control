@@ -1,3 +1,4 @@
+import { SESSION_DRAFT_COPY as request } from '@orchardworks/agent-remote-protocol/testing';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { SESSION_DRAFT_BYTES, SESSION_DRAFT_LIMIT } from '@orchardworks/agent-remote-protocol';
@@ -84,4 +85,73 @@ it('survives a restart through the stored records', async () => {
   const records = [...encoded.records.values()];
   const decoded = decodeHostedSnapshot(records.map(record => record.manifest), records.flatMap(record => record.chunks), auth);
   expect(createSessionDrafts(createRelayState(auth, { initial: decoded, async commit() {} }, () => {}, () => {})).read('alice')).toEqual({ drafts: [{ ...ref('one'), text: 'Ship it', revision: 1_000 }] });
+});
+
+
+const target = { ...ref('one'), hostId: request.targetHostId };
+function attached() {
+  const state = initialState();
+  const broker = state.tenants[0]!.broker;
+  for (const session of [ref('one'), target]) {
+    const id = session.hostId;
+    broker.hosts.push({ id, name: id, installationId: id, legacyDsh: false, providers: [{ providerId: 'codex', displayName: 'Codex' }] });
+    broker.bindings.push({ ...session, agentId: 'agent-' + id });
+  }
+  state.sessionDrafts = [{ subject: 'alice', ...ref('one'), text: 'Keep', revision: request.sourceRevision }];
+  return state;
+}
+
+it('commits concurrent restores once and preserves a later edit or deliberate clear', async () => {
+  const f = fixture(attached());
+  const copy = () => f.drafts.copy('alice', request, () => true);
+  const before = f.drafts.read('alice').drafts;
+  expect(await Promise.all([copy(), copy()])).toEqual([{ status: 'copied' }, { status: 'already_present' }]);
+  expect(f.commits()).toBe(1);
+  expect(f.drafts.read('alice').drafts).toEqual([...before, { ...target, text: 'Keep', revision: 1_000 }]);
+  for (const text of ['Edited', '']) {
+    const [edit, retry] = await Promise.all([f.drafts.save('alice', { ...target, text }), copy()]);
+    expect(retry).toEqual({ status: 'target_conflict' });
+    expect(f.drafts.read('alice').drafts).toEqual([...before, edit]);
+  }
+  expect(f.commits()).toBe(3);
+});
+
+it('uses the source version, account and bindings at commit time', async () => {
+  const f = fixture(attached());
+  const copy = () => f.drafts.copy('alice', request, () => true);
+  const [, stale] = await Promise.all([f.drafts.save('alice', { ...ref('one'), text: 'Changed' }), copy()]);
+  expect(stale).toEqual({ status: 'source_changed' });
+  await f.drafts.save('alice', { ...ref('one'), text: '' });
+  expect(await copy()).toEqual({ status: 'source_missing' });
+  await expect(f.drafts.copy('alice', request, () => false)).rejects.toMatchObject({ status: 401 });
+  await expect(f.drafts.copy('bob', request, () => true)).rejects.toMatchObject({ status: 403 });
+  const changed = f.state.mutate(state => { state.tenants[0]!.broker.bindings[1]!.creatorSubject = 'bob'; });
+  const denied = copy();
+  await changed;
+  await expect(denied).rejects.toMatchObject({ status: 403 });
+  expect(f.commits()).toBe(3);
+});
+
+it('never evicts a draft at capacity, including cleared drafts', async () => {
+  const state = attached();
+  for (let index = 1; index < SESSION_DRAFT_LIMIT; index++) {
+    state.sessionDrafts!.push({ ...ref('other-' + index), subject: 'alice', revision: 10, text: index === 1 ? '' : 'Keep' });
+  }
+  const f = fixture(state);
+  const before = f.drafts.read('alice');
+  expect(await f.drafts.copy('alice', request, () => true)).toEqual({ status: 'capacity' });
+  expect(f.drafts.read('alice')).toEqual(before);
+  expect(f.commits()).toBe(0);
+});
+
+it('skips when the Relay is full even if the owner still has room', async () => {
+  const state = attached();
+  const accounts = initialState(Array.from({ length: Math.ceil(MAX_SESSION_DRAFTS / SESSION_DRAFT_LIMIT) }, (_, i) => 'other-' + i));
+  state.tenants.push(...accounts.tenants);
+  for (let index = 1; index < MAX_SESSION_DRAFTS; index++) {
+    state.sessionDrafts!.push({ ...ref('other-' + index), subject: accounts.tenants[Math.floor(index / SESSION_DRAFT_LIMIT)]!.subject, revision: 10, text: 'Keep' });
+  }
+  const f = fixture(state);
+  expect(await f.drafts.copy('alice', request, () => true)).toEqual({ status: 'capacity' });
+  expect(f.commits()).toBe(0);
 });

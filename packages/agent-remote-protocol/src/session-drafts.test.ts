@@ -1,6 +1,7 @@
+import { SESSION_DRAFT_COPY } from './testing.js';
 import { expect, it } from 'vitest';
 import { decodeSessionChannelServerMessage } from './codec.js';
-import { SESSION_DRAFT_BYTES, SESSION_DRAFT_LIMIT, isSessionDraft, isSessionDraftRequest, sessionDraftBytes } from './session-drafts.js';
+import { isSessionDraftCopyRequest, isSessionDraftCopyResult, SESSION_DRAFT_BYTES, SESSION_DRAFT_LIMIT, isSessionDraft, isSessionDraftRequest, sessionDraftBytes } from './session-drafts.js';
 
 const ref = { hostId: 'host', providerId: 'codex', nativeSessionId: 'thread' };
 
@@ -32,4 +33,16 @@ it('shares drafts on the session channel', () => {
   expect(frame({ snapshot: true, drafts: [] })).toBe('ok');
   expect(frame({ drafts: Array.from({ length: SESSION_DRAFT_LIMIT + 1 }, (_, index) => ({ ...draft, nativeSessionId: `thread-${index}` })) })).not.toBe('ok');
   expect(frame({ drafts: [{ ...draft, revision: 0 }] })).not.toBe('ok');
+});
+
+it('copies only a versioned draft between distinct Hosts without accepting or returning its text', () => {
+  const input = SESSION_DRAFT_COPY;
+  expect(isSessionDraftCopyRequest(input)).toBe(true);
+  for (const extra of [{ text: 'new text' }, { subject: 'bob' }, { sourceRevision: 0 }, { targetHostId: input.sourceHostId }, { providerId: '' }]) {
+    expect(isSessionDraftCopyRequest({ ...input, ...extra })).toBe(false);
+  }
+  for (const status of ['copied', 'already_present', 'source_missing', 'source_changed', 'target_conflict', 'capacity']) {
+    expect(isSessionDraftCopyResult({ status })).toBe(true);
+  }
+  expect(isSessionDraftCopyResult({ status: 'copied', text: 'private' })).toBe(false);
 });

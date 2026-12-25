@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
+import { checkUpdateAccess } from './linux-update-access.mjs';
+import { checkServiceUid } from './linux-writer-fence.mjs';
 import { preserved, recoveryOperation } from './maintenance-rollout.mjs';
 import { ownerEvidence } from './owner-restart-evidence.mjs';
 import { ownerKeyAtStartup } from '../../packages/agent-controller/dist/local-owner-key.js';
@@ -35,11 +37,18 @@ async function syncDirectory(path) {
   const dir = await open(path, 'r');
   try { await dir.sync(); } finally { await dir.close(); }
 }
-async function publish(directory, path, marker) {
+async function publish(directory, path, marker, serviceUid) {
   const temp = join(directory, '.' + randomUUID());
   const file = await open(temp, 'wx', 0o600);
   try {
-    try { await file.writeFile(JSON.stringify(marker)); await file.sync(); } finally { await file.close(); }
+    try {
+      await file.writeFile(JSON.stringify(marker));
+      if (process.platform === 'linux') {
+        await file.chmod(0o400);
+        if (process.getuid() !== serviceUid) await file.chown(serviceUid, -1);
+      }
+      await file.sync();
+    } finally { await file.close(); }
     await link(temp, path);
   } finally { await unlink(temp); }
 }
@@ -58,13 +67,14 @@ function stopped(writers) {
   }
 }
 
-async function runningService({ live, stateDir, launcher }) {
+async function runningService({ live, stateDir, launcher, serviceUid }) {
   requireEvidence(live && ['foreground', '_serve'].includes(live.mode)
     && [live.launcher, live.controller].every(pid => Number.isSafeInteger(pid) && pid > 1), 'Missing live process identities');
   const inspect = async (pid, path) => {
     const { stdout } = await promisify(execFile)('/bin/ps', ['-ww', '-p', String(pid), '-o', 'ppid=', '-o', 'command='], { timeout: 3000 });
     const [, parent, command] = stdout.trim().match(/^(\d+)\s+(.+)$/) ?? [];
     requireEvidence(command === [process.execPath, path, live.mode].join(' '), 'Unexpected service command');
+    if (process.platform === 'linux') checkServiceUid(await readFile('/proc/' + pid + '/status', 'utf8'), serviceUid);
     return Number(parent);
   };
   const cli = join(stateDir, 'controller-updates/packages/0.3.66/node_modules/@orchardworks/agent-remote-controller/dist/cli.js');
@@ -80,7 +90,7 @@ function witnessTime(reports, now) {
 
 async function inspect(request, reports, ports, offline) {
   const context = structuredClone(await ports.active());
-  const { stateDir, launcher, launcherDigest, ownerFingerprint, writers, binding, oldConnection } = request;
+  const { serviceUid, stateDir, launcher, launcherDigest, ownerFingerprint, writers, binding, oldConnection } = request;
   requireEvidence(request.stage === 'recover' && request.domain === 'arc-isolated-update-v1'
     && Array.isArray(binding) && binding.length === 8 && id(oldConnection) && hash(launcherDigest) && hash(ownerFingerprint), 'Invalid recovery request');
   const [host, generation, source, original, operation, version, revision, sha256] = binding;
@@ -135,15 +145,22 @@ async function inspect(request, reports, ports, offline) {
   const marker = { kind: 'isolated-unknown-v1', outcome: 'unknown', binding, oldConnection, writers,
     previousBoot: context.previousBoot, plan: digest(plan), ownerFingerprint, launcherDigest, head: digest(head) };
   const path = slot(installation, original[3]);
-  if (!await absent(directory)) requireEvidence(await realpath(directory) === directory, 'Unsafe archive directory');
+  const missing = await absent(directory);
+  if (!missing) requireEvidence(await realpath(directory) === directory, 'Unsafe archive directory');
+  if (offline && process.platform === 'linux') {
+    witnessTime(reports, ports.now());
+    requireEvidence(isDeepStrictEqual(context, await ports.active()), 'Changed recovery attempt');
+    await checkUpdateAccess(stateDir, serviceUid, missing);
+  }
   requireEvidence(isDeepStrictEqual(context, await ports.active()), 'Changed recovery attempt');
   if (offline && await absent(path)) {
-    await mkdir(directory, { mode: 0o700, recursive: true });
+    if (missing && process.platform !== 'linux') await mkdir(directory, { mode: 0o700 });
     requireEvidence(await realpath(directory) === directory, 'Unsafe archive directory');
     witnessTime(reports, ports.now());
-    await publish(directory, path, marker);
+    await publish(directory, path, marker, serviceUid);
   }
   requireEvidence(isDeepStrictEqual(await json(path), marker), 'Conflicting isolation record');
+  if (process.platform === 'linux') await checkUpdateAccess(stateDir, serviceUid, false, path);
   if (offline) { await syncDirectory(directory); await syncDirectory(root); }
   stopped(writers);
   if (!offline) await runningService(request);

@@ -167,7 +167,7 @@ test('isolate surviving writers, resume the seal and update once through the old
   const writers = { launcher: child.pid, controller: Number(await read(join(root, 'controller'))), groups: [child.pid], children: [writer] };
   const view = await call(maintenance);
   const row = item => [item.installation, item.version, item.revision, item.operation.id, item.operation.requestedAt];
-  const request = { plan, version: 1, stage: 'recover', attemptId: randomUUID(), domain: 'arc-isolated-update-v1', stateDir: root, serviceSlice: 'controller.slice', serviceUid: 1001,
+  const request = { plan, version: 1, stage: 'recover', attemptId: randomUUID(), domain: 'arc-isolated-update-v1', stateDir: root, serviceSlice: 'controller.slice', serviceUid: process.getuid(),
     launcher, launcherDigest: sha(await readFile(launcher)), writers, ownerFingerprint: sha(owner), oldConnection,
     binding: ['first', view.generation, row(view.completedUpdate), row(view.pendingUpdate), operationId, release.version, release.revision, release.sha256] };
   const offline = await witnesses(request, signer);

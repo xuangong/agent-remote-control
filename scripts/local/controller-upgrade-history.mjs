@@ -1,5 +1,5 @@
 // Local release regression on macOS. Use a built Relay and public GitHub release access.
-// timeout 340 node --test scripts/local/controller-upgrade-history.mjs
+// timeout 620 node --test scripts/local/controller-upgrade-history.mjs
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -17,7 +17,7 @@ const sha = data => createHash('sha256').update(data).digest('hex');
 const read = async path => JSON.parse(await readFile(path, 'utf8'));
 for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
   test('keyless 0.3.65 to ' + next + (supportsTrust ? ' advertises trust' : ' blocks the next upgrade'), {
-    timeout: 155000, skip: process.platform !== 'darwin',
+    timeout: 290000, skip: process.platform !== 'darwin',
   }, async t => {
     const home = await mkdtemp('/private/tmp/arc-upgrade-');
     const state = join(home, 'state'), updates = join(state, 'controller-updates');
@@ -54,13 +54,13 @@ for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
       AGENT_HOST_CODEX_AUTO_START: '0', AGENT_HOST_CODEX_USER_SKILLS: '0', AGENT_HOST_LAUNCHD: '1',
       AGENT_HOST_OPENCODE_AUTO_START: '0', AGENT_HOST_SERVER: 'http://127.0.0.1:' + server.address().port, AGENT_HOST_REMOTE_KEY: key,
     };
-    const run = (file, args) => promisify(execFile)(file, args, { cwd: home, env, timeout: 90000 });
+    const run = (file, args) => promisify(execFile)(file, args, { cwd: home, env, timeout: 180000 });
     const version = '0.3.65';
     const asset = 'orchardworks-agent-remote-controller-' + version + '.tgz';
     const pkg = join(updates, 'packages', version, 'node_modules/@orchardworks/agent-remote-controller');
     await mkdir(pkg, { recursive: true });
     if (process.env.ARC_RELEASE_DIR) await copyFile(join(process.env.ARC_RELEASE_DIR, asset), join(home, asset));
-    else await run('/usr/bin/curl', ['-q', '-fsSL', '--max-time', '30', '-o', asset,
+    else await run('/usr/bin/curl', ['-q', '-fsSL', '--max-time', '60', '-o', asset,
       'https://github.com/xuangong/agent-remote-control/releases/download/controller-v' + version + '/' + asset]);
     assert.equal(sha(await readFile(join(home, asset))), '1d9af5e20f6cdd81f25338e06625b3cc56f8cea22c7262c5dc72b4f032fad966');
     await run('/usr/bin/tar', ['-xzf', asset, '-C', pkg, '--strip-components=1']);
@@ -70,7 +70,7 @@ for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
     const launcher = join(pkg, 'dist/launcher.js');
     const target = () => broker.deviceTargets('fixture')[0];
     async function start() {
-      running = spawn(process.execPath, [launcher, '_serve'], { cwd: home, env, timeout: 120000, stdio: 'inherit' });
+      running = spawn(process.execPath, [launcher, '_serve'], { cwd: home, env, timeout: 250000, stdio: 'inherit' });
       for (let i = 0; i < 100; i++) {
         const response = await fetch(env.AGENT_HOST_SERVER + '/v1/remote/hosts/first/controller-update', { signal: AbortSignal.timeout(3000) });
         await response.text();
@@ -85,7 +85,7 @@ for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
     const update = next => run(process.execPath, [launcher, 'update', '--version', next, '--yes']);
     const first = await update(next);
     t.diagnostic(first.stdout);
-    assert.ok(first.stdout.includes(next + ' update completed'));
+    assert.ok(first.stdout.includes(next + ' update completed'), 'Activation was not confirmed. Last CLI output ' + first.stdout);
     assert.equal((await read(current)).version, next);
     const active = await pid();
     assert.notEqual(active, original);

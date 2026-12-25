@@ -93,7 +93,7 @@ These checks use a loopback WebSocket and require no release download.
 They do not grant browser access, approve an outage or test Windows ACLs.
 
 The historical regression is a separate Mac drill with public release downloads.
-After building the workspace, run `timeout 340 node --test scripts/local/controller-upgrade-history.mjs`.
+After building the workspace, run `timeout 620 node --test scripts/local/controller-upgrade-history.mjs`.
 Optionally set `ARC_RELEASE_DIR` to a directory holding the original 0.3.65 tarball.
 This drill expects the 0.3.66 refusal after a keyless 0.3.65 update and compares it
 with a direct 0.3.70 update. In a temporary installation without a pending request

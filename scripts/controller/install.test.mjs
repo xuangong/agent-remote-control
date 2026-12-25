@@ -252,3 +252,19 @@ test('interruption before publishing a cached runtime leaves the original paths 
   await f.run('--no-start');
   await access(join(f.commands, 'agent-remote-controller'));
 });
+
+test('cached installation preserves residual startup state and rejects pairing inputs', {timeout:30000}, async t => {
+  const f = await cachedRelease(t);
+  await mkdir(f.state);
+  const startup = join(f.state, 'autostart.json');
+  const original = JSON.stringify({enabled:false});
+  await writeFile(startup, original);
+  await f.run('--verify-only');
+  await assert.rejects(f.run('--no-start'), /empty runtime and state directories/);
+  await assert.rejects(f.run('--no-start', '--key-file', join(f.root, 'key')), /cannot update, install providers or pair/);
+  await assert.rejects(f.run('--no-start', '--key-stdin'), /cannot update, install providers or pair/);
+  assert.equal(await readFile(startup, 'utf8'), original);
+  assert.deepEqual(await f.events(), []);
+  await assert.rejects(access(f.commands));
+  await assert.rejects(access(f.prefix));
+});

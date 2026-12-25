@@ -20,6 +20,11 @@ const plan = (changed, force) => planGate({ changed, files: changed, modules, pa
 const ids = result => result.tiers.map(tier => tier.id);
 const commands = (result, id) => result.tiers.find(tier => tier.id === id).steps.map(step => step.command.join(' '));
 
+test('the offline upgrade continuity check follows the workspace build even for a version-only release', () => {
+  const release = plan(['packages/agent-controller/package.json']);
+  assert.deepEqual(commands(release, 'verify'), ['pnpm verify', 'node scripts/controller-upgrade-continuity.mjs --workspace']);
+});
+
 test('a documentation or script change runs only verify', () => {
   assert.deepEqual(ids(plan(['docs/a.md', 'scripts/x.mjs', 'packages/agent-client/README.md'])), ['verify']);
 });

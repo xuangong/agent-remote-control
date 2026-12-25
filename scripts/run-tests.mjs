@@ -124,7 +124,8 @@ const commands = {
   // The debugger package packed and installed with npm into a fresh prefix: it needs the npm registry, so it runs by hand before the
   // package is published, never in verify.
   'debugger-package': ['exec', 'node', '--test', '--test-timeout=400000', 'scripts/agent-remote-debugger-package.test.mjs'],
-  'host-package': ['exec', 'node', '--test', '--test-timeout=180000', 'scripts/agent-host-cli.test.mjs', 'scripts/agent-host-package.test.mjs'],
+  'controller-continuity': ['exec', 'node', '--test', '--test-timeout=60000', 'scripts/controller-upgrade-continuity.mjs'],
+  'host-package': ['exec', 'node', '--test', '--test-timeout=180000', 'scripts/agent-host-cli.test.mjs', 'scripts/agent-host-package.test.mjs', 'scripts/controller-upgrade-continuity.mjs'],
   'host-windows': ['--filter', '@orchardworks/agent-remote-controller', 'exec', 'vitest', 'run', 'src/windows.test.ts', 'src/connection-config.test.ts', '--testTimeout=15000', '--hookTimeout=15000'],
   'codex-transport': ['--filter', '@orchardworks/codex-daemon-client', 'exec', 'vitest', 'run', 'src/app-server-transport.test.ts', '--testTimeout=15000', '--hookTimeout=15000'],
   'windows-services': ['--filter', '@orchardworks/agent-remote-controller', 'exec', 'vitest', 'run', 'src/vscode-tunnel.test.ts', 'src/vscode-tunnel-supervisor.test.ts', 'src/windows-autostart.test.ts', 'src/windows-shared.test.ts', '--testTimeout=30000', '--hookTimeout=15000', '--maxWorkers=1'],

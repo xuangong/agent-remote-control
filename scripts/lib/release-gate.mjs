@@ -64,7 +64,7 @@ export function planGate({ changed, files, modules, packages, flowFiles, force =
   const touched = categorize(changed);
   const wide = force || touched.client || touched.protocol || touched.manifests;
   const named = flowFiles.filter(name => flowIdOf(name));
-  const tiers = [{ id: 'verify', why: 'always: the base gate', steps: [pnpm('verify')], deadlineMs: 40 * 60_000 }];
+  const tiers = [{ id: 'verify', why: 'always: the base gate', steps: [pnpm('verify'), ['node', 'scripts/controller-upgrade-continuity.mjs', '--workspace']], deadlineMs: 40 * 60_000 }];
   const cause = force ? '--full' : [touched.client && 'client', touched.protocol && 'protocol', touched.manifests && 'root manifests'].filter(Boolean).join(', ');
   if (wide) {
     // The suite outgrew one 25-minute run at the two workers it may have, so it runs as three shards, each under that run's own deadline.

@@ -77,8 +77,30 @@ finished steps and continues at the failed one.
 | c. gate | `pnpm gate:release`; `--gate-passed <log>` skips it for a gate you already ran on this commit, and `--gate-passed <receipt>,<receipt>` for gates run on two machines (below). |
 | d. push | `git push origin main`. Needs `--yes` or an interactive yes. |
 | e. deploy | When a Team drain plan is supplied or the Relay or the website changed since the commit production runs (see the base below), otherwise it says it is skipped. Records the current Worker version for compatibility review, builds, `wrangler deploy`, then `scripts/deploy-readiness.mjs` (deadline 480 s), then tags the deployed commit `relay-deployed-<UTC yyyymmddHHMMSS>` and pushes the tag. Needs `--yes` or yes. |
-| f. release | Builds the package, creates the manifest (`scripts/controller-release.mjs`) and `gh release create controller-v<version>` with the four assets at the release commit. Needs `--yes` or yes. |
+| f. release | Builds the package, checks upgrade continuity on the archive, creates the manifest (`scripts/controller-release.mjs`) and `gh release create controller-v<version>` with the four assets at the release commit. Needs `--yes` or yes. |
 | g. report | Reports deployment status and leaves Host rollout and business recovery unverified. Follow [independent release control](owner-release.md). |
+
+### Controller upgrade continuity
+
+The verify tier runs `node scripts/controller-upgrade-continuity.mjs --workspace`
+after the workspace build. The release step checks the actual archive again
+before creating its manifest, including when using earlier gate receipts.
+The package suite in the release workflows also runs the archive check.
+On macOS and Linux a keyless installation must reconnect with the same ID,
+advertise browser enrollment and managed updates, preserve its old receipt,
+and accept an exclusively created test public key only after a restart.
+These checks use a loopback WebSocket and require no release download.
+They do not grant browser access, approve an outage or test Windows ACLs.
+
+The historical regression is a separate Mac drill with public release downloads.
+After building the workspace, run `timeout 340 node --test scripts/local/controller-upgrade-history.mjs`.
+Optionally set `ARC_RELEASE_DIR` to a directory holding the original 0.3.65 tarball.
+This drill expects the 0.3.66 refusal after a keyless 0.3.65 update and compares it
+with a direct 0.3.70 update. In a temporary installation without a pending request
+it verifies the 0.3.70 availability check before and after reloading a test key.
+Reproducing the refusal alone cannot qualify a candidate. Follow
+[the separate recovery procedure](team-maintenance.md#isolating-an-unresolved-0366-to-0367-update)
+for an unresolved 0.3.67 request.
 
 A Relay-only deploy (no Controller release) runs just step e on `main` at `origin/main`:
 `pnpm deploy:relay [--yes] [--dry-run]`. For a first protected Team deployment, both commands require the [reviewed scope and offline checks](team-maintenance.md#offline-deployment-preflight) and `--team-drain-plan FILE`. Keep the same binding on the protected recovery build. A legacy Worker cannot restore these holds. The command also leaves the `relay-deployed-*` tag, so the next

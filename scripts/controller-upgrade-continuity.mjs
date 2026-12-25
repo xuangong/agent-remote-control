@@ -69,7 +69,7 @@ test('the managed candidate preserves a keyless installation and admits the owne
     HOME: home, TMPDIR: home, PATH: dirname(process.execPath) + ':/usr/bin:/bin',
     AGENT_HOST_STATE_DIR: state, AGENT_HOST_WORKSPACE: home, AGENT_HOST_CODEX_ONLY: '1', AGENT_HOST_PROVIDERS: 'codex',
     AGENT_HOST_CODEX: join(home, 'unused'), AGENT_HOST_CODEX_SOCKET: join(home, 'unused.sock'),
-    AGENT_HOST_CODEX_AUTO_START: '0', AGENT_HOST_CODEX_USER_SKILLS: '0', AGENT_HOST_LAUNCHD: '1',
+    AGENT_HOST_CODEX_AUTO_START: '0', AGENT_HOST_CODEX_USER_SKILLS: '0', ...(process.platform === 'darwin' ? { AGENT_HOST_LAUNCHD: '1' } : { AGENT_HOST_SUPERVISOR: 'systemd' }),
     AGENT_HOST_OPENCODE_AUTO_START: '0', AGENT_HOST_SERVER: 'http://127.0.0.1:' + server.address().port, AGENT_HOST_REMOTE_KEY: randomUUID(),
   };
   const exec = (file, args) => promisify(execFile)(file, args, { cwd: home, env, timeout: 12000 });
@@ -104,6 +104,7 @@ test('the managed candidate preserves a keyless installation and admits the owne
     assert.equal(message.installationId, installationId);
     assert.equal(message.controller.version, version);
     assert.equal(message.controller.remoteUpdate, true);
+    assert.equal(message.providerExecutables, true, 'the Relay needs executable discovery for browser enrollment');
     assert.equal(params.get('trustedDevice'), '1', 'missing browser enrollment route');
     assert.equal(params.get('persistentTrust'), '1', 'missing durable update grant route');
   }

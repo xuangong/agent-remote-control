@@ -2,7 +2,7 @@
 // timeout 340 node --test scripts/local/controller-upgrade-history.mjs
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -68,15 +68,18 @@ for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
     const current = join(updates, 'current.json');
     await writeFile(current, JSON.stringify({ version }));
     const launcher = join(pkg, 'dist/launcher.js');
-    running = spawn(process.execPath, [launcher, '_serve'], { cwd: home, env, timeout: 120000, stdio: 'inherit' });
     const target = () => broker.deviceTargets('fixture')[0];
-    for (let i = 0; i < 100; i++) {
-      const response = await fetch(env.AGENT_HOST_SERVER + '/v1/remote/hosts/first/controller-update', { signal: AbortSignal.timeout(3000) });
-      await response.text();
-      if (response.ok) break;
-      await sleep(100);
+    async function start() {
+      running = spawn(process.execPath, [launcher, '_serve'], { cwd: home, env, timeout: 120000, stdio: 'inherit' });
+      for (let i = 0; i < 100; i++) {
+        const response = await fetch(env.AGENT_HOST_SERVER + '/v1/remote/hosts/first/controller-update', { signal: AbortSignal.timeout(3000) });
+        await response.text();
+        if (response.ok && target()?.installationId === installationId) return;
+        await sleep(100);
+      }
+      assert.fail('the original installation did not reconnect');
     }
-    assert.equal(target()?.installationId, installationId);
+    await start();
     const pid = async () => (await read(join(state, 'daemon.json'))).pid;
     const original = await pid();
     const update = next => run(process.execPath, [launcher, 'update', '--version', next, '--yes']);
@@ -103,6 +106,27 @@ for (const [next, supportsTrust] of [['0.3.66', false], ['0.3.70', true]]) {
     });
     assert.equal(await pid(), active);
     assert.equal((await read(current)).version, '0.3.66');
+    assert.deepEqual(await readFile(join(updates, 'status.json')), receipt);
+
+    // This isolated installation has no pending request. Measure the load boundary only.
+    const pub = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' });
+    const fingerprint = sha(pub);
+    await writeFile(join(state, 'owner-public-key.spki'), pub.toString('base64') + '\n', { flag: 'wx', mode: 0o600 });
+    const verified = await run(process.execPath, [launcher, 'owner-key-check', fingerprint]);
+    assert.deepEqual(JSON.parse(verified.stdout), { configured: true, fingerprint });
+    const check = async () => JSON.parse((await run(process.execPath, [launcher, 'update', '--check', '--version', '0.3.70'])).stdout);
+    const stale = await check();
+    assert.equal(stale.available, false);
+    assert.match(stale.message, /owner public key/i);
+    const exit = once(running, 'exit');
+    running.kill();
+    await exit;
+    await start();
+    const ready = await check();
+    t.diagnostic(JSON.stringify({ beforeRestart: stale, afterRestart: ready }));
+    assert.equal(ready.current, next);
+    assert.equal(ready.version, '0.3.70');
+    assert.equal(ready.available, true);
     assert.deepEqual(await readFile(join(updates, 'status.json')), receipt);
   });
 }

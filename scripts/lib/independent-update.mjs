@@ -3,7 +3,7 @@ import { createHash, randomUUID, verify } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
-import { approveLegacyUpdate, sealLegacyUpdate } from './legacy-update-recovery.mjs';
+import { approveLegacyUpdate, guardWriterInventory, sealLegacyUpdate } from './legacy-update-recovery.mjs';
 import { linuxWriterFence } from './linux-writer-fence.mjs';
 import { checkAnchors } from './owner-preflight.mjs';
 import { operatorDirectory, recoveryPorts } from './owner-observation.mjs';
@@ -30,9 +30,11 @@ async function connect(directory, config, pin, stage) {
   const { previousBoot, currentBoot, startedAt, expiresAt } = initial;
   requireProof(same(initial, { request, configDigest: pin, previousBoot, currentBoot, startedAt, expiresAt, exclusive: true })
     && Number.isSafeInteger(expiresAt) && Number.isSafeInteger(startedAt) && startedAt <= socket.now());
+  const recheck = request.writers?.linux !== undefined ? guardWriterInventory(request, initial) : undefined;
   async function active() {
     if (action === 'seal') await linuxWriterFence(request.serviceSlice, request.serviceUid, request.stateDir);
     requireProof(same(initial, await socket.snapshot()) && socket.now() >= startedAt);
+    recheck?.();
     return initial;
   }
   async function retain(id, bytes) {

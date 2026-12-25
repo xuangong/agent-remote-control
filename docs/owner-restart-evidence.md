@@ -112,6 +112,15 @@ authenticated management path. No client-provided URL, credential, private key o
    keys (ownerAuthorized, managementAfterRestart, recoveryAfterRestart) and a fourth recoverySigner key
    matching the protected Relay pair. The complete signed legacy request includes serviceUid and serviceSlice
    (relative cgroup v2 slice path). Map the dedicated UID, subtree and all disks before shutdown.
+   For Linux supervisor PID or thread-number reuse, capture `measureLinuxWriters(writers, serviceUid)`
+   from `scripts/lib/linux-writer-identity.mjs` under independent control before shutdown, while all
+   listed processes are still present. Independently retain and verify the old boot, dedicated account,
+   initial PID/user/mount namespaces, process groups and start ticks. Include the exact capture as
+   `writers.linux` in both witnessed requests and in the approval. Never reconstruct it after a restart.
+   Without this binding any occupied number blocks recovery. Even with it, only the protected root
+   supervisor's own kernel-verified tasks can reuse a number. A live old group number, an unrelated task,
+   namespace mismatch, missing identity or observed change stops the attempt. This requires the initial
+   Linux namespace layout supported by the probe. Preserve refusals and do not edit the inventory.
 3. After witnessed cold start enter protected maintenance with all local, remote, login, alternate boot and
    installer writers excluded. Disable automatic restart and freeze the empty parent service slice. Keep the
    fence under independent control until publication completes. Run `sealOffline(directory, bytes, pin)`

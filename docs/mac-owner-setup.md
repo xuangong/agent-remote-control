@@ -1,5 +1,7 @@
 # ARC Owner Setup for Mac
 
+For compatible official updates on a personal Mac, see [one-time browser approval](account-owner-enrollment.md#first-use-on-a-personal-mac). It uses the current login and leaves local signing separate.
+
 ## When to use this assistant
 
 Use the signed Mac assistant for a personal, account-managed Controller with no local

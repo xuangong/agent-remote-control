@@ -199,3 +199,49 @@ it('enforces Windows NTFS owner, DACL order, inheritance, and fail-closed checks
   expect(parseWindowsAclOutput('unexpected')).toBeUndefined();
   expect(parseWindowsAclOutput(`U=${userSid}\nO=${userSid}`)).toBeUndefined();
 });
+
+const mac = { platform: 'darwin' } as const;
+const enrollment = {
+  version: 'arc-device-v2', origin: 'https://relay.example', namespace: 'issuer', subject: 'alice',
+  grant: { id: 'grant', hostId: 'host', installationId: 'installation', publicKey: 'B' + 'A'.repeat(86) + '=',
+    createdAt: 1, scope: 'controller-update' },
+  nonce: 'first', connectionId: 'first', expiresAt: 100, action: 'enroll',
+} as const;
+const update = { ...enrollment, nonce: 'second', connectionId: 'second',
+  action: { operationId: 'operation', version: '1.2.3', revision: 'a'.repeat(40), sha256: 'b'.repeat(64) } };
+
+it.skipIf(process.platform === 'win32')('persists the exact Mac update grant across connections without creating local owner authority', async () => {
+  const root = await directory();
+  const first = await ownerKeyAtStartup(root, undefined, mac);
+  await expect(first.checkUpdate(update)).rejects.toThrow('Owner key');
+  await first.rememberUpdate(enrollment);
+  await expect(first.rememberUpdate({ ...enrollment, subject: 'other' })).rejects.toThrow();
+  const next = await ownerKeyAtStartup(root, undefined, mac);
+  expect(next.key).toBeUndefined();
+  await expect(next.check()).rejects.toThrow('Owner key');
+  await expect(next.checkUpdate()).rejects.toThrow('Owner key');
+  await next.checkUpdate(update);
+  for (const changed of [{ origin: 'https://other.example' }, { namespace: 'other' }, { subject: 'other' },
+    ...['installationId', 'hostId', 'id', 'publicKey'].map(field => ({ grant: { ...update.grant, [field]: 'other' } }))]) {
+    await expect(next.checkUpdate({ ...update, ...changed })).rejects.toThrow('Owner key');
+  }
+  await writeFile(join(root, ownerKeyFile), anchor());
+  await expect(next.checkUpdate(update)).rejects.toThrow('Owner key');
+  await expect(next.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+});
+
+it('never substitutes a browser approval for an invalid or lost anchor or another platform', async () => {
+  const root = await directory(), file = join(root, ownerKeyFile);
+  const linux = await ownerKeyAtStartup(root, undefined, { platform: 'linux' });
+  await expect(linux.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+  const first = await ownerKeyAtStartup(root, undefined, mac);
+  await expect(first.rememberUpdate({ ...enrollment, grant: { ...enrollment.grant, scope: 'provider-executable' } })).rejects.toThrow('Owner key');
+  await first.rememberUpdate(enrollment);
+  for (const value of ['malformed', anchor()]) {
+    await writeFile(file, value);
+    const loaded = await ownerKeyAtStartup(root, undefined, mac);
+    await rm(file);
+    await expect(loaded.checkUpdate(update)).rejects.toThrow('Owner key');
+    await expect(loaded.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+  }
+});

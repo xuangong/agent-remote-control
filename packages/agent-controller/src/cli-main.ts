@@ -247,7 +247,9 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
       const credentials = await readCredentials(stateDir).catch(() => undefined);
       if (!credentials) throw new CliError('signed_out', 'The Relay is reached as the signed-in owner: run agent-remote-controller login first.');
       return relayRequest(credentials, method, path, body);
-    }, sessionRefs: new SessionRefStore(join(stateDir, 'session-refs.json'), atomicWriteFile), succession: { controllerId: installationId, stateDirectory: join(stateDir, 'succession'), enrollment: true }, team: { stateDirectory: join(stateDir, 'teams-v1') }, ...(identity ? { controller: { identity, stateDir, checkOwnerKey: anchor.check, restart: requestLauncherRestart } } : {}),
+    }, sessionRefs: new SessionRefStore(join(stateDir, 'session-refs.json'), atomicWriteFile), succession: { controllerId: installationId, stateDirectory: join(stateDir, 'succession'), enrollment: true }, team: { stateDirectory: join(stateDir, 'teams-v1') }, ...(identity ? { controller: { identity, stateDir, ...(daemon && identity.remoteUpdate && process.platform === 'darwin'
+      ? { checkOwnerKey: anchor.checkUpdate, rememberUpdate: anchor.rememberUpdate }
+      : { checkOwnerKey: anchor.check }), restart: requestLauncherRestart } } : {}),
     maintenance: { stateDir, startedAt: Math.round(Date.now() - process.uptime() * 1000), ...(identity ? { version: identity.version } : {}), exit: () => stopDaemon(),
       ...(supervisor ? { supervisor: supervisor === 'windows' ? { kind: 'windows' as const, relaunchAfterExit: async () => { const windows = loginStartup(configuration); if (windows?.kind === 'windows') await windows.relaunchAfterExit(process.pid); } } : { kind: supervisor } } : {}),
       // Only fields an allow-list names leave the Controller (maintenance/diagnostics-bundle.ts); nothing from the environment or the connection is handed over but the Relay's address.

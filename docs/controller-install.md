@@ -214,6 +214,84 @@ uninstall removes local identity and credentials. Pairing later requires a live
 Relay and registers a new Host. See the uninstall section before deciding whether
 to give up an existing identity.
 
+## Retire a Mac Host and register a new one in the same paths
+
+From a trusted checkout, run `node scripts/controller/reinstall-mac.mjs` in
+Terminal.app on the Mac. With no arguments it makes read-only checks against
+the existing installation, Relay and release service, or reports an existing
+journal. It does not download a package, uninstall, start or pair. The command
+is limited to the official 0.3.66 Host-only installation in the default paths
+and the pinned 0.3.70 release. Use the console login user with Node 22+, npm,
+an independently installed Codex CLI, an existing owner CLI login, the original
+owner public key provisioned before startup, one matching launch agent and an
+independent recovery channel. Never run inside a managed session or over SSH.
+
+**Decide on retirement separately from an upgrade.** Follow
+[Team maintenance](team-maintenance.md) and [owner controls](owner-release.md).
+Never use retirement to complete a release, recover a pending update, move roles
+or resume Team work. No replacement pairing during a maintenance window. An
+open phase does not establish that a window has ended. The owner must control
+all writers, competing managers, restores, shared native sessions, alternate
+installations and unattended work through independent verification after pairing.
+The command checks known paths, PATH and standard user login jobs. It cannot
+discover arbitrary other installations or establish external exclusion.
+
+The command recognizes a fresh generation-zero Host without Team records, or
+the exact generation-six open 0.3.66 pin with matching installation, completed
+0.3.66 operation, local success receipt and pending 0.3.67 operation. It refuses
+holds, unknown bindings, active or unresolved seat work and local updates in
+progress. In the second case an independent operator must first close any
+window, exclude further dispatch, compare signed local Team status with the
+Relay, reconcile all consumers, queues, receipts and balances, and retain the
+original journal, binding, pin and non-secret progress evidence outside the
+installation. Keep the old operation unknown and isolated. Never clear or replay
+it. If preserving local evidence requires keeping the installation, or the same
+identity must continue, stop and use the documented independent recovery review.
+Never treat history alone as proof of current activity or of drain.
+
+Only after that decision, `node scripts/controller/reinstall-mac.mjs --apply`
+downloads the official manifest and archive into the private directory
+`~/.agent-remote-control/reinstall-mac-0.3.70`. It checks the pinned installer,
+manifest, package and build before asking for typed confirmations. Recheck the
+printed Host, registration, installation digest and key fingerprint independently.
+**Full uninstall disconnects the Host and destroys its identity, credentials,
+Controller history, settings and managed skills. There is no rollback.** It
+does not stop the shared Codex daemon. After a second check the command runs
+the official uninstaller once. It requires the Relay acknowledgement, stopped
+processes, absent login job and empty destination before installing offline.
+
+Review the old uninstall mark and original records from independent owner
+access. Supply only the independently obtained public Ed25519 SPKI, then a
+fresh Host-only invitation from the original Relay in the hidden prompt.
+This uses the official interactive installer's first-start interface. Online
+pairing requires network access. The command checks the new Host and installation
+identities, release, registration, plist, running launcher and job count.
+Independently verify both website records and the preserved old maintenance
+inventory before releasing external controls. Keep the new Host separate from
+previous work. Neither sessions nor owner sign-in transfer.
+
+### Interruption review
+
+Preserve the private directory and `progress.json`. Run without arguments to
+review. A surviving `active` lock requires independent inspection for any
+in-flight process or child. Only after proving exclusion may the owner move
+the stale lock aside for evidence. Never remove or reset the journal.
+
+After review, `node scripts/controller/reinstall-mac.mjs --resume` cannot
+uninstall. Follow the recorded phase.
+
+- Before a journal exists, verify the original installation is intact. No
+  uninstall was authorized by the script without a durable journal.
+- At `uninstalling`, establish the old Relay mark, unchanged bindings and
+  complete local absence independently. Stop on partial removal or uncertainty.
+- At `removed` or `installing`, the command verifies the cache, installs only
+  into empty paths or checks an already published target. Preserve unexpected
+  files or damaged assets for review. Never force a retry.
+- At `installed`, check the offline target and repeat the online review.
+- At `pairing` or `complete`, only registration checks run. A lost response,
+  invalid invitation or interrupted input needs independent review. Never
+  retry a possibly consumed invitation.
+
 ## Existing installations
 
 The installer finds its command in `--bin-dir`, or PATH when that option is omitted.

@@ -32,6 +32,7 @@ for (const n of [66, 67, 70]) {
 }
 const command = promisify(execFile);
 const cases = {
+  ordinary: 'idle .66 without pending work rejects a stale .67 capture',
   unbound: 'retain unknown .67 with an unbound .66 receipt and idle live status',
   bound: 'retain unknown .67 with a confirmed .66 receipt and successful live status',
   control: 'a separate .70 installation advertises browser trust'
@@ -42,9 +43,10 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   const selected = legacy ? 66 : 70, current = releases[selected], target = releases[70];
   const key = randomUUID(), installationId = randomUUID(), installation = sha(JSON.stringify([installationId]));
   const row = (n, id, requestedAt) => ({ version: releases[n].version, revision: releases[n].revision, installation, operation: { id, requestedAt } });
+  const pendingUpdate = row(67, 'old-unknown', 3);
   const hold = {
     hostId: 'fixture-host', generation: 6, phase: 'open', revision: releases[66].revision,
-    completedUpdate: row(66, 'prior-install', 1), pendingUpdate: row(67, 'old-unknown', 3)
+    completedUpdate: row(66, 'prior-install', 1), ...(variant === 'ordinary' ? {} : { pendingUpdate })
   };
   let saved = {
     keys: [[sha(key), { installationId, kind: 'device', expires: Number.MAX_SAFE_INTEGER }]],
@@ -133,10 +135,12 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   await assert.rejects(exec('/bin/sh', [archive(70, 'install.sh'), '--yes', '--state-dir', state, '--bin-dir', join(home, 'bin'), '--version', target.version]), e => {
     console.log('installer', e.code, e.stderr.trim()); return e.code === 1 && /persistent owner public key/.test(e.stderr);
   });
-  const [status, refused] = await api(path, { version: target.version, operationId: 'fresh-test-operation' });
-  console.log('new .70 update', status, refused);
-  assert.equal(status, 409);
-  assert.match(JSON.stringify(refused), /previous Team update/);
+  if (hold.pendingUpdate) {
+    const [status, refused] = await api(path, { version: target.version, operationId: 'fresh-test-operation' });
+    console.log('new .70 update', status, refused);
+    assert.equal(status, 409);
+    assert.match(JSON.stringify(refused), /previous Team update/);
+  }
   assert.deepEqual(await snapshot(), before);
   const after = await api(path);
   assert.equal(after[0], 200);
@@ -159,7 +163,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
     installation, generation: hold.generation, stateDir: state, attemptId: randomUUID(), oldConnection: connection,
     node: process.execPath, launcher, launcherDigest: sha(await readFile(launcher)), headDigest: sha(head), boot, serviceUid: process.getuid(),
     writers: { launcher: running.pid, controller: before.pid, groups: [running.pid], children: [] },
-    completedUpdate: hold.completedUpdate, pendingUpdate: hold.pendingUpdate
+    completedUpdate: hold.completedUpdate, pendingUpdate
   };
   function observation(request) {
     const capture = bytes({ request, anchors: { retained: anchor } });
@@ -190,6 +194,14 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   async function review(mode, issue, expectedPin = pin) {
     fault = issue; reads = 0;
     return (await exec(process.env.TEST_REVIEW, [home, expectedPin, mode])).stdout.trim();
+  }
+  if (variant === 'ordinary') {
+    // A valid retention signature alone cannot authorize a missing Relay operation.
+    assert.equal(await review('refuse'), 'refused');
+    assert.ok(reads > 0);
+    assert.deepEqual(await snapshot(), before);
+    assert.equal((await api(path + '/recover-team'))[1].connection, connection);
+    return;
   }
   assert.equal(await review('refuse', undefined, '0'.repeat(64)), 'refused');
   for (const issue of ['missing', 'signature', 'connection', 'revoked', 'binding']) {

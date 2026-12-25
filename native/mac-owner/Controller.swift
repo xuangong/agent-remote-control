@@ -21,6 +21,8 @@ struct ControllerInfo: Decodable {
     let ownerKeyReady: Bool
     let status: Status
 
+    // Local idle and success both occur with unresolved Relay operations on this release.
+    var requiresIndependentReview: Bool { identity.version == "0.3.66" }
     var busy: Bool { !["idle", "failed", "succeeded"].contains(status.phase) }
     var valid: Bool {
         identity.version.range(of: #"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$"#, options: .regularExpression) != nil &&

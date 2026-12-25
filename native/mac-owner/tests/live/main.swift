@@ -21,6 +21,7 @@ let store = TestStore()
 let first = try LocalController(target)
 let installed = try first.info()
 precondition(!installed.ownerKeyReady)
+precondition(installed.requiresIndependentReview == (installed.identity.version == "0.3.66"))
 let owner = try target.enroll(store: store) { !$0 }!
 let pinned = try first.info()
 precondition(!pinned.ownerKeyReady)

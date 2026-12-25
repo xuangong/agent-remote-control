@@ -20,6 +20,8 @@ guard home == ProcessInfo.processInfo.environment["HOME"], home.hasPrefix("/priv
       FileManager.default.fileExists(atPath: home + "/test-only") else { exit(2) }
 let target = try Installation(path: home + "/state")
 let controller = try LocalController(target)
+let current = try controller.info()
+precondition(current.requiresIndependentReview)
 let review = LegacyReview(directory: home + "/observer", pin: CommandLine.arguments[2])
 let mode = CommandLine.arguments[3]
 let store = TemporaryStore()

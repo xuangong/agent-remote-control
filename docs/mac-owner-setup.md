@@ -180,6 +180,7 @@ This drill starts the official 0.3.66 launcher in temporary homes with both
 forms of the old success receipt, a real loopback Relay, a synthetic observer
 and an in-memory signer. It checks refusal, cancellation, changed evidence,
 one-time publication, preservation of the original connection and bindings,
+refusal of a signed but stale capture on an idle 0.3.66 with no pending request,
 and a separate 0.3.70 capability control. It never starts a login service or
 uses real Keychain items. Native prompts and production authority remain
 manual acceptance steps in a disposable account.

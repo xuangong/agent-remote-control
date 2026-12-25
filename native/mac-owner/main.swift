@@ -48,7 +48,7 @@ func registerBeforeRecovery(_ controller: LocalController, context: LAContext, s
         return
     }
     let panel = NSOpenPanel()
-    panel.message = "Choose the independent operator’s observation folder containing observer.sock. Without an archived capture and a verified receipt, stop here. Do not restart or repeat an update."
+    panel.message = "Setup 1.2 supports 0.3.66 only for registration before recovery of a pending 0.3.67 update. Choose the independent operator’s folder containing observer.sock. Otherwise cancel and ask the operator to review the installation. Do not restart or retry."
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.canCreateDirectories = false
@@ -100,7 +100,7 @@ func setup() async throws {
     let initial = try LocalController(target)
     let current = try initial.info()
     guard current.identity.remoteUpdate, !current.busy else { throw LocalError.unavailable }
-    if current.identity.version == "0.3.66" {
+    if current.requiresIndependentReview {
         try await registerBeforeRecovery(initial, context: context, store: store)
         return
     }

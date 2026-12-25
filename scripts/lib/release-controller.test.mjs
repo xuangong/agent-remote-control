@@ -53,7 +53,7 @@ test('a full release runs the steps in order and takes the rollback target befor
   await runRelease(h.ctx, options);
   const commands = h.commands();
   const order = ['write version 0.3.9', 'pnpm install --lockfile-only', 'pnpm compatibility:update', 'pnpm compatibility:check', 'git commit', 'pnpm gate:release', 'git push origin main',
-    'wrangler deployments list', 'pnpm build:relay', 'run build', 'wrangler deploy', 'scripts/deploy-readiness.mjs', 'pnpm build:agent-remote-controller', 'scripts/controller-release.mjs', 'gh release create'];
+    'wrangler deployments list', 'pnpm build:relay', 'run build', 'wrangler deploy', 'scripts/deploy-readiness.mjs', 'pnpm build:agent-remote-controller', 'scripts/run-tests.mjs controller-continuity', 'scripts/controller-release.mjs', 'gh release create'];
   let at = -1;
   for (const part of order) { const next = commands.findIndex((command, index) => index > at && command.includes(part)); assert.ok(next > at, `${part} after ${commands[at]}`); at = next; }
   assert.ok(commands.includes(`git commit --message release: Controller 0.3.9 (bots get tools) -- ${RELEASED_FILES.join(' ')}`));
@@ -316,4 +316,15 @@ test('Controller-only publication refuses changed release commits and conflictin
   h.facts.head = 'another';
   await assert.rejects(runRelease({ ...h.ctx, confirm: async () => true }, scoped), /commit/);
   assert.ok(!h.commands().some(command => command.startsWith('git push')));
+});
+
+test('a failed package continuity check blocks release creation even with an earlier gate log', async () => {
+  const h = harness();
+  const execute = h.ctx.exec;
+  h.ctx.exec = args => {
+    execute(args);
+    if (args.includes('controller-continuity')) throw new Error('Missing migration route');
+  };
+  await assert.rejects(runRelease(h.ctx, { ...options, gatePassed: 'earlier.log' }), /Missing migration route/);
+  assert.ok(!h.commands().some(command => command.startsWith('gh release create')));
 });

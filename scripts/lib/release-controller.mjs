@@ -162,6 +162,7 @@ export async function runRelease(ctx, options, { only } = {}) {
       run() {
         const notes = summary ?? ctx.state.get().summary;
         ctx.exec(['pnpm', 'build:agent-remote-controller']);
+        ctx.exec(['node', 'scripts/run-tests.mjs', 'controller-continuity']);
         ctx.exec(['node', 'scripts/controller-release.mjs']);
         const missing = assetsOf(version).filter(name => !ctx.exists(`dist/agent-remote-controller/${name}`));
         if (!ctx.dry && missing.length) refuse(`The build did not produce: ${missing.join(', ')}.`);

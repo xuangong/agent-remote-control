@@ -61,7 +61,15 @@ async function route(authority, method, path, bytes) {
   return encode(await authority.dispatchOnce(active, intent, body.approval));
 }
 
-export async function ownerGateway(directory, authority) {
+export function ownerRead(authority, path) {
+  return route(authority, 'GET', path);
+}
+
+export function ownerGateway(directory, authority) {
+  return ownerSocket(directory, async (method, path, bytes) => ({ result: await route(authority, method, path, bytes) }));
+}
+
+export async function ownerSocket(directory, exchange) {
   operatorDirectory(directory);
   const socket = join(directory, 'observer.sock');
   check(Buffer.byteLength(socket) < 104);
@@ -76,8 +84,9 @@ export async function ownerGateway(directory, authority) {
       for await (const chunk of req) chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
       check(bytes.length === size && !res.destroyed);
-      const result = await route(authority, req.method, req.url, bytes);
+      const { result, signature } = await exchange(req.method, req.url, bytes, nonce);
       check(Buffer.isBuffer(result) && result.length > 0 && result.length <= 65536);
+      if (signature) res.setHeader('x-arc-proof', signature);
       res.writeHead(200, { 'cache-control': 'no-store', 'x-arc-nonce': nonce }).end(result);
     } catch { res.writeHead(409).end(); }
     finally { clearTimeout(timer); }

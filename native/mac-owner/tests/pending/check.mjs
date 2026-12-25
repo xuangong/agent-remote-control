@@ -1,6 +1,6 @@
 // Real release launchers and loopback Relay. External witness keys and foreground approval are fixtures.
 import { independent } from './authority.mjs';
-import { ownerGateway } from '../../../../scripts/lib/owner-gateway.mjs';
+import { ownerRead, ownerSocket } from '../../../../scripts/lib/owner-gateway.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -154,6 +154,8 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   await mkdir(evidence, { mode: 0o700 });
   const bytes = x => Buffer.from(JSON.stringify(x));
   const retained = generateKeyPairSync('ed25519');
+  const bridge = generateKeyPairSync('ed25519');
+  const publicBridge = bridge.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
   const anchor = retained.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
   const boot = (await exec('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'])).stdout.trim();
   const [code, { connection }] = await api(path + '/recover-team');
@@ -167,7 +169,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
     completedUpdate: hold.completedUpdate, pendingUpdate
   };
   function observation(request) {
-    const capture = bytes({ request, anchors: { retained: anchor } });
+    const capture = bytes({ request, anchors: { retained: anchor, bridge: publicBridge } });
     const pin = sha(capture), at = Date.now();
     const body = { domain: 'arc-shutdown-retained-v1', captureDigest: pin, at };
     const receipt = { body, signature: sign(null, bytes(body), retained.privateKey).toString('base64') };
@@ -192,7 +194,25 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
       };
     },
   };
-  observer = await ownerGateway(evidence, fixture);
+  let previous, previousActive;
+  observer = await ownerSocket(evidence, async (method, path, _, nonce) => {
+    assert.equal(method, 'GET');
+    const result = await ownerRead(fixture, path);
+    const payload = bytes(['arc-mac-owner-read-v1', pin, nonce, path, sha(result)]);
+    const signer = fault === 'wrong-key' ? retained : bridge;
+    const signature = sign(null, payload, signer.privateKey).toString('base64');
+    if (path.includes('/inventory/')) {
+      if (fault === 'altered') return { result: Buffer.concat([result, Buffer.from(' ')]), signature };
+      if (fault === 'repeat' && reads === 2) return previous;
+      previous = { result, signature };
+    }
+    if (path === '/v1/active') {
+      if (fault === 'stale-active' && reads > 0) return previousActive;
+      previousActive = { result, signature };
+    }
+    if (fault === 'unsigned') return { result };
+    return { result, signature };
+  });
   async function review(mode, issue, expectedPin = pin) {
     fault = issue; reads = 0;
     return (await exec(process.env.TEST_REVIEW, [home, expectedPin, mode])).stdout.trim();
@@ -206,7 +226,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
     return;
   }
   assert.equal(await review('refuse', undefined, '0'.repeat(64)), 'refused');
-  for (const issue of ['missing', 'signature', 'connection', 'revoked', 'binding']) {
+  for (const issue of ['missing', 'signature', 'connection', 'revoked', 'binding', 'wrong-key', 'unsigned', 'altered', 'repeat', 'stale-active']) {
     assert.equal(await review('refuse', issue), 'refused', issue);
     assert.deepEqual(await snapshot(), before);
   }
@@ -226,7 +246,7 @@ for (const [variant, description] of Object.entries(cases)) test(description, { 
   fault = undefined;
   assert.equal(await review('refuse'), 'refused');
   const acquire = () => independent(t, evidence, { ...request, attemptId: randomUUID() }, fixture.read);
-  for (const issue of variant === 'bound' ? ['tamper', 'offline', 'expire', 'revoked'] : ['connection', 'replay', 'revoke', 'database', 'boot']) {
+  for (const issue of variant === 'bound' ? ['tamper', 'offline', 'expire', 'revoked', 'wrong-peer', 'wrong-client', 'disconnect', 'mid-sign'] : ['connection', 'replay', 'revoke', 'database', 'boot']) {
     const service = await acquire();
     await service.stop(issue);
     assert.equal(await review('refuse', undefined, service.pin), 'refused', issue);

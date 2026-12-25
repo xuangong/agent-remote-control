@@ -14,16 +14,20 @@ async function setup(scope?: 'controller-update' | 'provider-executable', platfo
   const bob = await w.signIn('bob');
   const cookie = alice.cookie + '; ' + alice.browserCookie;
   const other = bob.cookie + '; ' + bob.browserCookie;
-  const { key } = await (await w.json(alice.basePath + 'v1/remote/pairings', cookie, {})).json();
-  const socket = await w.upgrade('/ws/remote-host?trustedDevice=1' + (scope ? '&persistentTrust=1' : ''), { authorization: 'Bearer ' + key });
-  const issued = event(socket, 'message');
-  send(socket, { type: 'register', installationId: platform, name: platform, credentialRotation: true,
-    controller: { version: '0.4.0', platform, arch: platform === 'darwin' ? 'arm64' : 'x64', nodeMajor: 22, remoteUpdate: true, revision: 'c'.repeat(40) },
-    providerManagement: true, providerExecutables: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] });
-  const device = (await issued).credential;
-  const registered = event(socket, 'message');
-  send(socket, { type: 'credential_saved' });
-  const hostId = (await registered).hostId;
+  async function pair(installationId: string) {
+    const { key } = await (await w.json(alice.basePath + 'v1/remote/pairings', cookie, {})).json();
+    const socket = await w.upgrade('/ws/remote-host?trustedDevice=1' + (scope ? '&persistentTrust=1' : ''), { authorization: 'Bearer ' + key });
+    const issued = event(socket, 'message');
+    send(socket, { type: 'register', installationId, name: installationId, credentialRotation: true,
+      controller: { version: '0.4.0', platform, arch: platform === 'darwin' ? 'arm64' : 'x64', nodeMajor: 22, remoteUpdate: true, revision: 'c'.repeat(40) },
+      providerManagement: true, providerExecutables: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] });
+    const device = (await issued).credential;
+    const registered = event(socket, 'message');
+    send(socket, { type: 'credential_saved' });
+    const hostId = (await registered).hostId;
+    return { socket, hostId, device, installationId };
+  }
+  const { socket, hostId, device } = await pair(platform);
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64');
   const input = { hostId, installationId: platform, action: 'enroll', publicKey, ...(scope ? { version: 'arc-device-v2', scope } : {}) };
@@ -56,7 +60,7 @@ async function setup(scope?: 'controller-update' | 'provider-executable', platfo
     }
     return op.grant.id;
   }
-  return { w, socket, cookie, other, input, challenge, sign, finish, redeem, list, enroll };
+  return { w, socket, cookie, other, input, challenge, sign, finish, redeem, list, enroll, pair, basePath: alice.basePath };
 }
 
 it('refuses other accounts, other installations, stale and altered proofs, and canceled enrollment', async () => {
@@ -172,6 +176,42 @@ it.each(updateCases)('checks $platform ownership and revalidates the $state upda
   const activation = JSON.stringify({ ticket: continuation, activation: true });
   expect((await redeem(activation)).status).toBe(state === 'revoked' ? 403 : 200);
   expect((await redeem(activation)).status).toBe(403);
+});
+
+it.each(['linux', 'win32'])('copying a draft to a new %s installation never transfers or restores update trust', async platform => {
+  const { w, socket, input, enroll, cookie, list, pair, basePath } = await setup('controller-update', platform);
+  const id = await enroll();
+  const target = await pair(platform + '-second');
+  const session = { providerId: 'codex', nativeSessionId: 'shared-thread' };
+  for (const [endpoint, hostId] of [[socket, input.hostId], [target.socket, target.hostId]] as const) {
+    const next = event(endpoint, 'message');
+    const response = w.json(basePath + 'v1/remote/hosts/' + hostId + '/attach', cookie, session);
+    const frame = await next;
+    expect(frame.path).toBe('/remote/attach');
+    send(endpoint, { type: 'rpc_response', requestId: frame.requestId, status: 200,
+      body: JSON.stringify({ agentId: frame.sessionId, nativeSessionId: session.nativeSessionId }) });
+    expect((await response).status).toBe(200);
+  }
+  const path = basePath + 'v1/session-drafts';
+  const source = await (await w.json(path, cookie, { ...session, hostId: input.hostId, text: 'unsent' })).json();
+  const copy = () => w.json(path + '/copy', cookie, {
+    ...session, sourceHostId: input.hostId, targetHostId: target.hostId, sourceRevision: source.revision,
+  });
+  const requestUpdate = (host: { hostId: string; installationId: string }) => w.json(base + '/challenge', cookie,
+    { ...input, id, action: update, hostId: host.hostId, installationId: host.installationId });
+
+  const before = (await list()).grants;
+  expect(before).toHaveLength(1);
+  expect(await (await copy()).json()).toEqual({ status: 'copied' });
+  expect((await list()).grants).toEqual(before);
+  expect((await requestUpdate(target)).status).toBe(403);
+  expect((await requestUpdate(input)).status).toBe(200);
+
+  expect((await w.json(base + '/revoke', cookie, { id })).status).toBe(200);
+  expect(await (await copy()).json()).toEqual({ status: 'already_present' });
+  expect((await list()).grants).toEqual([]);
+  expect((await requestUpdate(input)).status).toBe(403);
+  expect((await requestUpdate(target)).status).toBe(403);
 });
 
 it.each(['revoke', 'revoke-all'])('does not restore a persistent grant after explicit session %s', async operation => {

@@ -103,6 +103,74 @@ Keychain access and before publishing the public file. A refusal leaves the
 independent recovery requirements intact. Never substitute the Linux writer
 capture, local timestamps, or later post-restart reports for these records.
 
+### Operator integration for Setup 1.2
+
+`scripts/lib/mac-owner-authority.mjs` supplies the collector, time witness and
+read-only authority. These are separate service handlers. Deploy them under
+independent control outside the target login, with authenticated, bounded
+connections between them. No keys, production endpoint, automatic deployment
+or public listener are bundled. The operator must provide the following.
+
+1. Provision one durable [recovery store](../scripts/lib/recovery-store.mjs)
+   on the authority host with `initializeRecoveryStore` once. Keep its original
+   store ID and pinned Ed25519 approval public key. Protect against rollback,
+   copying and deletion. Use this same store for all leases on that machine.
+   Never initialize a replacement on startup.
+2. Review the physical mapping, original connection, launcher, process tree,
+   installation and open maintenance inventory independently. Create a fresh
+   request as above. Sign the exact UTF-8 `JSON.stringify(grant)` bytes on the
+   approval service. Supply each handler with `{grant, signature, approvalKey}`,
+   using a raw signature Buffer and its provisioned public KeyObject. The grant
+   contains `{domain:"arc-mac-owner-lease-v1", store, machine, active, anchors}`.
+   Use the active fields above and two distinct canonical SPKI entries in
+   `anchors`, named `collector` and `retained`, both separate from approval.
+   Only `retained` goes in the Setup capture. The service lease identifier is
+   SHA-256 of the signed grant bytes excluding the signature.
+3. Install `macOwnerCollector(approval, ports)` on the independent collector.
+   Route its returned function to the authority's `observe` port. For each
+   challenge, `measure(lease)` must reconstruct the request from protected
+   machine observations and the approved attempt. `inventory(lease)` must join
+   the independently authenticated maintenance, live build and recover-team
+   connection reads. Never echo the approved request as a measurement or trust
+   a Controller-supplied snapshot. Keep evidence within 64 KiB per record.
+   Supply `sign(lease, bytes)` using the collector identity.
+4. Provide immutable retention outside SQLite. `append(lease, digest, bytes)`
+   performs an authorized create-only write and returns the approval service's
+   raw signature over UTF-8 JSON of
+   `{domain:"arc-recovery-transition-v1", lease, action:"retain", digest}` in
+   that order. `load(lease, digest)` returns the original Buffer. Retain the
+   signed full observation, capture and signed receipt beyond lease expiry.
+   Install `macOwnerTimeWitness(approval, ports)` with its own archive read
+   access and durable `signOnce(lease, bytes)` using the retained identity.
+   It checks both stored records before choosing the time. Connect this handler
+   to the authority's `stamp` port. Fence both signing operations and every
+   archive write against concurrent revocation in the backing services.
+5. All three handlers require an independent, synchronized, non-regressing
+   `now()` returning trusted epoch milliseconds. The two witnesses require
+   `authorized(lease)` to check current exclusivity and revocation. No local
+   clock or cached authorization fallback is available. Bound transport and
+   service calls within the gateway's two-second request deadline.
+6. Start `service = await macOwnerAuthority(file, approval, ports)` with
+   `now, observe, append, load, stamp`. Pass only `service.gateway` to
+   `ownerGateway(directory, service.gateway)` on the operator host. Forward
+   that private socket through the approved authenticated bridge. Only the
+   two Setup archives and reduced live inventory are readable on the Mac.
+   Deliver the approved digest separately. Record `service.source` and
+   `service.receiptID` privately for later independent review.
+
+On revocation, block the backing services and call `service.revoke()`. Stop
+the gateway before `service.close()`. A crash, lost acknowledgement or failed
+acquisition after lease insertion consumes the attempt. A restart cannot reuse
+the same grant. Review the retained state, wait for expiry or confirmed
+revocation and obtain a newly approved attempt. Never retry an update here.
+
+The pending drill below runs the three handlers with disposable identities,
+SQLite, a simulated immutable archive, simulated machine probes and the real
+loopback Relay. It checks database reopening, tampering in either copy, missing
+services, nonce replay, lease expiry, revocation and changes to boot or
+connection. This does not validate an operator's actual clock, machine probes,
+immutable storage, authenticated bridge or key custody.
+
 ## First update from Controller 0.3.67
 
 After distribution, double-click **ARC Owner Setup** on the intended Mac with macOS

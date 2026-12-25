@@ -222,8 +222,8 @@ the existing installation, Relay and release service, or reports an existing
 journal. It does not download a package, uninstall, start or pair. The command
 is limited to the official 0.3.66 Host-only installation in the default paths
 and the pinned 0.3.70 release. Use the console login user with Node 22+, npm,
-an independently installed Codex CLI, an existing owner CLI login, the original
-owner public key provisioned before startup, one matching launch agent and an
+an independently installed Codex CLI, an existing owner CLI login,
+one matching launch agent and an
 independent recovery channel. Never run inside a managed session or over SSH.
 
 **Decide on retirement separately from an upgrade.** Follow
@@ -236,17 +236,32 @@ installations and unattended work through independent verification after pairing
 The command checks known paths, PATH and standard user login jobs. It cannot
 discover arbitrary other installations or establish external exclusion.
 
+Local signing and Host-only pairing are separate. The official uninstaller and
+first start do not require an Ed25519 key. When a public key already exists,
+the script checks the original trust anchor and running Controller, and requires
+the same public key before the new start. Never remove a key to change paths.
+If the owner independently confirms this installation **never** had a key, the
+script checks for an absent file and the exact no-key response to a noninteractive
+local challenge. A different response, including a daemon still requesting a
+signature, stops the command. The response cannot prove the history of a
+missing file or authorize deletion. Stop on lost, changed or uncertain trust.
+The script never creates a signing key.
+
 The command recognizes a fresh generation-zero Host without Team records, or
 the exact generation-six open 0.3.66 pin with matching installation, completed
 0.3.66 operation, local success receipt and pending 0.3.67 operation. It refuses
 holds, unknown bindings, active or unresolved seat work and local updates in
 progress. In the second case an independent operator must first close any
-window, exclude further dispatch, compare signed local Team status with the
-Relay, reconcile all consumers, queues, receipts and balances, and retain the
+window, exclude further dispatch, reconcile all consumers, queues, receipts
+and balances against independent local evidence and the Relay, and retain the
 original journal, binding, pin and non-secret progress evidence outside the
-installation. Keep the old operation unknown and isolated. Never clear or replay
-it. If preserving local evidence requires keeping the installation, or the same
-identity must continue, stop and use the documented independent recovery review.
+installation. For a configured signer compare signed local Team status. Without
+a key that command stays forbidden. Stop if the decision requires signed Team
+review, if any local work cannot be accounted for independently, or if the
+old identity must continue. A fresh Host cannot authorize an in-place update
+or complete a protected handoff. Keep the old operation unknown and isolated. Never clear or replay
+it. If preserving local evidence requires keeping the installation, stop and
+use the documented independent recovery review.
 Never treat history alone as proof of current activity or of drain.
 
 Only after that decision, `node scripts/controller/reinstall-mac.mjs --apply`
@@ -261,8 +276,9 @@ the official uninstaller once. It requires the Relay acknowledgement, stopped
 processes, absent login job and empty destination before installing offline.
 
 Review the old uninstall mark and original records from independent owner
-access. Supply only the independently obtained public Ed25519 SPKI, then a
-fresh Host-only invitation from the original Relay in the hidden prompt.
+access. If local signing was configured, supply only the independently obtained
+public Ed25519 SPKI. Otherwise there is no signing key prompt. Enter a fresh
+Host-only invitation from the original Relay in the hidden prompt.
 This uses the official interactive installer's first-start interface. Online
 pairing requires network access. The command checks the new Host and installation
 identities, release, registration, plist, running launcher and job count.

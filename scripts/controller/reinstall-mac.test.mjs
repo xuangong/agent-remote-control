@@ -9,7 +9,7 @@ import { replaceMac, source, target } from './mac-replacement.mjs';
 
 const macTest = (name, fn) => test(name, {skip:process.platform === 'win32', timeout:5000}, fn);
 
-function computer(t) {
+function computer(t, { unconfigured = false } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'arc-replacement-')));
   t.after(() => rmSync(home, {force:true, recursive:true}));
   const parent = join(home, '.agent-remote-control');
@@ -21,7 +21,7 @@ function computer(t) {
   const agents = join(home, 'Library/LaunchAgents');
   const label = 'org.agent-remote-control.' + createHash('sha256').update(state).digest('hex').slice(0, 16);
   const plist = join(agents, label + '.plist');
-  const publicKey = generateKeyPairSync('ed25519').publicKey.export({format:'der', type:'spki'}).toString('base64');
+  const publicKey = unconfigured ? undefined : generateKeyPairSync('ed25519').publicKey.export({format:'der', type:'spki'}).toString('base64');
   const serverUrl = 'https://relay.example';
   const events = [];
   const setup = { maintenance:{hostId:'host-old', phase:'open', generation:0, fenced:false, seats:[], ledger:[]},
@@ -43,7 +43,7 @@ function computer(t) {
     write(join(state,'daemon.json'), {pid:999999990, launcherPid:999999991, token:'fixture-daemon-secret'});
     write(join(state,'installation-id'), old ? 'old-installation' : 'new-installation');
     write(join(state,'connection.json'), { serverUrl, remoteKey:'fixture-device-secret', pairingPurpose:'host-only' });
-    if (old) write(join(state,'owner-public-key.spki'), publicKey);
+    if (old && publicKey) write(join(state,'owner-public-key.spki'), publicKey);
   }
   runtime(source);
   registered(true);
@@ -82,6 +82,7 @@ function computer(t) {
       return '';
     }
     if (file === '/bin/bash') {
+      if (unconfigured) assert.ok(options?.interactive, 'Must not request a signing key');
       if (!options?.interactive) return publicKey;
       assert.deepEqual(args.slice(-2), [serverUrl, cli]);
       events.push('pair'); registered(false);
@@ -93,13 +94,22 @@ function computer(t) {
       case '--version': return host().controller.version + ' ' + host().controller.revision;
       case 'status': return 'Agent Host daemon is running (pid 999999990); uplink: registered; supervisor: launchd.';
       case 'autostart': return 'Agent Host autostart is enabled; installed; launchd job loaded; plist: ' + plist + '.';
-      case 'host': return JSON.stringify({host:host()});
+      case 'host':
+        if (args[1] === 'team-status') {
+          assert.ok(options.trustProbe && !options.interactive);
+          events.push('trust-probe');
+          return JSON.stringify({error:{code:'forbidden', message:setup.trustError ?? 'No local owner public key configured on the Controller.'}});
+        }
+        return JSON.stringify({host:host()});
       case 'login': return JSON.stringify({signedIn:true, serverUrl});
       case 'api':
         assert.equal(args[1], 'GET');
         return JSON.stringify(args[2] === '/v1/remote/hosts' ? {hosts:[host()]} : setup.maintenance);
-      case 'owner-key-check': return JSON.stringify({configured:true, fingerprint:args[1]});
+      case 'owner-key-check':
+        assert.ok(publicKey, 'An unexpected trust file must not enable replacement');
+        return JSON.stringify({configured:true, fingerprint:args[1]});
       case 'update':
+        assert.ok(!unconfigured, 'Fresh pairing does not request an in-place update');
         assert.deepEqual(args.slice(1), ['--check', '--version', '0.3.70']);
         return JSON.stringify({current:'0.3.66', version:'0.3.70', available:setup.approval});
       case 'uninstall':
@@ -113,6 +123,8 @@ function computer(t) {
   }
   const ports = macPorts({home, uid:process.getuid(), run, ask:(_, answer) => {
     events.push(answer);
+    if (setup.decline === answer) throw Error('declined');
+    if (setup.behavior === 'changed-key' && answer === 'ERASE host-old') write(join(state,'owner-public-key.spki'), 'changed');
     if (answer === 'ERASE host-old' && setup.behavior === 'hold') setup.maintenance.fenced = true;
   }});
   return { home, root, bin, cli, state, setup, ports, events, invoke(mode) {
@@ -188,8 +200,8 @@ macTest('retirement preserves both original bindings and requires owner review b
   const operation = (id, requestedAt) => ({ id, requestedAt });
   const seat = { creation:'ready', activity:'idle', held:false, waiting:false, background:0,
     runningRoutines:[], routineReceipts:[], routineReviews:[], unresolved:[] };
-  for (const variation of ['normal','busy','unknown','missing','mismatch','hold','unsettled']) {
-    const f = computer(t);
+  for (const variation of ['normal','unconfigured','busy','unknown','missing','mismatch','hold','unsettled']) {
+    const f = computer(t, { unconfigured:variation === 'unconfigured' });
     const revision = source.split(' ')[1];
     const view = Object.assign(f.setup.maintenance, { generation:6, revision, seats:[structuredClone(seat)],
       completedUpdate:{ installation, version:'0.3.66', revision, operation:operation('previous-install',1) },
@@ -205,7 +217,7 @@ macTest('retirement preserves both original bindings and requires owner review b
       writeFileSync(join(updates,'status.json'),JSON.stringify({phase:'succeeded', version:'0.3.66', operationId:'previous-install', updatedAt:2}));
     }
     const before = structuredClone(view);
-    if (variation === 'normal') {
+    if (variation === 'normal' || variation === 'unconfigured') {
       assert.equal(f.invoke('apply').host,'host-new');
       assert.deepEqual(f.events.filter(e => /RETIRE|PRESERVED|uninstall|^pair$/.test(e)),
         ['RETIRE host-old','uninstall','PRESERVED host-old','pair']);
@@ -214,5 +226,33 @@ macTest('retirement preserves both original bindings and requires owner review b
       assert.ok(!f.events.includes('uninstall'));
     }
     assert.deepEqual(view,before);
+  }
+});
+
+macTest('an owner who never configured local signing can resume after offline installation without a key', t => {
+  const f = computer(t, { unconfigured:true });
+  f.setup.decline = 'PAIR';
+  assert.throws(() => f.invoke('apply'), /declined/);
+  assert.equal(f.invoke('check').phase, 'installed');
+  assert.ok(f.events.includes('NEVER CONFIGURED host-old'));
+  assert.equal(f.events.filter(e => e === 'trust-probe').length, 2);
+  f.setup.decline = undefined;
+  assert.equal(f.invoke('resume').host, 'host-new');
+  assert.equal(f.events.filter(e => e === 'uninstall').length, 1);
+  assert.ok(!existsSync(join(f.state, 'owner-public-key.spki')));
+});
+
+macTest('missing consent or ambiguous signing history leaves the old Host intact', t => {
+  for (const option of [
+    { decline:'NEVER CONFIGURED host-old' }, { decline:'EXCLUSIVE' }, { decline:'ERASE host-old' },
+    { trustError:'Local owner approval requires an interactive terminal.' }, { trustError:'Unavailable' },
+    { behavior:'changed-key' },
+  ]) {
+    const f = computer(t, { unconfigured:true });
+    Object.assign(f.setup,option);
+    assert.throws(() => f.invoke('apply'));
+    assert.ok(!f.events.includes('uninstall'));
+    assert.ok(!existsSync(join(f.root,'progress.json')));
+    assert.equal(readFileSync(join(f.state,'installation-id'),'utf8'),'old-installation');
   }
 });

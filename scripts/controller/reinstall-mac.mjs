@@ -9,6 +9,7 @@ import { checkMaintenance, replaceMac, requireCheck as check, source, target } f
 
 const installer = fileURLToPath(new URL('../../install.sh', import.meta.url));
 const manifest = '31e1ed7d48f44c3f82c7052fc404d9d9374eff9f03bba313f54958ee41404921';
+const noKey = 'no-local-owner-key';
 const asset = 'orchardworks-agent-remote-controller-0.3.70.tgz';
 const sha = value => createHash('sha256').update(value).digest('hex');
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
@@ -30,7 +31,7 @@ function durable(path, data) {
 function terminal(home, username) {
   const env = { HOME: home, USER: username, LOGNAME: username, LC_ALL: 'C',
     PATH: [...new Set([dirname(process.execPath), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', join(home, '.local/bin')])].join(':') };
-  return (file, args, { timeout = 60000, interactive = false, missing = false } = {}) => {
+  return (file, args, { timeout = 60000, interactive = false, missing = false, trustProbe = false } = {}) => {
     const r = spawnSync(file, args, { cwd: home, env, timeout, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
       stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
     if (file === '/usr/bin/which' && missing) {
@@ -40,6 +41,10 @@ function terminal(home, username) {
         const candidate = join(path, 'agent-remote-controller');
         check(!stat(candidate) || candidate === join(home, '.local/bin/agent-remote-controller'), 'Another Controller on the shell PATH.');
       }
+    }
+    if (trustProbe) {
+      check(!r.error && r.status === 1, 'Cannot establish the local signing configuration.');
+      return r.stdout.trim();
     }
     if (missing && r.status === 1 && !r.stdout?.trim()) return "";
     check(!r.error && r.status === 0, 'Command failed or interrupted: ' + file + '. Inspect the journal and local status.');
@@ -145,6 +150,10 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     return sha(wrapper);
   }
   function owner(fingerprint) {
+    if (fingerprint === noKey) {
+      check(!stat(ownerKey), 'The local owner configuration changed. Stop for independent review.');
+      return;
+    }
     checkPath(ownerKey);
     const value = info('owner-key-check', fingerprint);
     check(value.configured === true && value.fingerprint === fingerprint, 'Owner trust does not match.');
@@ -183,12 +192,21 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     const installedId = installation();
     const inventory = () => info('api', 'GET', '/v1/remote/teams/maintenance/' + host);
     checkMaintenance(host, inventory(), installedId);
-    checkPath(ownerKey);
-    const fingerprint = sha(Buffer.from(text(ownerKey), 'base64'));
-    owner(fingerprint);
-    const update = info('update', '--check', '--version', '0.3.70');
-    check(!update.blocked && update.available === true && update.version === '0.3.70' && update.current === '0.3.66',
-      'The running Controller blocks this release. Resolve the original restriction first.');
+    let fingerprint = noKey;
+    if (stat(ownerKey)) {
+      checkPath(ownerKey);
+      fingerprint = sha(Buffer.from(text(ownerKey), 'base64'));
+      owner(fingerprint);
+      const update = info('update', '--check', '--version', '0.3.70');
+      check(!update.blocked && update.available === true && update.version === '0.3.70' && update.current === '0.3.66',
+        'The running Controller blocks this release. Resolve the original restriction first.');
+    } else {
+      // The .66 daemon can still have a pinned key after a file disappears.
+      // A challenge or any ambiguous response vetoes retirement. No signature is supplied.
+      const { error } = JSON.parse(run(command, ['host', 'team-status'], { trustProbe: true }));
+      check(error?.code === 'forbidden' && error.message === 'No local owner public key configured on the Controller.',
+        'The running Controller may still trust an owner key. Stop for independent review.');
+    }
     run('/usr/bin/which', ['codex']);
     const updates = join(state, 'controller-updates');
     let receipt;
@@ -208,6 +226,7 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       check(receipt?.operationId === view.completedUpdate.operation.id && Number.isSafeInteger(receipt?.updatedAt)
         && receipt.updatedAt > 0, 'Missing matching local .66 success receipt. Preserve the original installation.');
     }
+    owner(fingerprint);
     return { host, server, fingerprint, installation: installedId, wrapper, ...processes,
       generation: view.generation, inventory: sha(JSON.stringify(view)) };
   }
@@ -236,7 +255,7 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     if (!stat(ledger)) return;
     checkPath(ledger);
     const value = json(ledger);
-    check(value?.target === target && value.home === home && id(value.host) && digest(value.installation) && digest(value.fingerprint)
+    check(value?.target === target && value.home === home && id(value.host) && digest(value.installation) && (digest(value.fingerprint) || value.fingerprint === noKey)
       && digest(value.inventory) && [0, 6].includes(value.generation) && digest(value.wrapper) && [value.pid, value.launcherPid].every(n => Number.isSafeInteger(n) && n > 1)
       && value.server.startsWith('https://') && new URL(value.server).origin === value.server, 'Journal mismatch. Stop for review.');
     return value;
@@ -274,13 +293,21 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     },
     confirmLoss(record) {
       console.log('Verified release', target, 'for', command, 'and', state);
-      console.log('Relay:', record.server, 'Host:', record.host, 'installation digest:', record.installation, 'owner key fingerprint:', record.fingerprint);
+      console.log('Relay:', record.server, 'Host:', record.host, 'installation digest:', record.installation, 'local owner trust:', record.fingerprint);
+      if (record.fingerprint === noKey) {
+        ask('As the owner, independently verify this installation NEVER had a local owner key. Stop if a key was removed, lost or damaged, if history is uncertain, or if signed Team review is required. Neither local signed operations nor an in-place update is authorized.', 'NEVER CONFIGURED ' + record.host);
+      }
       if (record.generation === 6) {
         console.log('Original maintenance inventory SHA-256:', record.inventory);
-        ask('Independent retirement only. Verify outside this Host that the window is closed, no rollout or recovery is pending dispatch, signed local Team status and both ledgers are reconciled, and original evidence is retained externally. The old .67 outcome stays unknown. Do not transfer roles or reuse shared sessions.', 'RETIRE ' + record.host);
+        const review = record.fingerprint === noKey
+          ? 'Independently account for all local work and shared writers without signed Team status. Stop on any unknown effect.'
+          : 'Reconcile signed local Team status.';
+        ask('Independent retirement only. Verify outside this Host that the window is closed, no rollout or recovery is pending dispatch, both ledgers are reconciled and original evidence is retained externally. ' +
+          review + ' The old .67 outcome stays unknown. Do not transfer roles or reuse shared sessions.', 'RETIRE ' + record.host);
       }
-      ask('Independently check these identities, owner key and recovery access. Confirm no maintenance window, competing takeover, active work, alternate writers or uncontrolled jobs. Keep exclusive control through pairing.', 'EXCLUSIVE');
-      ask('Full uninstall disconnects this Mac and permanently deletes the local identity, credentials, Controller history, settings, managed skills and private runtime. There is no rollback. A new Host requires online pairing and independent provisioning of the same owner public key.', 'ERASE ' + record.host);
+      ask('Independently check these identities, trust history and recovery access. Confirm no maintenance window, competing takeover, active work, alternate writers or uncontrolled jobs. Keep exclusive control through pairing.', 'EXCLUSIVE');
+      ask('Full uninstall disconnects this Mac and permanently deletes the local identity, credentials, Controller history, settings, managed skills and private runtime. There is no rollback. A new Host requires online pairing.' +
+        (record.fingerprint === noKey ? '' : ' Independently provision the same owner public key.'), 'ERASE ' + record.host);
     },
     confirmRecovery(record) {
       ask('Review the old Relay record, complete removal, absence of other writers, no maintenance window, exclusive control and recovery access. This will never repeat uninstall.', 'RESUME ' + record.host);
@@ -293,8 +320,8 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     commandExists() { return !!stat(command); },
     install() { run('/bin/sh', [...cached, '--no-start'], { timeout: 180000 }); },
     confirmPair(record) {
-      console.log('Offline install verified. Owner fingerprint:', record.fingerprint);
-      if (!stat(ownerKey)) {
+      console.log('Offline install verified. Original local owner trust:', record.fingerprint);
+      if (record.fingerprint !== noKey && !stat(ownerKey)) {
         console.log('Enter the independently reviewed public Ed25519 SPKI in base64. Never enter a private key.');
         const line = run('/bin/bash', ['-c', 'IFS= read -r -p "Enter the reviewed public Ed25519 SPKI only: " public </dev/tty; printf "%s" "$public"']);
         check(/^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/.test(line) && sha(Buffer.from(line, 'base64')) === record.fingerprint,

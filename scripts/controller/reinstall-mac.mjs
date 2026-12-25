@@ -221,14 +221,14 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       }
     }
     const view = inventory();
-    checkMaintenance(host, view, installedId);
+    const seats = checkMaintenance(host, view, installedId);
     if (view.generation === 6) {
       check(receipt?.operationId === view.completedUpdate.operation.id && Number.isSafeInteger(receipt?.updatedAt)
         && receipt.updatedAt > 0, 'Missing matching local .66 success receipt. Preserve the original installation.');
     }
     owner(fingerprint);
     return { host, server, fingerprint, installation: installedId, wrapper, ...processes,
-      generation: view.generation, inventory: sha(JSON.stringify(view)) };
+      generation: view.generation, seats, inventory: sha(JSON.stringify(view)) };
   }
   const alive = pid => {
     try { process.kill(pid, 0); return true; }
@@ -305,8 +305,9 @@ export function macPorts({ home, uid, run, ask = confirm }) {
         ask('Independent retirement only. Verify outside this Host that the window is closed, no rollout or recovery is pending dispatch, both ledgers are reconciled and original evidence is retained externally. ' +
           review + ' The old .67 outcome stays unknown. Do not transfer roles or reuse shared sessions.', 'RETIRE ' + record.host);
       }
-      ask('Independently check these identities, trust history and recovery access. Confirm no maintenance window, competing takeover, active work, alternate writers or uncontrolled jobs. Keep exclusive control through pairing.', 'EXCLUSIVE');
-      ask('Full uninstall disconnects this Mac and permanently deletes the local identity, credentials, Controller history, settings, managed skills and private runtime. There is no rollback. A new Host requires online pairing.' +
+      if (record.seats.queued || record.seats.retained) console.log('Preserve all original queued and historical records:', record.seats);
+      ask('Independently check these identities, trust history and recovery access. Confirm no maintenance window, competing takeover, active Team work, alternate writers or uncontrolled jobs. Keep exclusive control through pairing.', 'EXCLUSIVE');
+      ask('Accept interruption of identified private work and possible loss of unsaved progress. Full uninstall disconnects this Mac and permanently deletes the local identity, credentials, Controller history, settings, managed skills and private runtime. There is no rollback. A new Host requires online pairing.' +
         (record.fingerprint === noKey ? '' : ' Independently provision the same owner public key.'), 'ERASE ' + record.host);
     },
     confirmRecovery(record) {

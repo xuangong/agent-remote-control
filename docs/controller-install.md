@@ -223,8 +223,7 @@ journal. It does not download a package, uninstall, start or pair. The command
 is limited to the official 0.3.66 Host-only installation in the default paths
 and the pinned 0.3.70 release. Use the console login user with Node 22+, npm,
 an independently installed Codex CLI, an existing owner CLI login,
-one matching launch agent and an
-independent recovery channel. Never run inside a managed session or over SSH.
+one matching launch agent and an independent recovery channel. Never run inside a managed session or over SSH.
 
 **Decide on retirement separately from an upgrade.** Follow
 [Team maintenance](team-maintenance.md) and [owner controls](owner-release.md).
@@ -259,10 +258,32 @@ installation. For a configured signer compare signed local Team status. Without
 a key that command stays forbidden. Stop if the decision requires signed Team
 review, if any local work cannot be accounted for independently, or if the
 old identity must continue. A fresh Host cannot authorize an in-place update
-or complete a protected handoff. Keep the old operation unknown and isolated. Never clear or replay
-it. If preserving local evidence requires keeping the installation, stop and
+or complete a protected handoff. Keep the old operation unknown and isolated.
+Never clear or replay it. If preserving local evidence requires keeping the installation, stop and
 use the documented independent recovery review.
 Never treat history alone as proof of current activity or of drain.
+
+Read the Team counts as observations. Each row is a membership. Several
+memberships can share a key for a Host, provider and native session. A missing
+native session can also group several rows. Neither count measures processes.
+Reasons may overlap. A null key count means at least one key was unavailable.
+Every row is checked even if another row with the same key is idle.
+
+- An idle abandoned seat, a queued message or a settled routine receipt awaiting
+  cleanup alone permits continued review. Preserve the original records.
+- Busy or unknown presence needs independent review even when it may be old.
+  A working task, active goal, background work, pending creation, held seat
+  or outstanding routine also stops the script. Check writers and ownership
+  outside the affected sessions. Never mark work settled to pass this check.
+- The Relay's unresolved list can include dispatch in progress, an unknown
+  effect or an acceptance without a start or handling receipt. It cannot prove
+  that only a notification is delayed. Isolate these cases, preserve the
+  original IDs and reconcile through independent owner review without replay.
+  This conservative retirement check does not change the Relay's separate
+  update, recovery or fence rules.
+
+Accepting interruption of identified private work cannot attest to Team
+settlement, exclusive access or permission to pair during a window.
 
 Only after that decision, `node scripts/controller/reinstall-mac.mjs --apply`
 downloads the official manifest and archive into the private directory

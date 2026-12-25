@@ -14,10 +14,10 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>ARC Owner Setup</string>
 <key>CFBundleExecutable</key><string>OwnerSetup</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>
 PLIST
-xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos13.0" -O Enrollment.swift Controller.swift LaunchAgent.swift Keychain.swift main.swift -o "$app/Contents/MacOS/OwnerSetup"
+xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos13.0" -O Enrollment.swift Controller.swift LaunchAgent.swift LegacyReview.swift Keychain.swift main.swift -o "$app/Contents/MacOS/OwnerSetup"
 plutil -lint "$app/Contents/Info.plist"

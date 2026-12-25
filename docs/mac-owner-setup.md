@@ -18,7 +18,92 @@ independent approval or a portable signer, use [offline first use](owner-first-u
 If you already have a signer, keep it and follow its existing procedure. This app
 will never replace a public file or import a private key.
 
-## First update from Controller 0.3.66 or 0.3.67
+## Controller 0.3.66 with an unresolved 0.3.67 update
+
+Keep the original Mac login, running service, installation, connection and records.
+An idle local status can coexist with an unknown Relay operation. The assistant
+therefore routes **all 0.3.66** installations to a registration-only check. It
+cannot confirm an ordinary upgrade on this version. An installation outside the
+exact completed 0.3.66 and pending 0.3.67 case needs independent review. The
+[offline procedure](owner-first-use.md) remains available for ordinary installations
+after the operator has established that there is no pending update.
+
+After a signed release of the assistant, follow these steps with the independent
+operator present. The operator must first preserve the live evidence described
+[below](#independent-observation-for-mac-registration).
+
+1. Open **ARC Owner Setup**, choose the existing installation and select the
+   operator's private observation folder. Type the full SHA-256 supplied through
+   the independent channel. If it or the signed retention receipt is unavailable,
+   stop here. Do not start a second installation.
+2. Compare the Host, installation, folder, pending operation, old connection and
+   kernel boot with the operator's record. Choose **Register public key** and
+   authenticate in the foreground with Touch ID or the Mac password. An existing
+   public file stays untouched. A cancellation or failed recheck can leave a
+   device-only signer in Keychain. Preserve it for the same installation.
+3. Record the displayed public fingerprint and receipt digest independently.
+   The running process still has its original trust state. Registration ends
+   here, with no restart, installation, retry, new update request or browser grant.
+   If the app closed after writing the file, independently check its fingerprint
+   before taking any other action.
+
+Keep the old operation unresolved. Only the
+[independent recovery procedure](team-maintenance.md#isolating-an-unresolved-0366-to-0367-update)
+can authorize the separately controlled outage, isolation, cold boot, recovery
+seal and fresh operation. Preserve the new public file, original successful
+receipt and the entire captured state through that process. Only after an approved
+new release such as 0.3.70 is running can the browser register its own permission.
+
+## Independent observation for Mac registration
+
+Use the [owner observation gateway](owner-restart-evidence.md) over a protected
+local bridge to an independent authority. The app makes GET requests only.
+It neither issues an archive receipt nor supplies an observation service.
+The same-login Mac software can interfere with local files and the observation
+bridge. The operator must independently enforce exclusivity, revocation, writer
+coverage, the physical machine mapping and custody of both archives. Do not give
+the signing keys to this Mac or use the app as a recovery witness.
+
+Before any key is created, retain the exact UTF-8 JSON bytes of
+`{request,anchors:{retained}}` in the independent immutable archive. Use the
+canonical base64 Ed25519 SPKI of the archive time witness. Deliver the lowercase
+SHA-256 of these bytes to the owner independently as the approved capture digest.
+Never obtain this pin from the same folder, Controller or chat. The Mac request
+uses these fields.
+
+- Set `domain` to `arc-mac-owner-retained-v1`, with a fresh `attemptId`, the
+  reviewed `machine` digest, `hostId`, `host` and `installation` as used by
+  recovery. The last two are SHA-256 of JSON.stringify of a one-element array
+  containing the Host ID or installation ID, respectively.
+- Preserve the exact open `generation`, `completedUpdate` and `pendingUpdate`
+  from the original maintenance inventory. Keep the original `oldConnection`
+  from the protected recover-team read. Both bindings must name the same
+  installation and the original official revisions. Include the prior update
+  head's exact byte digest as `headDigest`.
+- Preserve the live kernel `boot` from kern.bootsessionuuid, canonical
+  `stateDir`, absolute `node` and `launcher` paths, exact `launcherDigest`,
+  `serviceUid` and `writers` with launcher PID, controller PID, children and
+  process groups as required for the later recovery request. The app checks the
+  running commands, parent, groups, private management socket and reviewed
+  launcher against the local installation. The operator must also retain the
+  full inventory and independent recovery records outside that installation.
+
+Use the existing observer.sock protocol with private directory mode 0700 and
+socket mode 0600. Bind the active exclusive lease to this request and its
+`configDigest` (the approved capture digest), with `currentBoot` equal to the
+captured boot. The trusted epoch-millisecond window is at most 120 seconds.
+After durable capture, the retention authority signs the same ordered body used
+by the shutdown preflight, `JSON.stringify({domain:"arc-shutdown-retained-v1",captureDigest,at})`.
+Store `JSON.stringify({body,signature})` under its digest too. Expose the canonical
+base64 signature and body as `retained` through the reports endpoint. The live
+inventory must expose the original connection, both bindings, Host and installation
+digests, Host ID, generation, open unfenced state, pinned revision and live build.
+The app compares both archives and live observations before consent, before
+Keychain access and before publishing the public file. A refusal leaves the
+independent recovery requirements intact. Never substitute the Linux writer
+capture, local timestamps, or later post-restart reports for these records.
+
+## First update from Controller 0.3.67
 
 After distribution, double-click **ARC Owner Setup** on the intended Mac with macOS
 13 or newer. No terminal or OpenSSL installation is needed for the managed path.
@@ -78,7 +163,28 @@ run the following command from the repository root.
 timeout 280 sh native/mac-owner/tests/live/check.sh /absolute/path/to/archives
 ```
 
-The rehearsal checks both hashes before extraction, starts disposable launcher children
+The live rehearsal exercises the lower-level restart and signing primitives on
+installations without a pending Relay operation. It does not invoke the AppKit
+routing for a 0.3.66 installation.
+
+For the pending-update drill, build the Node Relay with
+`pnpm --filter @orchardworks/agent-relay-node... run build`. Supply a private
+directory with subdirectories `66`, `67` and `70`, each containing the original
+release tarball and controller-release.json. Include install.sh in `70`.
+
+```sh
+timeout 260 sh native/mac-owner/tests/pending/check.sh /absolute/path/to/releases
+```
+
+This drill starts the official 0.3.66 launcher in temporary homes with both
+forms of the old success receipt, a real loopback Relay, a synthetic observer
+and an in-memory signer. It checks refusal, cancellation, changed evidence,
+one-time publication, preservation of the original connection and bindings,
+and a separate 0.3.70 capability control. It never starts a login service or
+uses real Keychain items. Native prompts and production authority remain
+manual acceptance steps in a disposable account.
+
+The two-version live rehearsal checks both hashes before extraction, starts disposable launcher children
 on loopback and runs the real installer from 0.3.66 to 0.3.67. A test supervisor replaces
 launchd. The catalog serves the pinned local archive. The 0.3.67 case stays current.
 The native tests use temporary directories, in-memory signers and simulated consent.

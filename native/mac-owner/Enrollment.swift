@@ -9,9 +9,11 @@ enum SetupError: Error {
 struct Identity {
     let der: Data
 
+    // RFC 8410 SubjectPublicKeyInfo, id-Ed25519 with absent parameters.
+    static let spkiPrefix = Data([0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0])
+
     init(_ key: Curve25519.Signing.PrivateKey) {
-        // RFC 8410 SubjectPublicKeyInfo, id-Ed25519 with absent parameters.
-        der = Data([0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0]) + key.publicKey.rawRepresentation
+        der = Self.spkiPrefix + key.publicKey.rawRepresentation
     }
 
     var line: String { der.base64EncodedString() }
@@ -109,7 +111,7 @@ final class Installation {
               try existing() == identity.line else { throw SetupError.interrupted }
     }
 
-    func enroll(store: OwnerStore, approve: (Bool) throws -> Bool) throws -> Identity? {
+    func enroll(store: OwnerStore, beforePublish: () throws -> Void = {}, approve: (Bool) throws -> Bool) throws -> Identity? {
         let original = try existing()
         guard try approve(original != nil) else { return nil }
         guard try existing() == original else { throw SetupError.conflict }
@@ -123,6 +125,7 @@ final class Installation {
         if let original {
             guard original == identity.line, try existing() == original else { throw SetupError.conflict }
         } else {
+            try beforePublish()
             try publish(identity)
         }
         return identity

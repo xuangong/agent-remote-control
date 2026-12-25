@@ -40,6 +40,51 @@ func chooseInstallation() throws -> Installation? {
 }
 
 @MainActor
+func registerBeforeRecovery(_ controller: LocalController, context: LAContext, store: Keychain) async throws {
+    guard try controller.target.existing() == nil else {
+        dialog("Existing owner file preserved", """
+            Do not replace the key or retry an unresolved update. Keep this Controller running while the independent operator reviews the original installation, connection and update records.
+            """)
+        return
+    }
+    let panel = NSOpenPanel()
+    panel.message = "Choose the independent operator’s observation folder containing observer.sock. Without an archived capture and a verified receipt, stop here. Do not restart or repeat an update."
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.canCreateDirectories = false
+    guard panel.runModal() == .OK, let folder = panel.url else { return }
+    let alert = NSAlert()
+    alert.messageText = "Verify the independent capture"
+    alert.informativeText = "Enter the 64-digit SHA-256 from your independent operator’s approved record. Never use a digest supplied by the target Controller or an ARC session."
+    let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 480, height: 24))
+    alert.accessoryView = input
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Check records")
+    guard alert.runModal() == .alertSecondButtonReturn else { return }
+    let review = LegacyReview(directory: folder.path, pin: input.stringValue)
+    let saved = try review.check(controller)
+    guard dialog("Register a key only?", """
+        Host \(saved.host)
+        Installation \(controller.target.id)
+        \(controller.target.path)
+        Pending 0.3.67 operation \(saved.operation)
+        Old connection \(saved.connection)
+        Boot \(saved.boot)
+
+        Compare these details with the independent record. This creates or resumes a device-only Keychain signer under your current login. Other software under this login can change files. Only the public key will be registered. No restart or update is authorized.
+        """, action: "Register public key"), NSApp.isActive else { return }
+    context.localizedReason = "Register a local owner for installation " + controller.target.id
+    guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: context.localizedReason) else { return }
+    guard let key = try review.register(controller, reviewed: saved, store: store, authorized: { NSApp.isActive }) else { return }
+    dialog("Public key saved. Recovery still required.", """
+        Owner SHA-256 \(key.fingerprint)
+        Retention receipt \(saved.receipt)
+
+        Record the fingerprint independently. The running Controller has not loaded this key. Keep the original installation and pending operation. Do not restart, install or retry. Recovery requires independent outage approval, verified isolation and cold boot, fresh witnesses and an authorized recovery operation.
+        """)
+}
+
+@MainActor
 func setup() async throws {
     guard Keychain.hasDedicatedGroup() else {
         dialog("Signed app required", "Use the approved build of ARC Owner Setup with its dedicated Keychain group.")
@@ -55,6 +100,10 @@ func setup() async throws {
     let initial = try LocalController(target)
     let current = try initial.info()
     guard current.identity.remoteUpdate, !current.busy else { throw LocalError.unavailable }
+    if current.identity.version == "0.3.66" {
+        try await registerBeforeRecovery(initial, context: context, store: store)
+        return
+    }
     let action = exists ? "Check local owner" : "Set up local owner"
     let details = exists
         ? "Compare the existing public key with this Mac’s Keychain. No key will be changed."
@@ -172,6 +221,8 @@ Task { @MainActor in
     NSApp.activate(ignoringOtherApps: true)
     do {
         try await setup()
+    } catch ReviewError.unavailable {
+        dialog("Independent evidence required", "Stop here. Ask the independent operator to verify the archived records, retention signature, active lease, original connection and running installation. Keep any saved key. Do not restart or retry the update.")
     } catch LocalError.restartUnconfirmed {
         dialog("Restart not confirmed", "Check the original service on this Mac and reopen Setup after it reconnects. Do not repeat the restart or remove the key.")
     } catch is LocalError {

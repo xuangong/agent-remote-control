@@ -6,9 +6,9 @@ import { world } from './test-utils/relay-world.js';
 const base = '/auth/trusted-devices';
 const action = { providerId: 'codex', path: null, revision: 'test' };
 const release = { protocolVersion: '1.8.0', version: '0.4.1', revision: 'a'.repeat(40), sha256: 'b'.repeat(64),
-  asset: 'orchardworks-agent-remote-controller-0.4.1.tgz', nodeMajor: 22, platforms: ['darwin-arm64'] };
+  asset: 'orchardworks-agent-remote-controller-0.4.1.tgz', nodeMajor: 22, platforms: ['darwin-arm64', 'win32-x64', 'linux-x64'] };
 const update = { version: release.version, revision: release.revision, sha256: release.sha256, operationId: 'update-123' };
-async function setup(scope?: 'controller-update' | 'provider-executable') {
+async function setup(scope?: 'controller-update' | 'provider-executable', platform = 'darwin') {
   const w = await world({ releases: { release } });
   const alice = await w.signIn('alice');
   const bob = await w.signIn('bob');
@@ -17,8 +17,8 @@ async function setup(scope?: 'controller-update' | 'provider-executable') {
   const { key } = await (await w.json(alice.basePath + 'v1/remote/pairings', cookie, {})).json();
   const socket = await w.upgrade('/ws/remote-host?trustedDevice=1' + (scope ? '&persistentTrust=1' : ''), { authorization: 'Bearer ' + key });
   const issued = event(socket, 'message');
-  send(socket, { type: 'register', installationId: 'mac', name: 'Mac', credentialRotation: true,
-    controller: { version: '0.4.0', platform: 'darwin', arch: 'arm64', nodeMajor: 22, remoteUpdate: true, revision: 'c'.repeat(40) },
+  send(socket, { type: 'register', installationId: platform, name: platform, credentialRotation: true,
+    controller: { version: '0.4.0', platform, arch: platform === 'darwin' ? 'arm64' : 'x64', nodeMajor: 22, remoteUpdate: true, revision: 'c'.repeat(40) },
     providerManagement: true, providerExecutables: true, providers: [{ providerId: 'codex', displayName: 'Codex' }] });
   const device = (await issued).credential;
   const registered = event(socket, 'message');
@@ -26,7 +26,7 @@ async function setup(scope?: 'controller-update' | 'provider-executable') {
   const hostId = (await registered).hostId;
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64');
-  const input = { hostId, installationId: 'mac', action: 'enroll', publicKey, ...(scope ? { version: 'arc-device-v2', scope } : {}) };
+  const input = { hostId, installationId: platform, action: 'enroll', publicKey, ...(scope ? { version: 'arc-device-v2', scope } : {}) };
   const list = async () => (await w.json(base, cookie)).json();
   const challenge = (id?: string) => w.json(base + '/challenge', cookie, id ? { ...input, action, id } : input);
   async function sign(op: DeviceOperation) {
@@ -146,8 +146,13 @@ it('persists a scoped grant across logout and restart, requires the same browser
   expect((await (await w.json(base, back.cookie + '; ' + browser)).json()).grants).toEqual([]);
 });
 
-it.each(['revoked', 'active'])('revalidates the %s update grant once after staging and rejects other releases and actions', async state => {
-  const { w, socket, cookie, input, enroll, sign, finish, redeem } = await setup('controller-update');
+const updateCases = ['darwin', 'linux', 'win32'].flatMap(platform =>
+  ['revoked', 'active'].map(state => ({ platform, state })));
+it.each(updateCases)('checks $platform ownership and revalidates the $state update grant after staging', async ({ platform, state }) => {
+  const { w, socket, cookie, other, input, enroll, sign, finish, redeem, list } = await setup('controller-update', platform);
+  expect((await w.json(base + '/challenge', other, input)).status).toBe(403);
+  await enroll(false);
+  expect((await list()).grants).toEqual([]);
   const id = await enroll();
   const start = (value: object) => w.json(base + '/challenge', cookie, { ...input, id, action: value });
   expect((await start(action)).status).toBe(403);

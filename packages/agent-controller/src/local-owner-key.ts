@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { OWNER_KEY_REQUIRED, type DeviceOperation } from '@orchardworks/agent-remote-protocol';
 import { createHash, createPublicKey } from 'node:crypto';
-import { lstat, open, writeFile } from 'node:fs/promises';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -225,10 +225,16 @@ export interface OwnerKeyOptions {
   inspectWindowsAcl?: WindowsAclInspector;
 }
 
-async function readAnchor(stateDir: string, options: OwnerKeyOptions = {}): Promise<string | undefined> {
+// Only absence at the initial lookup permits browser enrollment. A file lost
+// during validation is a failed anchor check.
+async function readAnchor(stateDir: string, options: OwnerKeyOptions): Promise<string | undefined | null> {
   const platform = options.platform ?? process.platform;
   const path = join(stateDir, ownerKeyFile);
-  const info = await lstat(path);
+  const info = await lstat(path).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!info) return null;
   if (!info.isFile() || info.size > 62 || (platform !== 'win32' && (info.mode & 0o022) !== 0)) return;
   if (platform === 'win32') {
     const inspect = options.inspectWindowsAcl ?? inspectWindowsFileAcl;
@@ -246,17 +252,11 @@ async function readAnchor(stateDir: string, options: OwnerKeyOptions = {}): Prom
 }
 
 export async function ownerKeyAtStartup(stateDir: string, foregroundKey?: string, options: OwnerKeyOptions = {}) {
-  let key: string | undefined;
-  let allowBrowser = false;
-  try {
-    const stored = await readAnchor(stateDir, options);
-    if (foregroundKey === undefined || foregroundKey === stored) key = stored;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      key = ownerPublicKey(foregroundKey);
-      allowBrowser = foregroundKey === undefined && (options.platform ?? process.platform) === 'darwin';
-    }
-  }
+  const platform = options.platform ?? process.platform;
+  const stored = await readAnchor(stateDir, options).catch(() => undefined);
+  const allowBrowser = stored === null && foregroundKey === undefined && ['darwin', 'linux', 'win32'].includes(platform);
+  const key = stored === null ? ownerPublicKey(foregroundKey)
+    : foregroundKey === undefined || foregroundKey === stored ? stored : undefined;
   const fingerprint = key && createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex');
   async function check() {
     if (!key || await readAnchor(stateDir, options).catch(() => undefined) !== key)
@@ -280,11 +280,30 @@ export async function ownerKeyAtStartup(stateDir: string, foregroundKey?: string
     return { path, value };
   }
 
+  async function validateApprovalFile(file: FileHandle, path: string, size: number) {
+    if (platform === 'win32') {
+      const inspect = options.inspectWindowsAcl ?? inspectWindowsFileAcl;
+      const acl = await inspect(path).catch(() => undefined);
+      if (!acl || !isWindowsOwnerKeyAclSafe(acl)) throw new Error(OWNER_KEY_REQUIRED);
+    }
+    const info = await lstat(path);
+    if (!info.isFile() || info.nlink !== 1 || info.size !== size) throw new Error(OWNER_KEY_REQUIRED);
+    if (platform !== 'win32' && ((info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()))
+      throw new Error(OWNER_KEY_REQUIRED);
+    const actual = await file.stat();
+    if (actual.dev !== info.dev || actual.ino !== info.ino || actual.mode !== info.mode ||
+        actual.uid !== info.uid || actual.nlink !== 1 || actual.size !== size) throw new Error(OWNER_KEY_REQUIRED);
+  }
+
   async function rememberUpdate(op: DeviceOperation) {
     if (op.action !== 'enroll' || op.grant.scope !== 'controller-update') throw new Error(OWNER_KEY_REQUIRED);
     if (!allowBrowser) return check();
     const { path, value } = await approval(op);
-    await writeFile(path, value, { flag: 'wx', mode: 0o600 });
+    const file = await open(path, 'wx', 0o600);
+    try {
+      await validateApprovalFile(file, path, 0);
+      await file.writeFile(value);
+    } finally { await file.close(); }
   }
 
   async function checkUpdate(op?: DeviceOperation) {
@@ -292,13 +311,11 @@ export async function ownerKeyAtStartup(stateDir: string, foregroundKey?: string
     if (op.action === 'enroll' || !('operationId' in op.action)) throw new Error(OWNER_KEY_REQUIRED);
     const { path, value } = await approval(op);
     const info = await lstat(path).catch(() => undefined);
-    if (!info?.isFile() || info.nlink !== 1 || info.size !== value.length || (info.mode & 0o077) !== 0 ||
-        info.uid !== process.getuid?.()) throw new Error(OWNER_KEY_REQUIRED);
+    if (!info?.isFile() || info.nlink !== 1 || info.size !== value.length) throw new Error(OWNER_KEY_REQUIRED);
     const file = await open(path, 'r');
     try {
-      const actual = await file.stat();
-      if (actual.dev !== info.dev || actual.ino !== info.ino || actual.mode !== info.mode ||
-          await file.readFile('utf8') !== value) throw new Error(OWNER_KEY_REQUIRED);
+      await validateApprovalFile(file, path, value.length);
+      if (await file.readFile('utf8') !== value) throw new Error(OWNER_KEY_REQUIRED);
     } finally { await file.close(); }
   }
   return { key, fingerprint, check, rememberUpdate, checkUpdate };

@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -200,7 +200,8 @@ it('enforces Windows NTFS owner, DACL order, inheritance, and fail-closed checks
   expect(parseWindowsAclOutput(`U=${userSid}\nO=${userSid}`)).toBeUndefined();
 });
 
-const mac = { platform: 'darwin' } as const;
+const platforms = process.platform === 'win32' ? [mockSafeOptions] :
+  [mockSafeOptions, { platform: 'linux' as const }, { platform: 'darwin' as const }];
 const enrollment = {
   version: 'arc-device-v2', origin: 'https://relay.example', namespace: 'issuer', subject: 'alice',
   grant: { id: 'grant', hostId: 'host', installationId: 'installation', publicKey: 'B' + 'A'.repeat(86) + '=',
@@ -210,13 +211,13 @@ const enrollment = {
 const update = { ...enrollment, nonce: 'second', connectionId: 'second',
   action: { operationId: 'operation', version: '1.2.3', revision: 'a'.repeat(40), sha256: 'b'.repeat(64) } };
 
-it.skipIf(process.platform === 'win32')('persists the exact Mac update grant across connections without creating local owner authority', async () => {
+it.each(platforms)('persists the exact $platform update grant without creating local owner authority', async options => {
   const root = await directory();
-  const first = await ownerKeyAtStartup(root, undefined, mac);
+  const first = await ownerKeyAtStartup(root, undefined, options);
   await expect(first.checkUpdate(update)).rejects.toThrow('Owner key');
   await first.rememberUpdate(enrollment);
   await expect(first.rememberUpdate({ ...enrollment, subject: 'other' })).rejects.toThrow();
-  const next = await ownerKeyAtStartup(root, undefined, mac);
+  const next = await ownerKeyAtStartup(root, undefined, options);
   expect(next.key).toBeUndefined();
   await expect(next.check()).rejects.toThrow('Owner key');
   await expect(next.checkUpdate()).rejects.toThrow('Owner key');
@@ -230,18 +231,59 @@ it.skipIf(process.platform === 'win32')('persists the exact Mac update grant acr
   await expect(next.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
 });
 
-it('never substitutes a browser approval for an invalid or lost anchor or another platform', async () => {
+it.each(platforms)('keeps the $platform owner policy when an anchor is invalid or lost', async options => {
   const root = await directory(), file = join(root, ownerKeyFile);
-  const linux = await ownerKeyAtStartup(root, undefined, { platform: 'linux' });
-  await expect(linux.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
-  const first = await ownerKeyAtStartup(root, undefined, mac);
+  const first = await ownerKeyAtStartup(root, undefined, options);
   await expect(first.rememberUpdate({ ...enrollment, grant: { ...enrollment.grant, scope: 'provider-executable' } })).rejects.toThrow('Owner key');
   await first.rememberUpdate(enrollment);
   for (const value of ['malformed', anchor()]) {
     await writeFile(file, value);
-    const loaded = await ownerKeyAtStartup(root, undefined, mac);
+    const loaded = await ownerKeyAtStartup(root, undefined, options);
+    if (value !== 'malformed') {
+      await loaded.checkUpdate(update);
+      expect(loaded.key).toBe(value);
+    }
     await rm(file);
     await expect(loaded.checkUpdate(update)).rejects.toThrow('Owner key');
     await expect(loaded.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
   }
+});
+
+it('does not enable browser updates if the public anchor disappears during ACL inspection', async () => {
+  const root = await directory();
+  await writeFile(join(root, ownerKeyFile), anchor());
+  const active = await ownerKeyAtStartup(root, undefined, { platform: 'win32', inspectWindowsAcl: async path => {
+    await rm(path);
+    return safeAcl();
+  } });
+  await expect(active.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+});
+
+it('rejects an unsupported desktop platform', async () => {
+  const active = await ownerKeyAtStartup(await directory(), undefined, { platform: 'freebsd' });
+  await expect(active.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+});
+
+it('checks Windows approval permissions before writing and on every update', async () => {
+  const root = await directory();
+  let safe = false;
+  const options = { platform: 'win32' as const, inspectWindowsAcl: async () =>
+    safe ? safeAcl() : { ...safeAcl(), ownerSid: otherSid } };
+  const active = await ownerKeyAtStartup(root, undefined, options);
+  await expect(active.rememberUpdate(enrollment)).rejects.toThrow('Owner key');
+  for (const name of await readdir(root)) expect(await readFile(join(root, name), 'utf8')).toBe('');
+  safe = true;
+  const second = await ownerKeyAtStartup(await directory(), undefined, options);
+  await second.rememberUpdate(enrollment);
+  await second.checkUpdate(update);
+  safe = false;
+  await expect(second.checkUpdate(update)).rejects.toThrow('Owner key');
+});
+
+it.skipIf(process.platform === 'win32')('refuses exposed Linux approval files', async () => {
+  const root = await directory();
+  const active = await ownerKeyAtStartup(root, undefined, { platform: 'linux' });
+  await active.rememberUpdate(enrollment);
+  await chmod(join(root, (await readdir(root))[0]!), 0o644);
+  await expect(active.checkUpdate(update)).rejects.toThrow('Owner key');
 });

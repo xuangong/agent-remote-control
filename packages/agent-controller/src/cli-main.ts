@@ -247,7 +247,7 @@ async function serveConfigured(daemon: boolean, diagnosticLog: DiagnosticLog | u
       const credentials = await readCredentials(stateDir).catch(() => undefined);
       if (!credentials) throw new CliError('signed_out', 'The Relay is reached as the signed-in owner: run agent-remote-controller login first.');
       return relayRequest(credentials, method, path, body);
-    }, sessionRefs: new SessionRefStore(join(stateDir, 'session-refs.json'), atomicWriteFile), succession: { controllerId: installationId, stateDirectory: join(stateDir, 'succession'), enrollment: true }, team: { stateDirectory: join(stateDir, 'teams-v1') }, ...(identity ? { controller: { identity, stateDir, ...(daemon && identity.remoteUpdate && process.platform === 'darwin'
+    }, sessionRefs: new SessionRefStore(join(stateDir, 'session-refs.json'), atomicWriteFile), succession: { controllerId: installationId, stateDirectory: join(stateDir, 'succession'), enrollment: true }, team: { stateDirectory: join(stateDir, 'teams-v1') }, ...(identity ? { controller: { identity, stateDir, ...(daemon && identity.remoteUpdate
       ? { checkOwnerKey: anchor.checkUpdate, rememberUpdate: anchor.rememberUpdate }
       : { checkOwnerKey: anchor.check }), restart: requestLauncherRestart } } : {}),
     maintenance: { stateDir, startedAt: Math.round(Date.now() - process.uptime() * 1000), ...(identity ? { version: identity.version } : {}), exit: () => stopDaemon(),

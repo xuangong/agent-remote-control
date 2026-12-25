@@ -131,9 +131,9 @@ export async function startStack(options: StackOptions = {}) {
     const snapshot = () => ({ revision: 'r1', providers: [{ providerId: 'codex', displayName: 'Codex', state: 'enabled' as const,
       executable: { source: 'automatic' as const, path: '/fixture/codex' } }] });
     const stateDir = join(state, 'controller');
-    const macBrowser = options.deviceTrust && identity && process.platform === 'darwin';
-    if (macBrowser) await mkdir(stateDir, { recursive: true });
-    const anchor = macBrowser ? await ownerKeyAtStartup(stateDir) : undefined;
+    const browserUpdates = options.deviceTrust && identity;
+    if (browserUpdates) await mkdir(stateDir, { recursive: true });
+    const anchor = browserUpdates ? await ownerKeyAtStartup(stateDir) : undefined;
     controller = createAgentHost({ machine: STEADY_MACHINE, ...(options.deviceTrust ? {
       confirmDevice: operation => options.deviceTrust!.confirm(operation.nonce.slice(0, 8)),
       providerDiscovery: {

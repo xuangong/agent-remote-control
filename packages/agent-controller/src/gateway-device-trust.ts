@@ -7,32 +7,53 @@ import type { AgentRemoteHttpResult, RemoteHostControlRequest } from '@orchardwo
 import { type createControllerUpdater, UpdateRefused } from './controller-update.js';
 
 const execute = promisify(execFile);
-export async function confirmEnrollment(op: DeviceOperation): Promise<boolean> {
+interface Desktop {
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  run(file: string, args: string[], options: { timeout: number; env?: NodeJS.ProcessEnv; windowsHide?: boolean }): Promise<{ stdout: string }>;
+}
+const desktop: Desktop = { platform: process.platform, env: process.env, run: execute };
+
+export async function confirmEnrollment(op: DeviceOperation, { platform, env, run } = desktop): Promise<boolean> {
   const message = [
     op.version === 'arc-device-v2' ? (op.grant.scope === 'controller-update'
       ? 'Trust this browser across sign-ins to install newer compatible official Controller updates and restart until revoked?'
       : 'Trust this browser across sign-ins to change coding agent executables until revoked?') :
     'Trust this browser to change coding agent executables until sign-out or revocation?',
-    ...(op.grant.scope === 'controller-update' && process.platform === 'darwin'
-      ? ['This uses your current Mac login. Other software running as you can change local files.'] : []),
+    ...(op.grant.scope === 'controller-update'
+      ? ['This uses your current computer login. Other software running as you can change local files.'] : []),
     'Only approve if you started setup and the code matches.',
     'Code: ' + op.nonce.slice(0, 8), 'Relay: ' + op.origin, 'Account ID: ' + encodeURIComponent(op.subject),
     'Host: ' + encodeURIComponent(op.grant.hostId), 'Installation: ' + encodeURIComponent(op.grant.installationId),
   ].join('\n');
   const timeout = 22000;
   // User input is always data, never part of a command or script.
-  if (process.platform === 'darwin') {
-    const script = 'on run argv\n activate\n display dialog (item 1 of argv) with title "ARC device trust" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel"\nend run';
-    await execute('/usr/bin/osascript', ['-e', script, message], { timeout });
-  } else if (process.platform === 'win32') {
-    const script = 'Add-Type -AssemblyName PresentationFramework; if ([System.Windows.MessageBox]::Show($env:ARC_TRUST_PROMPT,"ARC device trust","YesNo","Warning","No") -ne "Yes") {exit 1}';
-    await execute(process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      env: { SystemRoot: process.env.SystemRoot, ARC_TRUST_PROMPT: message }, timeout,
-    });
-  } else if (process.platform === 'linux') {
-    await execute('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--title=ARC device trust', '--text=' + message], { timeout });
-  } else return false;
-  return true;
+  try {
+    if (platform === 'darwin') {
+      const script = 'on run argv\n activate\n display dialog (item 1 of argv) with title "ARC device trust" buttons {"Cancel", "Trust"} default button "Cancel" cancel button "Cancel"\nend run';
+      await run('/usr/bin/osascript', ['-e', script, message], { timeout });
+      return true;
+    }
+    if (platform === 'win32') {
+      const root = env.SystemRoot || env.SYSTEMROOT;
+      if (!root) return false;
+      const script = [
+        "$ErrorActionPreference = 'Stop'",
+        'if (![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { exit 1 }',
+        'Add-Type -AssemblyName PresentationFramework',
+        'if ([System.Windows.MessageBox]::Show($env:ARC_TRUST_PROMPT,"ARC device trust","YesNo","Warning","No") -eq "Yes") { Write-Output "approved" }',
+      ].join('\n');
+      const { stdout } = await run(root + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], {
+        env: { SystemRoot: root, ARC_TRUST_PROMPT: message }, windowsHide: true, timeout,
+      });
+      return stdout.trim() === 'approved';
+    }
+    if (platform === 'linux' && (env.DISPLAY?.trim() || env.WAYLAND_DISPLAY?.trim())) {
+      await run('/usr/bin/zenity', ['--question', '--no-markup', '--default-cancel', '--title=ARC device trust', '--text=' + message], { timeout });
+      return true;
+    }
+  } catch { return false; }
+  return false;
 }
 
 export function trustedControl(options: {

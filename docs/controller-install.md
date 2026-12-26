@@ -325,14 +325,19 @@ previous work. Neither sessions nor owner sign-in transfer.
 
 ### Interruption review
 
-Preserve the private directory and `progress.json`. Run without arguments to
-review. A surviving `active` lock requires independent inspection for any
-in-flight process or child. Only after proving exclusion may the owner move
-the stale lock aside for evidence. Never remove or reset the journal.
+Preserve the private directory and `progress.json`. Run `./reinstall-controller.sh`
+without arguments to review the journal. A forced exit can leave the `active`
+lock directory behind. `"active":true` means the lock exists. It does not tell
+you whether the script is still running. Only after independently confirming
+that the original script and its installation helpers have exited and no other
+writer is changing the installation may the owner move the stale lock aside
+for evidence. The registered Controller may still be running. Never remove
+or reset the journal.
 
-After review, `./reinstall-controller.sh --resume` cannot
-uninstall. When recovery loses the in-memory public key, supply only the
-original public SPKI matching the recorded fingerprint. Follow the recorded phase.
+With an existing journal, do not repeat `--apply`. After review, run
+`./reinstall-controller.sh --resume`. It cannot uninstall. If recovery needs the
+original public SPKI, supply only the one matching the recorded fingerprint.
+Follow the recorded phase.
 
 - Before a journal exists, verify the original installation is intact. No
   uninstall was authorized by the script without a durable journal.

@@ -214,16 +214,27 @@ uninstall removes local identity and credentials. Pairing later requires a live
 Relay and registers a new Host. See the uninstall section before deciding whether
 to give up an existing identity.
 
-## Retire a Mac Host and register a new one in the same paths
+## Retire a macOS or Linux Host and register a new one in the same paths
 
-From a trusted checkout, run `node scripts/controller/reinstall-mac.mjs` in
-Terminal.app on the Mac. With no arguments it makes read-only checks against
-the existing installation, Relay and release service, or reports an existing
-journal. It does not download a package, uninstall, start or pair. The command
-is limited to the official 0.3.66 Host-only installation in the default paths
-and the pinned 0.3.70 release. Use the console login user with Node 22+, npm,
-an independently installed Codex CLI, an existing owner CLI login,
-one matching launch agent and an independent recovery channel. Never run inside a managed session or over SSH.
+Run `./reinstall-controller.sh` from a trusted checkout or extracted bundle.
+Keep `install.sh` beside it and `scripts/controller/{reinstall-mac,reinstall-linux,mac-replacement}.mjs`
+in their original locations. No workspace packages are needed. With no arguments
+the command checks the existing installation, Relay and release service, or
+reports the existing journal. It does not download, uninstall, start or pair.
+
+Use the official 0.3.66 Host-only installation in the default paths and the
+pinned 0.3.70 release. Run as the login user outside managed sessions with
+Bash, Node 22+, npm, curl, tar, which, sha256sum or shasum, an independent
+Codex CLI, an existing owner CLI login and independent recovery access.
+
+- On macOS use Terminal.app at the console with one matching launch agent.
+  The original `node scripts/controller/reinstall-mac.mjs` entry still works.
+- Linux needs one enabled, active Controller service under
+  `~/.config/systemd/user`, a working `systemctl --user` login session and
+  `XDG_RUNTIME_DIR`. A headless login with an independent interactive terminal
+  works without a desktop. Use another device for the website. Manual daemons
+  and containers without the user manager cannot verify login startup.
+  This script does not enable lingering or change system services.
 
 **Decide on retirement separately from an upgrade.** Follow
 [Team maintenance](team-maintenance.md) and [owner controls](owner-release.md).
@@ -285,10 +296,11 @@ Every row is checked even if another row with the same key is idle.
 Accepting interruption of identified private work cannot attest to Team
 settlement, exclusive access or permission to pair during a window.
 
-Only after that decision, `node scripts/controller/reinstall-mac.mjs --apply`
+Only after that decision, `./reinstall-controller.sh --apply` (or `-Apply`)
 downloads the official manifest and archive into the private directory
-`~/.agent-remote-control/reinstall-mac-0.3.70`. It checks the pinned installer,
-manifest, package and build before asking for typed confirmations. Recheck the
+`~/.agent-remote-control/reinstall-mac-0.3.70` or its Linux counterpart
+`~/.agent-remote-control/reinstall-linux-0.3.70`. It checks the pinned installer,
+manifest, package and build before asking once for `ERASE <old-host-id>`. Recheck the
 printed Host, registration, installation digest and key fingerprint independently.
 **Full uninstall disconnects the Host and destroys its identity, credentials,
 Controller history, settings and managed skills. There is no rollback.** It
@@ -297,12 +309,16 @@ the official uninstaller once. It requires the Relay acknowledgement, stopped
 processes, absent login job and empty destination before installing offline.
 
 Review the old uninstall mark and original records from independent owner
-access. If local signing was configured, supply only the independently obtained
-public Ed25519 SPKI. Otherwise there is no signing key prompt. Enter a fresh
-Host-only invitation from the original Relay in the hidden prompt.
+access. The normal run retains only the verified public Ed25519 SPKI in
+memory for restoring local signing trust, if configured. It creates no key.
+Enter a fresh Host-only invitation per computer from the original Relay at
+the hidden prompt. To keep the same Computers entry, verify official replacement
+pairing is available **before uninstalling** and use that invitation for the
+printed old Host. Ordinary pairing registers a new Host. The script does not
+merge by name, delete old records or migrate Bot sessions.
 This uses the official interactive installer's first-start interface. Online
 pairing requires network access. The command checks the new Host and installation
-identities, release, registration, plist, running launcher and job count.
+identities, release, registration, login service, running launcher and job count.
 Independently verify both website records and the preserved old maintenance
 inventory before releasing external controls. Keep the new Host separate from
 previous work. Neither sessions nor owner sign-in transfer.
@@ -314,8 +330,9 @@ review. A surviving `active` lock requires independent inspection for any
 in-flight process or child. Only after proving exclusion may the owner move
 the stale lock aside for evidence. Never remove or reset the journal.
 
-After review, `node scripts/controller/reinstall-mac.mjs --resume` cannot
-uninstall. Follow the recorded phase.
+After review, `./reinstall-controller.sh --resume` cannot
+uninstall. When recovery loses the in-memory public key, supply only the
+original public SPKI matching the recorded fingerprint. Follow the recorded phase.
 
 - Before a journal exists, verify the original installation is intact. No
   uninstall was authorized by the script without a durable journal.

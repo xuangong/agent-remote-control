@@ -1,4 +1,5 @@
-// Run from a reviewed checkout in the login user's independent Mac terminal.
+// Run from a reviewed checkout in the login user's independent terminal.
+import { linuxJobs } from './reinstall-linux.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
@@ -31,6 +32,7 @@ function durable(path, data) {
 function terminal(home, username) {
   const env = { HOME: home, USER: username, LOGNAME: username, LC_ALL: 'C',
     PATH: [...new Set([dirname(process.execPath), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', join(home, '.local/bin')])].join(':') };
+  if (process.platform === 'linux') env.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
   return (file, args, { timeout = 60000, interactive = false, missing = false, trustProbe = false } = {}) => {
     const r = spawnSync(file, args, { cwd: home, env, timeout, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
       stdio: interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
@@ -72,18 +74,18 @@ unset key
 exec "$2" start
 `;
 
-export function macPorts({ home, uid, run, ask = confirm }) {
+export function macPorts({ home, uid, run, ask = confirm, linux = false }) {
   const parent = join(home, '.agent-remote-control');
   const state = join(parent, 'agent-host');
-  const root = join(parent, 'reinstall-mac-0.3.70');
+  const root = join(parent, linux ? 'reinstall-linux-0.3.70' : 'reinstall-mac-0.3.70');
   const ledger = join(root, 'progress.json');
   const lock = join(root, 'active');
   const prefix = join(home, '.local/share/agent-remote-controller');
   const bin = join(home, '.local/bin');
   const command = join(bin, 'agent-remote-controller');
   const label = 'org.agent-remote-control.' + sha(state).slice(0, 16);
-  const agents = join(home, 'Library/LaunchAgents');
-  const plist = join(agents, label + '.plist');
+  const agents = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
+  const service = join(agents, linux ? 'agent-remote-controller-' + sha(state).slice(0, 16) + '.service' : label + '.plist');
   const ownerKey = join(state, 'owner-public-key.spki');
   const paths = ['--prefix', prefix, '--bin-dir', bin, '--state-dir', state];
   const cached = [installer, '--release-dir', root, '--version', '0.3.70', '--manifest-sha256', manifest, ...paths];
@@ -109,7 +111,7 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     const found = run('/usr/bin/which', ['-a', 'agent-remote-controller'], { missing: true });
     check(found === (stat(command) ? command : ''), 'Unexpected Controller command on PATH.');
   }
-  function jobs(expected) {
+  function macJobs(expected) {
     const files = readdirSync(agents).filter(name => name.startsWith('org.agent-remote-control.'));
     const entries = run('/bin/launchctl', ['list']).split('\n').map(row => row.trim().split(/\s+/))
       .filter(row => row.at(-1)?.startsWith('org.agent-remote-control.'));
@@ -117,8 +119,8 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       check(!files.length && !entries.length, 'A login job still exists.');
       return;
     }
-    checkPath(plist);
-    const config = JSON.parse(run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist]));
+    checkPath(service);
+    const config = JSON.parse(run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', service]));
     const args = config.ProgramArguments;
     check(config.Label === label && config.EnvironmentVariables?.AGENT_HOST_STATE_DIR === state
       && config.EnvironmentVariables.HOME === home && config.EnvironmentVariables.AGENT_HOST_LAUNCHD === '1'
@@ -126,11 +128,16 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       && text(command).endsWith("exec '" + args[0] + "' '" + args[1] + "' " + '"$@"'), 'Unexpected launch agent configuration.');
     check(files.length === 1 && files[0] === label + '.plist' && entries.length === 1 && entries[0][2] === label,
       'Expected exactly one matching login job.');
-    check(cli('autostart', 'status') === 'Agent Host autostart is enabled; installed; launchd job loaded; plist: ' + plist + '.', 'Unexpected startup status.');
-    const match = /^Agent Host daemon is running \(pid (\d+)\); uplink: registered; supervisor: launchd\.$/.exec(cli('status'));
+    check(cli('autostart', 'status') === 'Agent Host autostart is enabled; installed; launchd job loaded; plist: ' + service + '.', 'Unexpected startup status.');
+    return Number(entries[0][0]);
+  }
+  function jobs(expected) {
+    const mainPid = linux ? linuxJobs({ home, state, command, service, run, checkPath, cli }, expected) : macJobs(expected);
+    if (!expected) return;
+    const match = /^Agent Host daemon is running \(pid (\d+)\); uplink: registered; supervisor: (launchd|systemd)\.$/.exec(cli('status'));
     checkPath(join(state, 'daemon.json'));
     const { pid, launcherPid } = json(join(state, 'daemon.json'));
-    check(match && Number(match[1]) === pid && launcherPid === Number(entries[0][0])
+    check(match && Number(match[1]) === pid && launcherPid === mainPid && match[2] === (linux ? 'systemd' : 'launchd')
       && [pid, launcherPid].every(n => Number.isSafeInteger(n) && n > 1), 'Daemon not registered under the expected launcher.');
     return { pid, launcherPid };
   }
@@ -178,6 +185,8 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     check(id(value), 'Missing installation identity.');
     return sha(JSON.stringify([value]));
   }
+  // Retain only the verified public trust anchor in memory across local removal.
+  let publicSpki;
   function inspect() {
     layout();
     const wrapper = version(source);
@@ -195,7 +204,8 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     let fingerprint = noKey;
     if (stat(ownerKey)) {
       checkPath(ownerKey);
-      fingerprint = sha(Buffer.from(text(ownerKey), 'base64'));
+      publicSpki = text(ownerKey);
+      fingerprint = sha(Buffer.from(publicSpki, 'base64'));
       owner(fingerprint);
       const update = info('update', '--check', '--version', '0.3.70');
       check(!update.blocked && update.available === true && update.version === '0.3.70' && update.current === '0.3.66',
@@ -277,7 +287,7 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     },
     review(record) {
       const observation = { phase: record.phase, generation: record.generation, inventory: record.inventory, host: record.host, server: record.server, target,
-        command: !!stat(command), runtime: !!stat(prefix), state: !!stat(state), plist: !!stat(plist), active: !!stat(lock) };
+        command: !!stat(command), runtime: !!stat(prefix), state: !!stat(state), ...(linux ? { unit: !!stat(service) } : { plist: !!stat(service) }), active: !!stat(lock) };
       console.log(JSON.stringify(observation));
       return observation;
     },
@@ -294,21 +304,22 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     confirmLoss(record) {
       console.log('Verified release', target, 'for', command, 'and', state);
       console.log('Relay:', record.server, 'Host:', record.host, 'installation digest:', record.installation, 'local owner trust:', record.fingerprint);
+      const notices = [
+        'Check the Host, recovery access and exclusive control through pairing. Stop for active maintenance, Team work or competing writers.',
+        'Full uninstall permanently deletes local identity, credentials, Controller history, settings, managed skills and private runtime. Unsaved work may be lost. There is no rollback.',
+        'A new Host needs a fresh Host-only Pair key. For the same Computers entry, check official replacement support before uninstalling.',
+      ];
       if (record.fingerprint === noKey) {
-        ask('As the owner, independently verify this installation NEVER had a local owner key. Stop if a key was removed, lost or damaged, if history is uncertain, or if signed Team review is required. Neither local signed operations nor an in-place update is authorized.', 'NEVER CONFIGURED ' + record.host);
+        notices.push('Continue only if local signing was never configured and no signed Team review is required.');
+      } else {
+        notices.push('The verified owner public key will be retained on this computer.');
       }
       if (record.generation === 6) {
         console.log('Original maintenance inventory SHA-256:', record.inventory);
-        const review = record.fingerprint === noKey
-          ? 'Independently account for all local work and shared writers without signed Team status. Stop on any unknown effect.'
-          : 'Reconcile signed local Team status.';
-        ask('Independent retirement only. Verify outside this Host that the window is closed, no rollout or recovery is pending dispatch, both ledgers are reconciled and original evidence is retained externally. ' +
-          review + ' The old .67 outcome stays unknown. Do not transfer roles or reuse shared sessions.', 'RETIRE ' + record.host);
+        notices.push('Keep the .67 outcome unknown. Verify dispatch has stopped, reconcile both ledgers, retain original evidence externally and account for all work. Do not transfer roles or reuse shared sessions.');
       }
       if (record.seats.queued || record.seats.retained) console.log('Preserve all original queued and historical records:', record.seats);
-      ask('Independently check these identities, trust history and recovery access. Confirm no maintenance window, competing takeover, active Team work, alternate writers or uncontrolled jobs. Keep exclusive control through pairing.', 'EXCLUSIVE');
-      ask('Accept interruption of identified private work and possible loss of unsaved progress. Full uninstall disconnects this Mac and permanently deletes the local identity, credentials, Controller history, settings, managed skills and private runtime. There is no rollback. A new Host requires online pairing.' +
-        (record.fingerprint === noKey ? '' : ' Independently provision the same owner public key.'), 'ERASE ' + record.host);
+      ask(notices.join('\n'), 'ERASE ' + record.host);
     },
     confirmRecovery(record) {
       ask('Review the old Relay record, complete removal, absence of other writers, no maintenance window, exclusive control and recovery access. This will never repeat uninstall.', 'RESUME ' + record.host);
@@ -323,8 +334,8 @@ export function macPorts({ home, uid, run, ask = confirm }) {
     confirmPair(record) {
       console.log('Offline install verified. Original local owner trust:', record.fingerprint);
       if (record.fingerprint !== noKey && !stat(ownerKey)) {
-        console.log('Enter the independently reviewed public Ed25519 SPKI in base64. Never enter a private key.');
-        const line = run('/bin/bash', ['-c', 'IFS= read -r -p "Enter the reviewed public Ed25519 SPKI only: " public </dev/tty; printf "%s" "$public"']);
+        if (!publicSpki) console.log('Recovery requires the original reviewed public Ed25519 SPKI in base64. Never enter a private key.');
+        const line = publicSpki ?? run('/bin/bash', ['-c', 'IFS= read -r -p "Enter the reviewed public Ed25519 SPKI only: " public </dev/tty; printf "%s" "$public"']);
         check(/^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/.test(line) && sha(Buffer.from(line, 'base64')) === record.fingerprint,
           'Owner public key does not match.');
         if (!stat(state)) mkdirSync(state, { mode: 0o700 });
@@ -334,10 +345,10 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       owner(record.fingerprint);
       if (record.generation === 6) {
         console.log('Original inventory SHA-256:', record.inventory);
-        ask('Independently verify the old Host is marked uninstalled, the pin, generation, both operation bindings, queues and receipts are preserved, and the new identity will stay separate from all previous work. Stop on uncertainty.', 'PRESERVED ' + record.host);
+        console.log('Independently verify the old Host is marked uninstalled, the pin, generation, both operation bindings, queues and receipts are preserved, and the new identity will stay separate from all previous work. Stop on uncertainty.');
       }
-      ask('Check the old Host is uninstalled, exclusive control still holds and no maintenance is active. Sign in to ' + record.server +
-        ' and select Settings > Computers > Pair a computer > Host only. Use a fresh invitation for this Mac.', 'PAIR');
+      console.log('Check the old Host is uninstalled, exclusive control still holds and no maintenance is active. Sign in to ' + record.server +
+        ' and use a fresh Host-only invitation for this computer. To keep the original Computers entry, use only the official replacement invitation for ' + record.host + '. Stop if unavailable.');
     },
     pair(record) {
       owner(record.fingerprint);
@@ -355,7 +366,7 @@ export function macPorts({ home, uid, run, ask = confirm }) {
       const host = local(target);
       check(connection() === record.server && host !== record.host && installation() !== record.installation,
         'Expected a newly registered Host on the original Relay.');
-      return { host, version: target, plist };
+      return { host, version: target, ...(linux ? { unit: service } : { plist: service }) };
     },
   };
 }
@@ -364,19 +375,27 @@ function main(args) {
   const mode = args.length === 0 ? 'check' : args.length === 1 && ['--apply', '--resume'].includes(args[0]) ? args[0].slice(2) : undefined;
   check(mode, 'Usage: node scripts/controller/reinstall-mac.mjs [--apply|--resume]');
   const { homedir: home, uid, username } = userInfo();
-  check(process.platform === 'darwin' && uid > 0 && process.env.HOME === home && !/['\r\n]/.test(home)
-    && Number(process.versions.node.split('.')[0]) >= 22, 'Run with Node 22+ as the Mac login user.');
-  check(!['SSH_CONNECTION', 'SSH_TTY', 'AGENT_REMOTE_SESSION_TOKEN', 'AGENT_REMOTE_SESSION_SOCKET', 'AGENT_HOST_STATE_DIR',
+  const linux = process.platform === 'linux';
+  check((linux || process.platform === 'darwin') && uid > 0 && process.env.HOME === home && !/['\r\n]/.test(home)
+    && Number(process.versions.node.split('.')[0]) >= 22, 'Run with Node 22+ as the macOS or Linux login user.');
+  if (linux) {
+    check(process.env.XDG_RUNTIME_DIR && (!process.env.XDG_CONFIG_HOME || process.env.XDG_CONFIG_HOME === join(home, '.config')),
+      'Use a Linux login session with systemctl --user and the default configuration directory.');
+  } else {
+    check(!process.env.SSH_CONNECTION && !process.env.SSH_TTY, 'Use the Mac console.');
+  }
+  check(!['AGENT_REMOTE_SESSION_TOKEN', 'AGENT_REMOTE_SESSION_SOCKET', 'AGENT_HOST_STATE_DIR',
     'CODEX_THREAD_ID', 'AGENT_CONTROLLER_BIN_DIR', 'AGENT_CONTROLLER_INSTALL_DIR'].some(k => k in process.env),
-    'Use the default installation outside SSH and managed sessions.');
+    'Use the default installation outside managed sessions.');
   process.umask(0o077);
   const run = terminal(home, username);
-  const ports = macPorts({ home, uid, run });
+  const ports = macPorts({ home, uid, run, linux });
   if (mode === 'check') {
     console.log('Read-only review:', replaceMac(mode, ports));
     return;
   }
-  check(process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY && process.env.TERM_PROGRAM === 'Apple_Terminal'
+  check(process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY, 'Run in an independent interactive terminal.');
+  if (!linux) check(process.env.TERM_PROGRAM === 'Apple_Terminal'
     && stat('/dev/console')?.uid === uid, 'Run directly in Terminal.app at the Mac console.');
   const unlock = ports.lock();
   try {

@@ -9,18 +9,19 @@ import { replaceMac, source, target } from './mac-replacement.mjs';
 
 const macTest = (name, fn) => test(name, {skip:process.platform === 'win32', timeout:5000}, fn);
 
-function computer(t, { unconfigured = false } = {}) {
+function computer(t, { linux = false, unconfigured = false } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'arc-replacement-')));
   t.after(() => rmSync(home, {force:true, recursive:true}));
   const parent = join(home, '.agent-remote-control');
   const state = join(parent, 'agent-host');
-  const root = join(parent, 'reinstall-mac-0.3.70');
+  const root = join(parent, linux ? 'reinstall-linux-0.3.70' : 'reinstall-mac-0.3.70');
   const prefix = join(home, '.local/share/agent-remote-controller');
   const bin = join(home, '.local/bin');
   const cli = join(bin, 'agent-remote-controller');
-  const agents = join(home, 'Library/LaunchAgents');
+  const agents = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
   const label = 'org.agent-remote-control.' + createHash('sha256').update(state).digest('hex').slice(0, 16);
-  const plist = join(agents, label + '.plist');
+  const unit = 'agent-remote-controller-' + label.slice(-16) + '.service';
+  const plist = join(agents, linux ? unit : label + '.plist');
   const publicKey = unconfigured ? undefined : generateKeyPairSync('ed25519').publicKey.export({format:'der', type:'spki'}).toString('base64');
   const serverUrl = 'https://relay.example';
   const events = [];
@@ -38,7 +39,11 @@ function computer(t, { unconfigured = false } = {}) {
   }
   function registered(old) {
     folder(agents); folder(state);
-    write(plist, { Label:label, EnvironmentVariables:{HOME:home,AGENT_HOST_STATE_DIR:state,AGENT_HOST_LAUNCHD:'1'},
+    if (linux) write(plist, [
+      'ExecStart="/node" "' + readFileSync(cli,'utf8').split("'").at(-2) + '" "_serve"',
+      'Environment="AGENT_HOST_STATE_DIR=' + state + '"', 'Environment="AGENT_HOST_SUPERVISOR=systemd"',
+    ].join('\n'));
+    else write(plist, { Label:label, EnvironmentVariables:{HOME:home,AGENT_HOST_STATE_DIR:state,AGENT_HOST_LAUNCHD:'1'},
       ProgramArguments:['/node',readFileSync(cli,'utf8').split("'").at(-2),'_serve'] });
     write(join(state,'daemon.json'), {pid:999999990, launcherPid:999999991, token:'fixture-daemon-secret'});
     write(join(state,'installation-id'), old ? 'old-installation' : 'new-installation');
@@ -54,6 +59,13 @@ function computer(t, { unconfigured = false } = {}) {
   };
   function run(file, args, options) {
     if (file === '/usr/bin/which') return args.at(-1) === 'codex' ? '/fixture/codex' : existsSync(cli) ? cli : '';
+    if (file === '/usr/bin/systemctl') {
+      assert.ok(linux && args.includes('--user'));
+      if (setup.behavior === 'headless-no-manager') throw Error('no user manager');
+      if (args.includes('show')) return 'MainPID=' + (setup.pid ?? 999999991) + '\nFragmentPath=' + plist + '\nDropInPaths=';
+      assert.ok(args.includes('list-unit-files') || args.includes('list-units'));
+      return (existsSync(plist) ? unit + ' enabled' : '') + (setup.jobs > 1 ? '\nagent-remote-controller-other.service enabled' : '');
+    }
     if (file === '/usr/bin/plutil') return readFileSync(plist,'utf8');
     if (file === '/bin/launchctl') {
       assert.deepEqual(args, ['list']);
@@ -83,7 +95,10 @@ function computer(t, { unconfigured = false } = {}) {
     }
     if (file === '/bin/bash') {
       if (unconfigured) assert.ok(options?.interactive, 'Must not request a signing key');
-      if (!options?.interactive) return publicKey;
+      if (!options?.interactive) {
+        assert.equal(setup.behavior, 'recovery', 'Only recovery can request the original public key');
+        return publicKey;
+      }
       assert.deepEqual(args.slice(-2), [serverUrl, cli]);
       events.push('pair'); registered(false);
       if (setup.behavior === 'unknown') throw new Error('uncertain');
@@ -92,8 +107,10 @@ function computer(t, { unconfigured = false } = {}) {
     assert.equal(file, cli);
     switch (args[0]) {
       case '--version': return host().controller.version + ' ' + host().controller.revision;
-      case 'status': return 'Agent Host daemon is running (pid 999999990); uplink: registered; supervisor: launchd.';
-      case 'autostart': return 'Agent Host autostart is enabled; installed; launchd job loaded; plist: ' + plist + '.';
+      case 'status': return 'Agent Host daemon is running (pid 999999990); uplink: registered; supervisor: ' + (linux ? 'systemd.' : 'launchd.');
+      case 'autostart': return linux
+        ? 'Agent Host autostart is enabled; installed; systemd job loaded; systemd user manager available; service enabled; unit: ' + plist + '.'
+        : 'Agent Host autostart is enabled; installed; launchd job loaded; plist: ' + plist + '.';
       case 'host':
         if (args[1] === 'team-status') {
           assert.ok(options.trustProbe && !options.interactive);
@@ -121,13 +138,16 @@ function computer(t, { unconfigured = false } = {}) {
       default: assert.fail('Unexpected invocation');
     }
   }
-  const ports = macPorts({home, uid:process.getuid(), run, ask:(_, answer) => {
+  const createPorts = () => macPorts({home, linux, uid:process.getuid(), run, ask:(message, answer) => {
     events.push(answer);
+    if (unconfigured && answer.startsWith('ERASE')) assert.match(message, /never configured/);
     if (setup.decline === answer) throw Error('declined');
     if (setup.behavior === 'changed-key' && answer === 'ERASE host-old') write(join(state,'owner-public-key.spki'), 'changed');
     if (answer === 'ERASE host-old' && setup.behavior === 'hold') setup.maintenance.fenced = true;
   }});
-  return { home, root, bin, cli, state, setup, ports, events, invoke(mode) {
+  let ports = createPorts();
+  return { home, root, bin, cli, state, setup, get ports() { return ports; }, events,
+    restart() { ports = createPorts(); }, invoke(mode) {
     const unlock = mode === 'check' ? undefined : ports.lock();
     try { return replaceMac(mode, ports); } finally { unlock?.(); }
   }};
@@ -139,7 +159,7 @@ macTest('default inspection leaves HOME unchanged, one job is replaced, no secre
   assert.equal(f.invoke('check').host, 'host-old');
   assert.deepEqual(readdirSync(f.home,{recursive:true}), files);
   assert.equal(f.invoke('apply').host, 'host-new');
-  assert.deepEqual(f.events, ['download','download','verify','EXCLUSIVE','ERASE host-old','verify','uninstall','verify','install','PAIR','pair']);
+  assert.deepEqual(f.events, ['download','download','verify','ERASE host-old','verify','uninstall','verify','install','pair']);
   const record = readFileSync(join(f.root,'progress.json'),'utf8');
   assert.doesNotMatch(record, /fixture-|old-installation|new-installation/);
   assert.equal(JSON.parse(record).phase, 'complete');
@@ -163,7 +183,8 @@ macTest('an interrupted install resumes from the same paths without another unin
   f.setup.behavior = 'power-loss';
   assert.throws(() => f.invoke('apply'), /interrupted/);
   assert.equal(f.invoke('check').phase,'installing');
-  f.setup.behavior = 'normal';
+  f.setup.behavior = 'recovery';
+  f.restart();
   assert.equal(f.invoke('resume').host,'host-new');
   assert.equal(f.events.filter(x => x === 'uninstall').length,1);
 });
@@ -195,7 +216,7 @@ macTest('concurrent attempts, linked commands and damaged recovery records stop'
   assert.ok(!g.events.includes('uninstall'));
 });
 
-macTest('retirement preserves both original bindings and requires owner review before removal and pairing', t => {
+macTest('retirement preserves both original bindings with one removal confirmation', t => {
   const installation = createHash('sha256').update(JSON.stringify(['old-installation'])).digest('hex');
   const operation = (id, requestedAt) => ({ id, requestedAt });
   const seat = { creation:'ready', activity:'idle', held:false, waiting:false, background:0,
@@ -219,8 +240,8 @@ macTest('retirement preserves both original bindings and requires owner review b
     const before = structuredClone(view);
     if (variation === 'normal' || variation === 'unconfigured') {
       assert.equal(f.invoke('apply').host,'host-new');
-      assert.deepEqual(f.events.filter(e => /RETIRE|PRESERVED|uninstall|^pair$/.test(e)),
-        ['RETIRE host-old','uninstall','PRESERVED host-old','pair']);
+      assert.deepEqual(f.events.filter(e => /ERASE|uninstall|^pair$/.test(e)),
+        ['ERASE host-old','uninstall','pair']);
     } else {
       assert.throws(() => f.invoke('apply'));
       assert.ok(!f.events.includes('uninstall'));
@@ -231,12 +252,13 @@ macTest('retirement preserves both original bindings and requires owner review b
 
 macTest('an owner who never configured local signing can resume after offline installation without a key', t => {
   const f = computer(t, { unconfigured:true });
-  f.setup.decline = 'PAIR';
+  const prepare = f.ports.confirmPair;
+  f.ports.confirmPair = () => { throw Error('declined'); };
   assert.throws(() => f.invoke('apply'), /declined/);
   assert.equal(f.invoke('check').phase, 'installed');
-  assert.ok(f.events.includes('NEVER CONFIGURED host-old'));
+  assert.deepEqual(f.events.filter(e => e.startsWith('ERASE')), ['ERASE host-old']);
   assert.equal(f.events.filter(e => e === 'trust-probe').length, 2);
-  f.setup.decline = undefined;
+  f.ports.confirmPair = prepare;
   assert.equal(f.invoke('resume').host, 'host-new');
   assert.equal(f.events.filter(e => e === 'uninstall').length, 1);
   assert.ok(!existsSync(join(f.state, 'owner-public-key.spki')));
@@ -244,7 +266,7 @@ macTest('an owner who never configured local signing can resume after offline in
 
 macTest('missing consent or ambiguous signing history leaves the old Host intact', t => {
   for (const option of [
-    { decline:'NEVER CONFIGURED host-old' }, { decline:'EXCLUSIVE' }, { decline:'ERASE host-old' },
+    { decline:'ERASE host-old' },
     { trustError:'Local owner approval requires an interactive terminal.' }, { trustError:'Unavailable' },
     { behavior:'changed-key' },
   ]) {
@@ -254,5 +276,28 @@ macTest('missing consent or ambiguous signing history leaves the old Host intact
     assert.ok(!f.events.includes('uninstall'));
     assert.ok(!existsSync(join(f.root,'progress.json')));
     assert.equal(readFileSync(join(f.state,'installation-id'),'utf8'),'old-installation');
+  }
+});
+
+macTest('systemd replacement uses the same release, paths, journal and one-shot enrollment', t => {
+  const f = computer(t, { linux:true });
+  assert.equal(f.invoke('check').host, 'host-old');
+  assert.ok(!existsSync(f.root));
+  f.setup.behavior = 'unknown';
+  assert.throws(() => f.invoke('apply'), /uncertain/);
+  assert.equal(f.invoke('check').phase, 'pairing');
+  const result = f.invoke('resume');
+  assert.equal(result.host, 'host-new');
+  assert.match(result.unit, /\.config\/systemd\/user\/agent-remote-controller-[a-f0-9]{16}\.service$/);
+  assert.deepEqual(f.events, ['download','download','verify','ERASE host-old','verify','uninstall','verify','install','pair']);
+  assert.doesNotMatch(readFileSync(join(f.root,'progress.json'),'utf8'), /fixture-|old-installation|new-installation/);
+});
+
+macTest('missing user systemd, another service or a different active launcher prevents removal', t => {
+  for (const setup of [{behavior:'headless-no-manager'}, {jobs:2}, {pid:123}]) {
+    const f = computer(t, { linux:true });
+    Object.assign(f.setup, setup);
+    assert.throws(() => f.invoke('apply'), /user manager|user service|expected launcher/);
+    assert.ok(!f.events.includes('uninstall'));
   }
 });
